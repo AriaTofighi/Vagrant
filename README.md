@@ -72,6 +72,10 @@ The downloadable **v0.1.0** build still uses F for grapple, Shift for sprint, bo
 - Check pellet hits, weapon changes, reloads, hit sounds, movement audio, the music loop and saved levels.
 - Check the victory panel with long key names. Compare the same route on Windows x64 and Apple Silicon.
 
+## Movement and animation
+
+See the [movement and animation notes](docs/movement-and-animation.md) for the run cycle, diagonal movement, aiming transitions, and checks for future changes.
+
 ## Ground roll check
 
 Run `godot --headless --path godot --script res://tools/roll_check.gd` to test Shift with the default controls. The check measures the 72-tick roll from rest, verifies that the helmet passes below the belt and checks that the character stands up again.
