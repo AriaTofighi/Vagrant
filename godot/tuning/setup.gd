@@ -1,22 +1,20 @@
 extends Resource
 
-@export_group("Freestyle")
-@export var freestyle := true
+@export_group("Grapple")
 @export var swing_reach := 75.0
-@export var initial_pull := 48.5
+@export var hook_speed := 340.0
+@export var minimum_flight := 0.05
+@export var initial_pull := 38.0
+@export var pull_duration := 0.15
+@export var chain_pull_fraction := 0.40
 @export var swing_minimum := 3.0
-@export var swing_acceleration := 23.75
+@export var swing_acceleration := 32.0
 @export var swing_brake := 43.2
 @export var swing_turn_rate := 2.5
 @export var catch_fraction := 0.70
-@export var release_bonus := 0.085
-@export var swing_drag_threshold := 60.0
-@export var aim_grace := 0.12
-
-@export_group("Hook")
-@export var boost_acceleration := 32.0
-@export var reach := 55.0
-@export var minimum_length := 4.0
+@export var release_bonus := 0.14
+@export var swing_drag_threshold := 65.0
+@export var aim_grace := 0.14
 @export var cone := 8.0
 
 @export_group("View")

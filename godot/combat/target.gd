@@ -9,6 +9,7 @@ const Effects = preload("res://combat/effects.gd")
 const Course = preload("res://course.gd")
 enum Kind { PLATE, DRONE, PURSUER }
 enum Phase { CHASE, WINDUP, DASH, RECOVER }
+const DRONE_WARNING := 0.5
 
 signal defeated
 signal incoming(victim: Walker, amount: int)
@@ -165,28 +166,34 @@ func tick(dt: float, players: Array[Walker], tune: Setup, fx: Effects, peaceful:
 		return
 	var victim := closest(players)
 	if not victim:
+		if kind == Kind.DRONE:
+			cancel_warning()
 		return
 	var player := victim.chest()
-	var distance := position.distance_to(player)
 	if kind == Kind.DRONE:
 		machine.bank(elapsed)
 		position = home + Vector3(8.0 * sin(elapsed * 0.95), sin(elapsed * 2.1), 0)
-		if peaceful:
-			light.scale.y = 1.0
-		elif distance < 37:
-			timer -= dt
-			light.scale.y = 2.5 if timer < 0.5 else 1.0
-			if timer <= 0:
-				volley.emit(position, position.direction_to(player))
-				fx.audio.spatial("volley", position, -11)
-				timer = 3.6
+		if peaceful or position.distance_to(player) >= 37.0:
+			cancel_warning()
+			return
+		timer -= dt
+		if timer <= 0:
+			volley.emit(position, position.direction_to(player))
+			fx.audio.spatial("volley", position, -11)
+			timer = 3.6
+		light.scale.y = 2.5 if timer <= DRONE_WARNING else 1.0
 		return
-	if distance < 42:
+	if position.distance_to(player) < 42:
 		awake = true
 	if not awake:
 		return
 	pursue(dt, victim, tune, fx)
 	machine.stride(elapsed, Vector2(velocity.x, velocity.z).length(), phase == Phase.WINDUP)
+
+func cancel_warning() -> void:
+	# A returning player must see the full warning before the next volley.
+	light.scale.y = 1.0
+	timer = maxf(timer, DRONE_WARNING)
 
 func stance(height: float) -> void:
 	shell.scale.y = height

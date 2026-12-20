@@ -3,8 +3,6 @@ extends ColorRect
 const Controls = preload("res://player/controls.gd")
 const Motion = preload("res://tuning/motion.gd")
 const Setup = preload("res://tuning/setup.gd")
-const Flow = preload("res://tuning/flow.tres")
-const Grip = preload("res://tuning/grip.tres")
 const DISPLAY = preload("res://art/fonts/ChakraPetch-Bold.ttf")
 const TEXT = preload("res://art/fonts/ChakraPetch-SemiBold.ttf")
 const PATH := "user://practice.cfg"
@@ -13,9 +11,9 @@ const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1
 const LIMITS := [0, 30, 60, 120, 144, 240]
 const QUALITY_NAMES := ["Low", "Balanced", "High"]
 enum DisplayMode { BORDERLESS, WINDOWED }
-const OPTIONS := ["preset", "immortal", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale"]
+const OPTIONS := ["immortal", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale"]
 const AUDIO := ["Master", "Hitmarkers", "Weapons", "Impacts", "Movement", "Enemies", "Ambience", "Music"]
-const SETTINGS := ["freestyle", "recoil", "distance", "shoulder",
+const SETTINGS := ["recoil", "distance", "shoulder",
 	"sensitivity", "invert", "fov", "speed_fov", "bank"]
 signal resume
 signal benchmark_requested
@@ -23,8 +21,6 @@ signal benchmark_requested
 var tune: Setup
 var controls: Controls
 var motion: Motion
-var presets: Array[Motion] = [Flow.duplicate(), Grip.duplicate()]
-var preset := 0
 var immortal := false
 var quality := 1
 var display_mode := DisplayMode.BORDERLESS
@@ -42,7 +38,6 @@ var ambience := 80.0
 var music := 78.0
 var binding := ""
 var key_buttons := {}
-var movement_rows := VBoxContainer.new()
 var config := ConfigFile.new()
 var center := CenterContainer.new()
 var column := VBoxContainer.new()
@@ -50,8 +45,9 @@ var results: Control
 var last_results := Button.new()
 var run_button := Button.new()
 
-func build(settings: Setup, keys: Controls) -> void:
+func build(settings: Setup, movement_settings: Motion, keys: Controls, load_saved := true) -> void:
 	tune = settings
+	motion = movement_settings
 	controls = keys
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -63,15 +59,15 @@ func build(settings: Setup, keys: Controls) -> void:
 	theme.set_font("font", "TabBar", DISPLAY)
 	theme.set_color("font_selected_color", "TabBar", Color("51eef3"))
 	hide()
-	config.load(PATH)
+	if load_saved:
+		config.load(PATH)
 	controls.restore_bindings(config)
-	for i in range(2):
-		restore(presets[i], "motion%d" % i, "steering")
+	# Older builds stored the default air steering setting in motion0.
+	motion.steering = config.get_value("motion", "steering", config.get_value("motion0", "steering", motion.steering))
 	for key: String in SETTINGS:
 		restore(tune, "setup", key)
 	for key: String in OPTIONS:
 		restore(self, "options", key)
-	motion = presets[preset]
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	column.custom_minimum_size.x = 794
@@ -89,16 +85,9 @@ func build(settings: Setup, keys: Controls) -> void:
 	var tabs := TabContainer.new()
 	tabs.custom_minimum_size.y = 455
 	column.add_child(tabs)
-	var movement := page(tabs, "Movement")
-	var selector := choice(movement, "Preset", ["Flow", "Grip"], preset)
-	selector.item_selected.connect(select_preset)
-	var grapple := choice(movement, "Grapple", ["Freestyle", "Classic"], 0 if tune.freestyle else 1)
-	grapple.item_selected.connect(func(index: int) -> void:
-		tune.freestyle = index == 0
-	)
-	movement.add_child(movement_rows)
-	select_preset(preset)
-	check(movement, "Invulnerable", self, "immortal")
+	var practice := page(tabs, "Practice")
+	slider(practice, "Air steering (m/s²)", motion, "steering", 10, 65, 1)
+	check(practice, "Invulnerable", self, "immortal")
 	var camera := page(tabs, "Camera & weapons")
 	slider(camera, "Sensitivity (°/px)", tune, "sensitivity", 0.015, 0.35, 0.005)
 	check(camera, "Invert Y", tune, "invert")
@@ -109,14 +98,24 @@ func build(settings: Setup, keys: Controls) -> void:
 	slider(camera, "Shoulder offset (m)", tune, "shoulder", -1.5, 1.5, 0.05)
 	slider(camera, "Base pitch per shot (°)", tune, "recoil", 0, 0.5, 0.025)
 	var keys_page := page(tabs, "Controls")
+	var options_row := HBoxContainer.new()
+	keys_page.add_child(options_row)
+	check(options_row, "Toggle grapple", controls, "toggle_hook")
+	check(options_row, "Toggle zoom", controls, "toggle_zoom")
+	check(options_row, "Auto-hop", controls, "auto_hop")
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	keys_page.add_child(scroll)
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 10)
-	keys_page.add_child(grid)
+	scroll.add_child(grid)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for action: String in controls.bindings:
 		var action_label: String = {
-			"Jump": "Jump / hold to hop", "Sprint": "Sprint / air dash / swing boost", "Dive": "Dive in air"
+			"Jump": "Jump / mantle", "Walk": "Precision walk", "Dodge": "Roll / air dash",
+			"Slide": "Slide / dive", "Hook": "Grapple", "Previous": "Swap weapons"
 		}.get(action, action)
 		label(grid, action_label)
 		var button := Button.new()
@@ -125,7 +124,7 @@ func build(settings: Setup, keys: Controls) -> void:
 		button.pressed.connect(begin_binding.bind(action))
 		key_buttons[action] = button
 		grid.add_child(button)
-	label(keys_page, "Hold Jump to mantle when you jump, dash or grapple into a ledge.")
+	label(keys_page, "Sprint forward automatically. Hold Jump to mantle. Steer to power the jets.")
 	label(keys_page, "Select a control, then press a key or mouse button. Esc cancels.")
 	var display := page(tabs, "Display")
 	var mode_picker := choice(display, "Display mode", ["Borderless windowed", "Windowed"], display_mode)
@@ -194,10 +193,8 @@ func restore(object: Object, section: String, key: String) -> void:
 	object.set(key, config.get_value(section, key, object.get(key)))
 
 func save() -> void:
-	for action: String in controls.bindings:
-		config.set_value("keys", action, controls.bindings[action])
-	for i in range(2):
-		config.set_value("motion%d" % i, "steering", presets[i].steering)
+	controls.save_bindings(config)
+	config.set_value("motion", "steering", motion.steering)
 	for key: String in SETTINGS:
 		config.set_value("setup", key, tune.get(key))
 	for key: String in OPTIONS:
@@ -211,14 +208,6 @@ func save() -> void:
 func change_option(index: int, key: String) -> void:
 	set(key, index)
 
-func select_preset(index: int) -> void:
-	preset = index
-	motion = presets[index]
-	for child in movement_rows.get_children():
-		movement_rows.remove_child(child)
-		child.queue_free()
-	slider(movement_rows, "Air steering (m/s²)", motion, "steering", 10, 65, 1)
-
 func begin_binding(action: String) -> void:
 	binding = action
 	key_buttons[action].text = "Press a key…"
@@ -227,10 +216,11 @@ func rebind(event: InputEvent) -> void:
 	if not event.is_pressed() or event.is_echo():
 		return
 	var code := controls.event_code(event)
-	if code == 0 or -code in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]:
+	if code == 0 or -code in [MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]:
 		return
-	if code != KEY_ESCAPE:
-		controls.bind(binding, code)
+	if code != KEY_ESCAPE and not controls.bind(binding, code):
+		key_buttons[binding].text = "Use a key…"
+		return
 	binding = ""
 	for action: String in key_buttons:
 		key_buttons[action].text = controls.label(action)

@@ -63,13 +63,13 @@ func _ready() -> void:
 	add_child(light)
 	hide()
 
-func ignite(shotgun: bool, first_person: bool) -> void:
+func ignite(shotgun: bool) -> void:
 	_age = 0.0
 	_duration = .055 if shotgun else .036
 	_size = Vector3(1.38, 1.38, 1.1) if shotgun else Vector3(.82, .82, .96)
-	_size *= _rng.randf_range(.88, 1.12) * (.57 if first_person else 1.0)
+	_size *= _rng.randf_range(.88, 1.12)
 	rotation.z = _rng.randf_range(0.0, TAU)
-	_power = (4.8 if shotgun else 2.8) * (.32 if first_person else 1.0)
+	_power = 4.8 if shotgun else 2.8
 	light.omni_range = 2.45 if shotgun else 1.8
 	show()
 	advance(0.0)

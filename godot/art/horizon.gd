@@ -149,7 +149,7 @@ func spires() -> void:
 
 func island_route() -> void:
 	# Start behind the runway. Follow the twin towers around either side.
-	# Keep adjacent crossings within Classic reach and leave the centre open.
+	# Keep adjacent crossings within grapple reach and leave the centre open.
 	var state := rng.state
 	var start := Vector3(0, 6, 43)
 	island(start, .86, .38, ROUTE_GATE)

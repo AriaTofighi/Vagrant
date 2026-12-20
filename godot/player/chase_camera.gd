@@ -1,12 +1,12 @@
 extends Camera3D
 
 const Setup = preload("res://tuning/setup.gd")
+const Walker = preload("res://player/walker.gd")
 const ZOOM := 2.0
 const ZOOM_SECONDS := 0.12
 var yaw := 0.0
 var pitch := 0.0
 var recoil := 0.0
-var first_person := false
 var eye := Vector3.ZERO
 var _distance := 5.0
 var _probe := SphereShape3D.new()
@@ -52,13 +52,14 @@ func place() -> void:
 	# Roll only the image. Keep the shoulder, wall probe and aim ray stable.
 	aim = Basis.from_euler(Vector3(minf(pitch + recoil, 1.42), yaw, 0))
 	basis = aim * Basis(Vector3.BACK, _roll)
-	position = eye if first_person else _pivot + aim * Vector3(_shoulder, 0, _distance)
+	position = _pivot + aim * Vector3(_shoulder, 0, _distance)
 
-func follow(at: Vector3, velocity: Vector3, swinging: bool, zooming: bool,
-		tune: Setup, dt: float) -> void:
+func follow(body: Walker, zooming: bool, tune: Setup, dt: float) -> void:
+	var velocity := body.velocity
+	var swinging := body.hook.taut
 	recoil = move_toward(recoil, 0, dt * 0.10)
 	var turn := 0.0
-	if swinging and tune.freestyle and dt > 0.0 and velocity.length_squared() > 64.0:
+	if swinging and dt > 0.0 and velocity.length_squared() > 64.0:
 		var sideways := (velocity - _last_velocity).slide(velocity.normalized()).dot(aim.x)
 		turn = clampf(sideways / (dt * 70.0), -1.0, 1.0) * smoothstep(8.0, 26.0, velocity.length())
 	_last_velocity = velocity
@@ -67,17 +68,26 @@ func follow(at: Vector3, velocity: Vector3, swinging: bool, zooming: bool,
 	_magnification = move_toward(_magnification, ZOOM if zooming else 1.0, dt * (ZOOM - 1.0) / ZOOM_SECONDS)
 	var horizontal := tune.fov + tune.speed_fov * _speed_blend
 	fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(horizontal) * 0.5) * 9.0 / 16.0 / _magnification))
-	eye = at + Vector3.UP * 1.65
-	_pivot = at + Vector3.UP * 2.2
+	fit_posture(body, tune, dt)
+
+func fit_posture(body: Walker, tune: Setup, dt: float) -> void:
+	eye = body.global_position + Vector3.UP * body.eye_height
+	_pivot = body.global_position + Vector3.UP * body.pivot_height
 	place()
-	if first_person:
-		return
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = _probe
 	query.collision_mask = 1
+	# Keep the shoulder sweep's starting point out of low ceilings.
+	query.transform = Transform3D(Basis.IDENTITY, eye)
+	query.motion = _pivot - eye
+	var space := get_world_3d().direct_space_state
+	_pivot = eye.lerp(_pivot, space.cast_motion(query)[0])
 	query.transform = Transform3D(Basis.IDENTITY, _pivot)
 	query.motion = aim * Vector3(tune.shoulder, 0, tune.distance)
-	var fraction := get_world_3d().direct_space_state.cast_motion(query)[0]
-	_distance = minf(tune.distance * fraction, _distance + dt * 9.0)
+	var clearance := tune.distance * space.cast_motion(query)[0]
+	if clearance <= _distance:
+		_distance = clearance
+	else:
+		_distance = minf(_distance + dt * 9.0, lerpf(_distance, clearance, 1.0 - exp(-dt * 10.0)))
 	_shoulder = tune.shoulder * _distance / tune.distance
 	place()

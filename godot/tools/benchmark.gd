@@ -5,6 +5,7 @@ const Practice = preload("res://practice.gd")
 const Command = preload("res://player/command.gd")
 const LAP := 720
 const PROFILE_SECONDS := 20
+enum Phase { WARMUP, MEASURING, COMPLETE }
 
 class Stats:
 	var mean := 0.0
@@ -38,9 +39,10 @@ class Stats:
 		print(title, " ms mean=", mean, " p50=", median, " p95=", p95, " p99=", p99, " worst=", worst)
 
 var game: Practice
+var phase := Phase.WARMUP
 var tick := 0
-var start_usec := 0
-var last_usec := 0
+var _start_usec := 0
+var _last_usec := 0
 var simulation_usec := 0
 var ticks := PackedInt32Array()
 var frame_times := PackedFloat64Array()
@@ -58,31 +60,38 @@ func _init(arena: Practice) -> void:
 	game.set_physics_process(false)
 	game.set_process_input(false)
 	game.menu.immortal = true
-	game.menu.select_preset(0)
 	game.menu.vsync = false
 	game.menu.frame_limit = 0
-	game.tune.freestyle = false
-	game.tune.boost_acceleration = 0.0
+	# The reference route needs a single-tick catch with no extra impulse.
+	game.tune.swing_reach = 64.0
+	game.tune.swing_minimum = 4.0
+	game.tune.minimum_flight = 0.0
+	game.tune.hook_speed = game.tune.swing_reach * Engine.physics_ticks_per_second
+	game.tune.initial_pull = 0.0
+	game.tune.catch_fraction = 0.0
+	game.tune.release_bonus = 0.0
+	game.tune.swing_acceleration = 0.0
+	game.tune.swing_drag_threshold = 60.0
 	game.apply_settings()
 	game.hud.invulnerable = false
 	game.tune.distance = 5
 	game.tune.shoulder = .78
 	game.tune.fov = 85
 	game.tune.speed_fov = 0
-	# Keep the scripted route on the original physics.
-	game.menu.motion.run_speed = 15.0
-	game.menu.motion.sprint_speed = 22.5
-	game.menu.motion.acceleration = 100.0
-	game.menu.motion.hop_gain = 0.25
-	game.menu.motion.dash_speed = 38.0
-	game.menu.motion.dash_carry_speed = 32.0
+	# The scripted route uses fixed speeds and jump timing.
+	game.motion.run_speed = 15.0
+	game.motion.sprint_speed = 22.5
+	game.motion.acceleration = 100.0
+	game.motion.hop_gain = 0.25
+	game.motion.dash_speed = 38.0
+	game.motion.dash_carry_speed = 32.0
 	game.tune.warning = 0.8
 	game.tune.recovery = 1.0
-	game.menu.motion.gravity = 28.0
-	game.menu.motion.fall_gravity = 28.0
-	game.menu.motion.jump = 12.0
-	game.menu.motion.air_jump = 11.0
-	game.menu.motion.wall_push = 0.0
+	game.motion.gravity = 28.0
+	game.motion.fall_gravity = 28.0
+	game.motion.jump = 12.0
+	game.motion.air_jump = 11.0
+	game.motion.wall_push = 0.0
 	game.tune.recoil = 0
 	game.reset()
 	viewport = game.get_viewport().get_viewport_rid()
@@ -112,27 +121,40 @@ func step(delta: float) -> void:
 	tick += 1
 
 func seconds() -> float:
-	return (last_usec - start_usec) / 1000000.0
+	return (_last_usec - _start_usec) / 1000000.0
+
+func progress(requested_laps := 0) -> float:
+	match phase:
+		Phase.WARMUP:
+			return minf(1.0, float(tick) / LAP)
+		Phase.COMPLETE:
+			return 1.0
+	if requested_laps > 0:
+		return minf(1.0, float(tick - LAP) / (requested_laps * LAP))
+	return minf(1.0, seconds() / PROFILE_SECONDS)
 
 func sample(requested_laps := 0) -> bool:
-	if tick < LAP:
-		return false
+	if phase == Phase.COMPLETE:
+		return true
 	var now := Time.get_ticks_usec()
-	if start_usec == 0:
-		start_usec = now
-		last_usec = now
+	if phase == Phase.WARMUP:
+		if tick < LAP:
+			return false
+		phase = Phase.MEASURING
+		_start_usec = now
+		_last_usec = now
 		simulation_usec = 0
 		return false
 	ticks.append(tick)
-	frame_times.append((now - last_usec) / 1000.0)
+	frame_times.append((now - _last_usec) / 1000.0)
 	cpu_frames.append(RenderingServer.viewport_get_measured_render_time_cpu(viewport))
 	gpu_frames.append(RenderingServer.viewport_get_measured_render_time_gpu(viewport))
 	simulation_times.append(simulation_usec / 1000.0)
-	last_usec = now
+	_last_usec = now
 	simulation_usec = 0
-	if requested_laps > 0:
-		return tick >= (requested_laps + 1) * LAP
-	return seconds() >= PROFILE_SECONDS
+	if progress(requested_laps) >= 1.0:
+		phase = Phase.COMPLETE
+	return phase == Phase.COMPLETE
 
 func summarize() -> void:
 	wall = Stats.new(frame_times)

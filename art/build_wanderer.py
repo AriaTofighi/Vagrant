@@ -326,22 +326,6 @@ for side in ('L','R'):
                          ('Clavicle','Torso'),('Arm','Clavicle'),('Forearm','Arm'),('Glove','Forearm')]:
         parents[child+side] = parent if parent in ('Torso','Belt') else parent+side
 parents['Drum']='ForearmL'
-# First-person reloads use rigid copies of the suit arms, pivoted at the wrists.
-from mathutils import Matrix
-from surfaces import pivots
-for label, parts in [('ReloadArm', ('GloveL','ForearmL','Drum')),
-                     ('LeverArm', ('GloveR','ForearmR','ArmR'))]:
-    bpy.ops.object.select_all(action='DESELECT')
-    for name in parts:
-        part = objects[name].copy()
-        part.data = objects[name].data.copy()
-        scene.collection.objects.link(part)
-        part.select_set(True)
-    bpy.context.view_layer.objects.active = part
-    bpy.ops.object.join()
-    part.name = label
-    part.data.transform(Matrix.Translation(-pivots[parts[0]]))
-    part.hide_render = True
 body = bind(objects,parents,'Suit')
 # Blend the boot across its hinge and keep jacket fittings on the same
 # bend as the cloth. Blender +Y points toward the front of the boot.

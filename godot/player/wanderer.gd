@@ -1,6 +1,7 @@
 extends Node3D
 
 const Kit = preload("res://art/kit.gd")
+const GrappleLine = preload("res://art/grapple_line.gd")
 const Walker = preload("res://player/walker.gd")
 const Finishes = preload("res://art/finishes.gd")
 const Suit = preload("res://art/wanderer.glb")
@@ -8,8 +9,7 @@ const DashPose = preload("res://player/dash_pose.gd")
 const MuzzleFlash = preload("res://art/muzzle_flash.gd")
 const Boosters = preload("res://art/boosters.gd")
 const ReloadPose = preload("res://player/reload_pose.gd")
-const BOLT_OPEN := .36
-const BOLT_CLOSED := .67
+const Weapon = preload("res://combat/weapon.gd")
 const GRIPS: Array[Vector3] = [Vector3(-0.041, -0.042, -0.463), Vector3(0, -0.049, -0.212)]
 # Forward reach, sole clearance in metres, boot pitch in radians. The foot rolls
 # around its contact point. Ankle height depends on the sole and toe angles.
@@ -79,7 +79,6 @@ var loading: ReloadPose
 var carbine: Node3D
 var shotgun: Node3D
 var lever: MeshInstance3D
-var lever_arm: Node3D
 var _spin_weight := 0.0
 var _spin_angle := 0.0
 var bolt: MeshInstance3D
@@ -98,7 +97,7 @@ var gloves: Array[Node3D] = []
 var scarf := ImmediateMesh.new()
 var tails := MeshInstance3D.new()
 var twill := StandardMaterial3D.new()
-var cable: Array[MeshInstance3D] = []
+var cable := GrappleLine.new()
 var stride := 0.0
 var flash := MuzzleFlash.new()
 var boosters := Boosters.new()
@@ -147,6 +146,8 @@ var _plant_weight := 0.0
 var _tension := 0.0
 var _swing_legs := Vector3.ZERO
 var _vibration := 0.0
+var _fade_parts: Array[GeometryInstance3D] = []
+var _camera_fade := 0.0
 
 func _ready() -> void:
 	rig = Suit.instantiate()
@@ -173,10 +174,8 @@ func _ready() -> void:
 	shotgun = rig.get_node("Shotgun")
 	shotgun.reparent(gun, false)
 	lever = shotgun.get_node("Lever")
-	lever_arm = rig.get_node("LeverArm")
-	lever_arm.hide()
 	bolt = shotgun.get_node("Bolt")
-	loading = ReloadPose.new(rig, gun)
+	loading = ReloadPose.new(gun)
 	shotgun.hide()
 	for suffix: String in ["L", "R"]:
 		thighs.append(joint("Thigh" + suffix))
@@ -197,8 +196,18 @@ func _ready() -> void:
 	add_child(tails)
 	gun.add_child(flash)
 	flash.position = Vector3(0, 0.014, -1.0)
-	for i in range(8):
-		cable.append(Kit.rod(get_parent(), Color("08cadd"), .91))
+	get_parent().add_child(cable)
+	for part: GeometryInstance3D in find_children("*", "GeometryInstance3D", true, false):
+		_fade_parts.append(part)
+
+func fade_near_camera(distance: float) -> void:
+	var fade := 1.0 - smoothstep(1.05, 1.95, distance)
+	if fade == _camera_fade:
+		return
+	_camera_fade = fade
+	visible = fade < 1.0
+	for part in _fade_parts:
+		part.transparency = fade
 
 func muzzle() -> Vector3:
 	return flash.global_position
@@ -211,21 +220,20 @@ func equip(use_shotgun: bool) -> void:
 	_muzzle_rise = 0.0
 	_aim_hold = 0.0
 	flash.hide()
-	lever_arm.hide()
 	loading.sample(0, 0, use_shotgun)
 	cycle_lever(0.0)
 
-func fire(barrel_clear: bool, first_person: bool) -> void:
+func fire(barrel_clear: bool) -> void:
 	_shot_age = 0.0
 	_aim_hold = 0.54 if shotgun.visible else 0.15
 	if barrel_clear:
-		flash.ignite(shotgun.visible, first_person)
+		flash.ignite(shotgun.visible)
 
 func cycle_lever(progress: float) -> void:
 	# A quick flick followed by a longer catch and return to the shoulder.
 	_spin_weight = smoothstep(.09, .28, progress) - smoothstep(.57, .86, progress)
 	_spin_angle = TAU * smoothstep(.125, .64, progress)
-	var amount := smoothstep(.16, BOLT_OPEN, progress) - smoothstep(.44, BOLT_CLOSED, progress)
+	var amount := smoothstep(.16, Weapon.BOLT_OPEN, progress) - smoothstep(.44, Weapon.BOLT_CLOSED, progress)
 	lever.rotation.x = amount * 1.18
 	bolt.position.z = -.326 + amount * .093
 
@@ -233,11 +241,11 @@ func loop_center() -> Vector3:
 	return lever.transform * (Vector3(0, -.096, -.205) - lever.position)
 
 # Rotate the receiver around the hand, even as the loop opens and closes.
-func twirl(rest: Transform3D, palm: Vector3, yaw: float, scale_to: float) -> Transform3D:
+func twirl(rest: Transform3D, palm: Vector3) -> Transform3D:
 	var pivot := loop_center()
 	var at := (rest * pivot).lerp(palm, _spin_weight)
-	var facing := rest.basis.orthonormalized().slerp(Basis.from_euler(Vector3(0, yaw, -.12)), _spin_weight)
-	var size := lerpf(rest.basis.x.length(), scale_to, _spin_weight)
+	var facing := rest.basis.orthonormalized().slerp(Basis.from_euler(Vector3(0, .38, -.12)), _spin_weight)
+	var size := lerpf(rest.basis.x.length(), 1.0, _spin_weight)
 	var frame := (facing * Basis(Vector3.RIGHT, _spin_angle)).scaled(Vector3.ONE * size)
 	return Transform3D(frame, at - frame * pivot)
 
@@ -300,44 +308,7 @@ func advance_recoil(dt: float) -> void:
 	_muzzle_rise -= .08 * (smoothstep(.72, .86, t) - smoothstep(.86, 1.0, t))
 	_muzzle_rise *= .19 if shotgun.visible else .112
 
-func place_view_weapon(view: Transform3D) -> void:
-	# Keep the sight below the reticle and the stock outside the near plane.
-	var frame := Basis.from_euler(Vector3(.075 + _muzzle_rise, .09, -.34 * _muzzle_rise))
-	var offset := Vector3(.115, -.135, -.13 + _stock_kick * (.069 if shotgun.visible else .052))
-	gun.global_transform = view * Transform3D(frame.scaled(Vector3.ONE * .46), offset)
-	if _lower_weapon > 0.0:
-		var tuck := Basis.from_euler(Vector3(-.39, -.18, -.38)).scaled(Vector3.ONE * .46)
-		gun.global_transform = gun.global_transform.interpolate_with(
-			view * Transform3D(tuck, Vector3(.19, -.21, -.075)), _lower_weapon)
-	loading.place_view(view, gun)
-	if _brace > 0.0 and loading.weight == 0.0:
-		var reach := Vector3(-.16, -.085, -.41)
-		var push := Vector3(-.195, -.225, -.26)
-		var wrist := Vector3(-.27, -.38, -.19).lerp(reach.lerp(push, _press), _brace)
-		var arm_frame := Basis.from_euler(Vector3(-.93 + .47 * _press, 0, 2.72))
-		loading.arm.show()
-		loading.arm.global_transform = view * Transform3D(arm_frame.scaled(Vector3.ONE * .49), wrist)
-	if _spin_weight > 0.0:
-		# Keep the wrist in the lower right. Let the barrel pass out of
-		# frame on the downswing instead of lifting the whole gun into view.
-		var camera := get_viewport().get_camera_3d()
-		var zoom := 1.0 - smoothstep(28, 55, camera.fov) if camera else 0.0
-		var palm := Vector3(.24, -.178 + .024 * sin(_spin_angle), -.59)
-		palm += Vector3(-.066, .046, -.19) * zoom
-		gun.global_transform = view * twirl(view.inverse() * gun.global_transform, palm, .27, .36 - .105 * zoom)
-	if shotgun.visible:
-		lever_arm.show()
-		var wrist_roll := _spin_weight * (.38 + .13 * sin(_spin_angle))
-		var arm := view.basis * Basis.from_euler(Vector3(-.8, 0, -2.66 + wrist_roll)).scaled(Vector3.ONE * .46)
-		lever_arm.global_transform = Transform3D(arm, gun.to_global(loop_center()) + arm.y * .08)
-
-func pose(body: Walker, yaw: float, view: Transform3D, dt: float, firing: bool, first_person: bool, zooming := false) -> void:
-	var aim := view.basis
-	skeleton.visible = not first_person
-	loading.arm.hide()
-	lever_arm.hide()
-	tails.visible = not first_person
-	boosters.visible = not first_person
+func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming := false) -> void:
 	var speed := body.velocity.length()
 	advance_recoil(dt)
 	flash.advance(dt)
@@ -395,7 +366,7 @@ func pose(body: Walker, yaw: float, view: Transform3D, dt: float, firing: bool, 
 	_sprint = lerpf(_sprint, float(body.sprinting), 1.0 - exp(-dt * 15.0))
 	# Only a fresh sprint with forward acceleration starts the push.
 	if (body.sprinting and not _was_sprinting and body.is_on_floor() and not body.hook.active
-			and not body.mantling and body.roll_time <= 0.0 and travel.z < 0.0
+			and not body.mantling and not body.rolling and travel.z < 0.0
 			and travel.length_squared() > _last_pace * _last_pace):
 		_sprint_push = 0.42
 	_was_sprinting = body.sprinting
@@ -417,18 +388,19 @@ func pose(body: Walker, yaw: float, view: Transform3D, dt: float, firing: bool, 
 	_shooting = move_toward(_shooting, float(aiming), dt * (12.0 if aiming else 3.8))
 	var raised_weight := smoothstep(0.0, 1.0, _shooting)
 	_tension = move_toward(_tension, float(body.hook.taut), dt * 12)
-	_vibration = move_toward(_vibration, 0.0, dt * 4.6) if body.hook.active else 0.0
+	_vibration = move_toward(_vibration, 0.0, dt * 4.6) if body.hook.taut else 0.0
 	# Follow world acceleration, including braking, while the torso aims freely.
 	var trail := (_last_velocity - body.velocity) / maxf(dt, 0.001)
 	trail.y = 0.0
 	trail = (trail * 0.009).limit_length(0.48) * float(body.hook.active)
 	_swing_legs = _swing_legs.lerp(trail, 1.0 - exp(-dt * 10.0))
-	if body.hook.active:
+	var reaching := body.hook.deployed
+	if reaching:
 		_cable_axis = body.chest().direction_to(body.hook.point)
-	_reach = move_toward(_reach, float(body.hook.active), dt * 12)
+	_reach = move_toward(_reach, float(reaching), dt * 12)
 	_hang = move_toward(_hang, float(not body.is_on_floor()), dt * 9.0)
 	advance_mantle(body, dt, raised_weight)
-	var gait := _run * (1.0 - _hang) * (1.0 - dash)
+	var gait := 0.0 if body.low else _run * (1.0 - _hang) * (1.0 - dash)
 	var free_run := gait * (1.0 - _reach)
 	var drive := free_run * maxf(0.0, -_stride_direction.z) * (1.0 - 0.62 * raised_weight)
 	var carry_weight := free_run * (1.0 - raised_weight)
@@ -457,6 +429,8 @@ func pose(body: Walker, yaw: float, view: Transform3D, dt: float, firing: bool, 
 				# Wait for the other boot to take the load before stepping back in.
 				var minimum := 0.9 if _prints[1 - i].planted else 0.88
 				height = minf(height, maxf(minimum, ceiling))
+	if body.low:
+		height = 0.30
 	var dash_height := 0.93 if _dash.ground else _dash.air_pose.x
 	# Shift weight across the turned pelvis as each boot takes the load.
 	# The signed turn peaks at 45 degrees and vanishes on either straight axis.
@@ -479,6 +453,10 @@ func pose(body: Walker, yaw: float, view: Transform3D, dt: float, firing: bool, 
 	# Let the chest rock back over the planted feet as the last step settles.
 	lean += deg_to_rad(8.0) * _sprint_stop * (1.0 - _run) * (1.0 - _hang)
 	var dash_lean := -0.13 - 0.54 * _dash.curl if _dash.ground else _dash.air_pose.z
+	if body.low:
+		lean = 0.42
+	elif body.diving:
+		lean -= 0.75
 	lean = lerpf(lean, dash_lean, dash)
 	lean -= (0.25 + 0.38 * _press - 0.34 * _step_over) * _mantle
 	spine.position = belt.position
@@ -513,7 +491,10 @@ func pose(body: Walker, yaw: float, view: Transform3D, dt: float, firing: bool, 
 	gun.global_transform = Transform3D(weapon_frame, body.chest() + basis.x * (0.212 - 0.24 * bank) +
 		aim.z * (0.05 + setback) + Vector3.UP * bob)
 	for i in range(2):
-		pose_leg(i, _stride_direction, gait, stride_scale, body.is_on_floor(), dt)
+		if body.low:
+			pose_low_leg(i, local_velocity)
+		else:
+			pose_leg(i, _stride_direction, gait, stride_scale, body.is_on_floor(), dt)
 		var side := -1.0 if i == 0 else 1.0
 		var socket := Vector3(side * 0.106, 0.24, 0)
 		var shoulder := Vector3(0, 0.035 * swing + 0.065 * shoulder_drive + side * 0.31 * _dash.curl,
@@ -524,7 +505,7 @@ func pose(body: Walker, yaw: float, view: Transform3D, dt: float, firing: bool, 
 	gun.position += torso.basis * Vector3(0.065 * arm_swing, -0.055 * carry_weight, -0.115 * carry_weight)
 	if loading.weight > 0.0:
 		var grip := gun.transform * GRIPS[1]
-		var cant := Vector3(.68, -.31, loading.rotation.z * .78) * loading.weight
+		var cant := Vector3(.68, -.31, loading.cant * .78) * loading.weight
 		gun.basis *= Basis.from_euler(cant)
 		gun.position = grip - gun.basis * GRIPS[1] + Vector3(-.04, .07, .04) * loading.weight
 	# Keep a little bend in the support arm even when looking up or down.
@@ -550,7 +531,7 @@ func pose(body: Walker, yaw: float, view: Transform3D, dt: float, firing: bool, 
 		gun.transform = gun.transform.interpolate_with(torso.transform * tuck, _lower_weapon)
 	if _spin_weight > 0.0:
 		var palm := shoulder_position(1) + Vector3(.19, -.18 + .05 * sin(_spin_angle), -.32)
-		gun.transform = twirl(gun.transform, palm, .38, 1.0)
+		gun.transform = twirl(gun.transform, palm)
 	var cable_direction := roll.basis.inverse() * basis.inverse() * _cable_axis
 	for i in range(2):
 		pose_arm(i, cable_direction, free_run, carry_weight)
@@ -567,12 +548,8 @@ func pose(body: Walker, yaw: float, view: Transform3D, dt: float, firing: bool, 
 	_inertia = (_inertia * exp(-dt * 6.0) + impulse * 0.034).limit_length(0.48)
 	_inertia.z = maxf(_inertia.z, -0.05)
 	_last_velocity = body.velocity
-	if first_person:
-		place_view_weapon(view)
-		draw_cable(body, view * Vector3(-0.21, -0.19, -0.36))
-	else:
-		streamers(_wind, speed)
-		draw_cable(body, forearms[0].to_global(Vector3(-0.074, -0.339, -0.06)))
+	streamers(_wind, speed)
+	draw_cable(body, forearms[0].to_global(Vector3(-0.074, -0.339, -0.06)))
 
 # Solve a two-link limb with fixed segment lengths and a preferred bend direction.
 func limb(upper: Node3D, lower: Node3D, start: Vector3, end: Vector3,
@@ -679,6 +656,20 @@ func advance_stride(travel: Vector3, dt: float) -> void:
 		_run = 0.0
 		# Start the next push with a supporting foot, even after a midair stop.
 		stride = wrapf(roundf(stride / PI) * PI, 0.0, TAU)
+
+func pose_low_leg(i: int, local_velocity: Vector3) -> void:
+	_prints[i].release()
+	var side := -1.0 if i == 0 else 1.0
+	var hip := belt.transform * Vector3(side * 0.108, -0.02, 0)
+	var direction := local_velocity.slide(Vector3.UP).normalized()
+	if direction.is_zero_approx():
+		direction = Vector3.FORWARD
+	var reach := 0.53 + side * 0.10
+	var foot := Vector3(side * 0.18, 0.115, 0) + direction * reach
+	var pole := Vector3(side * 0.38, 1.0, -0.65)
+	boots[i].position = limb(thighs[i], shins[i], hip, foot, pole, 0.415, 0.402)
+	boots[i].basis = Basis(Vector3.RIGHT, 0.38)
+	toes[i].transform = boots[i].transform.translated_local(Vector3(0, -0.054, -0.113))
 
 func pose_leg(i: int, travel: Vector3, gait: float, stride_scale: float, grounded: bool, dt: float) -> void:
 	var side := -1.0 if i == 0 else 1.0
@@ -940,26 +931,16 @@ func streamers(v: Vector3, speed: float) -> void:
 			last_normal = normal
 	scarf.surface_end()
 
-func draw_cable(body: Walker, a: Vector3) -> void:
-	var start := a
-	var axis := a.direction_to(body.hook.point)
-	var side := axis.cross(Vector3.UP)
-	if side.length_squared() < 0.01:
-		side = axis.cross(Vector3.RIGHT)
-	var ripple := side.normalized() * 0.11 * _vibration * sin(_vibration * TAU * 3.0)
-	# Use the physics mount for slack so the hand pose and camera cannot hide it.
-	var distance := (body.global_position + Walker.CABLE_MOUNT).distance_to(body.hook.point)
-	var slack := maxf(0.0, body.hook.length - distance)
-	var sag := minf(0.45 * sqrt(slack * (body.hook.length + distance)), 0.75 + slack * 0.5)
-	for i in range(cable.size()):
-		if not body.hook.active:
-			cable[i].hide()
-			continue
-		var fraction := float(i + 1) / cable.size()
-		var end := a.lerp(body.hook.point, fraction)
-		if not body.hook.taut:
-			end.y -= sin(fraction * PI) * sag
-		else:
-			end += ripple * sin(fraction * TAU)
-		Kit.span(cable[i], start, end, 0.038)
-		start = end
+func draw_cable(body: Walker, wrist: Vector3) -> void:
+	var hook := body.hook
+	if not hook.deployed:
+		cable.hide()
+		return
+	var flight := hook.point - hook.tip if hook.flying else Vector3.ZERO
+	var sag := 0.0
+	if hook.active and not hook.taut:
+		# Measure physical slack independently of the animated wrist and camera.
+		var distance := body.cable_mount().distance_to(hook.tip)
+		var slack := maxf(0.0, hook.length - distance)
+		sag = minf(.45 * sqrt(slack * (hook.length + distance)), .75 + slack * .5)
+	cable.place(wrist, hook.tip, hook.normal, flight, sag, _vibration if hook.taut else 0.0)

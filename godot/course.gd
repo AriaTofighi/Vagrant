@@ -26,8 +26,12 @@ var sky_material := ShaderMaterial.new()
 var danger := 0.0
 var sun := DirectionalLight3D.new()
 var atmosphere := Environment.new()
-var swing_points: Array[Vector3] = []
+# All sockets of one arch share a stable course ID, including direct ray hits.
+var swing_points: Dictionary[Vector3, int] = {}
+var _arch_id := 0
 var motes := GPUParticles3D.new()
+
+var slide_sign: Label3D
 
 func _ready() -> void:
 	var sky := Sky.new()
@@ -91,6 +95,7 @@ func _ready() -> void:
 	deck(Vector3(0, 0, -36), 32, 16)
 	deck(Vector3(0, 0, ARENA_FRONT - ARENA_DEPTH / 2), ARENA_WIDTH, ARENA_DEPTH)
 	firing_range()
+	slide_gate()
 	cover(Vector3(-5, 4.7, -4), Vector3(6, 1.4, 0.75))
 	cover(Vector3(17, 1.3, -82), Vector3(5, 2.6, 3))
 	cover(Vector3(-17, 1.3, -92), Vector3(5, 2.6, 3))
@@ -138,6 +143,7 @@ func update_sky(height: float) -> void:
 	atmosphere.fog_light_color = DAWN_FOG.lerp(Color("d63b49"), danger)
 
 func floating_anchor(at: Vector3, color: Color) -> void:
+	_arch_id += 1
 	var body := solid(at, Vector3(3, 2.4, 3))
 	body.rotation.y = PI / 4.0
 	Kit.box(body, Vector3.ZERO, Vector3(3, 2.4, 3), Kit.INK)
@@ -146,7 +152,8 @@ func floating_anchor(at: Vector3, color: Color) -> void:
 	var socket := at + Vector3.DOWN * 1.36
 	body.add_to_group("swing_arch")
 	body.set_meta("socket", socket)
-	swing_points.append(socket)
+	body.set_meta("arch_id", _arch_id)
+	swing_points[socket] = _arch_id
 
 # Project each footprint once during assembly instead of evaluating every
 # pylon and cover block at each pixel. The falloff models lost sky light.
@@ -168,6 +175,23 @@ func contacts(feet: Vector3, hunter: Vector3, left_sole: Vector3, right_sole: Ve
 	paving.set_shader_parameter("hunter_feet",hunter)
 	paving.set_shader_parameter("left_sole", left_sole)
 	paving.set_shader_parameter("right_sole", right_sole)
+
+func slide_gate() -> void:
+	# The right-hand practice plate at (6, 4, -10) is visible below this beam.
+	var base := Vector3(6, 4, -3.5)
+	var clearance := 1.32
+	var size := Vector3(5.6, 0.76, 2.6)
+	var beam := solid(base + Vector3.UP * (clearance + size.y * 0.5), size)
+	Kit.box(beam, Vector3.ZERO, size, Kit.INK)
+	for side: int in [-1, 1]:
+		var at := base + Vector3(side * 2.55, clearance * 0.5, 0)
+		var post_size := Vector3(0.5, clearance, size.z)
+		var post := solid(at, post_size)
+		Kit.box(post, Vector3.ZERO, post_size, Kit.PEARL)
+		bake_footprint(at, Vector2(post_size.x, post_size.z))
+		Kit.box(beam, Vector3(0, -0.31, side * 1.31), Vector3(5.5, 0.065, 0.03), Kit.CYAN, 1.3)
+		Kit.box(self, base + Vector3(side * 1.8, 0.012, 3.2), Vector3(0.08, 0.02, 3.5), Kit.GOLD, 0.8)
+	slide_sign = sign_text(beam.position + Vector3(0, 0.04, 1.32), "SLIDE", 0.0045, 0)
 
 func cover(at: Vector3, size: Vector3) -> void:
 	bake_footprint(at,Vector2(size.x,size.z))
@@ -285,6 +309,7 @@ func deck(at: Vector3, width: float, depth: float, pitch := 0.0, yaw := 0.0) -> 
 	return surface
 
 func arch(center: Vector3, radius: float, thickness: float) -> void:
+	_arch_id += 1
 	var step := PI / 13.0
 	for i in range(13):
 		var angle := (i - 6) * step
@@ -295,8 +320,9 @@ func arch(center: Vector3, radius: float, thickness: float) -> void:
 		body.add_to_group("swing_arch")
 		var socket := Vector3(0, -thickness * 0.5 - 0.16, 0)
 		body.set_meta("socket", body.to_global(socket))
+		body.set_meta("arch_id", _arch_id)
 		if abs(i - 6) <= 3:
-			swing_points.append(body.to_global(socket))
+			swing_points[body.to_global(socket)] = _arch_id
 		architecture.arch_segment(body, Vector3(length, thickness, 3), i, socket)
 
 func drifting_dust() -> void:

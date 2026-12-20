@@ -9,6 +9,7 @@ var kind: Weapon.Kind
 var display := Node3D.new()
 var title := Label3D.new()
 var clock := 0.0
+var occupied := false
 
 func _init(item: Weapon.Kind, source: Node3D) -> void:
 	kind = item
@@ -60,7 +61,8 @@ func contains(feet: Vector3) -> bool:
 	var offset := feet - position
 	return absf(offset.y) < .12 and Vector2(offset.x, offset.z).length_squared() <= RADIUS * RADIUS
 
-func set_occupied(occupied: bool) -> void:
+func set_occupied(value: bool) -> void:
+	occupied = value
 	display.visible = not occupied
 	title.visible = not occupied
 

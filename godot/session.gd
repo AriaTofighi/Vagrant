@@ -68,8 +68,8 @@ func add_progress(hud: Control) -> void:
 	update_progress()
 
 func update_progress() -> void:
-	var warm := run.start_usec == 0
-	var fraction := float(run.tick) / Benchmark.LAP if warm else run.seconds() / Benchmark.PROFILE_SECONDS
+	var warm := run.phase == Benchmark.Phase.WARMUP
+	var fraction := run.progress()
 	var duration := float(Benchmark.LAP) / Engine.physics_ticks_per_second if warm else float(Benchmark.PROFILE_SECONDS)
 	var left := ceili((1.0 - fraction) * duration)
 	if left != previous_second:
