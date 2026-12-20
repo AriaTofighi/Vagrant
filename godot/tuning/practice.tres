@@ -1,0 +1,11 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tuning/setup.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+reach = 64.0
+distance = 5.0
+rate = 9.0
+damage = 20
+pursuer_health = 360

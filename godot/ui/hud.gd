@@ -1,0 +1,194 @@
+extends Control
+
+const Kit = preload("res://art/kit.gd")
+const Walker = preload("res://player/walker.gd")
+const Target = preload("res://combat/target.gd")
+const Weapon = preload("res://combat/weapon.gd")
+const Controls = preload("res://player/controls.gd")
+const DISPLAY = preload("res://art/fonts/ChakraPetch-Bold.ttf")
+const TEXT = preload("res://art/fonts/ChakraPetch-SemiBold.ttf")
+const SHADOW := Color(0.035, 0.05, 0.088, 0.88)
+const TYPE := Color("1e223e")
+const LABEL := Color("82381f")
+var player: Walker
+var pursuer: Target
+var camera: Camera3D
+var weapon: Weapon
+var controls: Controls
+var time := 0.0
+var lap := -1.0
+var invulnerable := false
+var diagnostics := false
+var hurt := 0.0
+var frame_ms := 0.0
+var preset := "Flow"
+var freestyle := true
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func _process(delta: float) -> void:
+	frame_ms = lerpf(frame_ms, delta * 1000, 0.1)
+	queue_redraw()
+
+func words(at: Vector2, title: String, points: int, color := Color.WHITE, center := false) -> void:
+	var font: Font = DISPLAY if points >= 23 else TEXT
+	if center:
+		at.x -= font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x * 0.5
+	draw_string(font, at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, points, color)
+
+func warning_text(at: Vector2, title: String) -> void:
+	var w := DISPLAY.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
+	at.x = clampf(at.x, w / 2 + 16, size.x - w / 2 - 16)
+	draw_rect(Rect2(at.x - w / 2 - 10, at.y - 25, w + 20, 33), SHADOW)
+	words(at, title, 24, Color("ff7960"), true)
+
+func stroke(a: Vector2, b: Vector2, color: Color, width := 2.0) -> void:
+	draw_line(a, b, SHADOW, width + 2.5, true)
+	draw_line(a, b, color, width, true)
+
+func clock(seconds: float) -> String:
+	# Round once so a time just below a minute cannot display as 00:60.00.
+	var hundredths := roundi(seconds * 100.0)
+	return "%02d:%02d.%02d" % [floori(hundredths / 6000.0), floori(hundredths / 100.0) % 60, hundredths % 100]
+
+func backing(x: float, y: float, w: float, h: float) -> void:
+	var p := Vector2(x,y)
+	draw_colored_polygon(PackedVector2Array([p, p + Vector2(w,0), p + Vector2(w,h-11),
+		p + Vector2(w-11,h), p + Vector2(0,h)]), Color(.98,.955,.92,.73))
+
+func _draw() -> void:
+	if not player:
+		return
+	var c := size * 0.5
+	var margin := 34.0
+	if hurt > 0:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(1, 0.13, 0.08, hurt * 0.65), false, 32)
+	if lap < 0:
+		backing(20, 18, 393, 81)
+		words(Vector2(margin, 46), "PRACTICE", 21, LABEL)
+		words(Vector2(margin + 126, 46), clock(time), 21, TYPE)
+		words(Vector2(margin, 85), "DEFEAT THE PURSUER", 34, TYPE)
+		mark_agent()
+	else:
+		var result := clock(lap)
+		var prompt := controls.label("Reset") + "    Reset course"
+		var prompt_x := margin + maxf(161, DISPLAY.get_string_size(result, HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x + 18)
+		var right := prompt_x + TEXT.get_string_size(prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x
+		backing(20, 18, maxf(371, right + 4), 81)
+		words(Vector2(margin, 46), "PURSUER DEFEATED", 29, LABEL)
+		words(Vector2(margin, 87), result, 32, TYPE)
+		words(Vector2(prompt_x, 85), prompt, 21, TYPE)
+	var health := player.health
+	var bottom := size.y - 42
+	backing(20, bottom-44, 257 if invulnerable else (209 if player.is_on_floor() else 250), 65)
+	backing(size.x-290, bottom-55, 270, 74)
+	draw_rect(Rect2(margin, bottom, 180, 8), Color(1, .94, .86, .7))
+	draw_rect(Rect2(margin, bottom, 1.8 * health, 8), Kit.CORAL if health < 31 else TYPE)
+	words(Vector2(margin, bottom - 12), "%d HP" % health if not invulnerable else "INVULNERABLE", 27, TYPE)
+	var shotgun := weapon.kind == Weapon.Kind.SHOTGUN
+	var left := size.x - 276
+	words(Vector2(left, bottom - 28), "LEVER SHOTGUN" if shotgun else "CARBINE", 20, TYPE)
+	var rounds := "%d / %d" % [weapon.ammo, weapon.capacity]
+	words(Vector2(size.x - 78, bottom - 28), rounds, 23, LABEL if weapon.ammo <= weapon.capacity / 4 else TYPE, true)
+	var progress := float(weapon.ammo) / weapon.capacity
+	if weapon.reloading:
+		progress = weapon.reload_progress
+	elif shotgun:
+		progress = 1.0 - clampf(weapon.cooldown / Weapon.CYCLE, 0, 1)
+	draw_rect(Rect2(left, bottom - 21, 240, 4), SHADOW)
+	draw_rect(Rect2(left, bottom - 21, 240 * progress, 4), LABEL)
+	var prompt := "ESC    Pause & tune"
+	if weapon.reloading:
+		prompt = "RELOADING"
+	elif weapon.ammo == 0:
+		prompt = "EMPTY"
+	elif weapon.ammo < weapon.capacity:
+		prompt = controls.label("Reload") + "    Reload"
+	words(Vector2(left, bottom + 5), prompt, 19, TYPE)
+	var hook := player.hook
+	if hook.active and hook.has_candidate and not camera.is_position_behind(hook.candidate):
+		var preview := camera.unproject_position(hook.candidate)
+		if Rect2(Vector2.ZERO, size).grow(-14).has_point(preview):
+			for i in range(4):
+				var corner := Vector2.UP.rotated(i * PI / 2) * 10.0
+				stroke(preview + corner, preview + corner * 0.6 + corner.orthogonal() * 0.4, Kit.CYAN, 1.5)
+				stroke(preview + corner, preview + corner * 0.6 - corner.orthogonal() * 0.4, Kit.CYAN, 1.5)
+	if hook.found and not camera.is_position_behind(hook.point):
+		var anchor := camera.unproject_position(player.hook.point)
+		var radius := 16.0 if player.hook.active else 12.0
+		anchor = anchor.clamp(Vector2(22, 22), size - Vector2(22, 22))
+		for i in range(4):
+			stroke(anchor + Vector2.UP.rotated(i * PI / 2) * radius,
+				anchor + Vector2.UP.rotated((i + 1) * PI / 2) * radius, Kit.CYAN)
+		if freestyle and hook.launch_ready and not hook.active:
+			var charge := anchor + Vector2.UP * (radius - 4.0)
+			draw_circle(charge, 4.5, SHADOW)
+			draw_circle(charge, 3.0, Kit.CYAN)
+	# These marks stay visible when the loaded anchor passes behind the camera.
+	if hook.launch_gain > 0.01:
+		var span := 4.0 + 58.0 * hook.launch_gain
+		for side: int in [-1, 1]:
+			var inner := c + Vector2(side * 14.0, 0)
+			stroke(inner, inner + Vector2(side * span, 0), Kit.GOLD, 2.5)
+	if not player.is_on_floor():
+		var ready_color := Color("007983") if player.dash_ready else Color(.22,.27,.42,.32)
+		for step in range(2):
+			var tip := Vector2(margin + 201 + 9 * step, bottom + 4)
+			draw_polyline(PackedVector2Array([tip + Vector2(-6, -6), tip, tip + Vector2(-6, 6)]), ready_color, 3.0, true)
+	var radius_px := 22.0
+	if shotgun:
+		var focal_length := c.y / tan(deg_to_rad(camera.fov) * .5)
+		radius_px = focal_length * Weapon.SPREAD
+		for i in 8:
+			var angle := (i + .5) * TAU / 8
+			draw_arc(c, radius_px, angle - .18, angle + .18, 10, SHADOW, 3.5, true)
+			draw_arc(c, radius_px, angle - .18, angle + .18, 10, Kit.WHITE, 1.5, true)
+	if weapon.focus != null and weapon.focus.hp > 0 and weapon.focus.kind != Target.Kind.PLATE:
+		draw_rect(Rect2(c.x - 42, c.y - radius_px - 20, 84, 5), SHADOW)
+		draw_rect(Rect2(c.x - 42, c.y - radius_px - 20, 84.0 * weapon.focus.hp / weapon.focus.maximum, 5), Kit.GOLD)
+	if weapon.damage_time > 0:
+		var at := c + Vector2(radius_px + 12, -6)
+		var amount := str(weapon.last_damage)
+		draw_string_outline(TEXT, at, amount, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, 5, SHADOW)
+		words(at, amount, 21, Kit.GOLD if weapon.weak else Kit.WHITE)
+	draw_circle(c, 4, SHADOW)
+	draw_circle(c, 2.35, Color.WHITE)
+	if weapon.hit_time > 0:
+		for i in range(4):
+			var d := Vector2.RIGHT.rotated(PI / 4 + i * PI / 2)
+			stroke(c + d * 6, c + d * (21 if weapon.lethal else 14), Kit.GOLD if weapon.weak else Color.WHITE, 2.6)
+	if diagnostics:
+		var state := "Ground" if player.is_on_floor() else "Air"
+		if player.mantling:
+			state = "Mantle"
+		elif player.dash_time > 0:
+			state = "Air dash"
+		elif player.roll_time > 0:
+			state = "Ground roll"
+		elif player.sprinting and player.is_on_floor():
+			state = "Sprint"
+		var tension := "Taut" if hook.taut else "Slack"
+		var lines := [
+			"%s    %.1f m/s    %s" % [preset, player.velocity.length(), state],
+			"Rope    %.1f m    %s" % [hook.length, tension if hook.active else "Off"],
+			"Release    %.2f → %.2f m/s" % [hook.speed_before, hook.speed_after],
+			"Frame    %.2f ms    %d FPS" % [frame_ms, Engine.get_frames_per_second()],
+			"Shots    %d    Mismatch    %d" % [weapon.shots, weapon.mismatches]
+		]
+		draw_rect(Rect2(size.x - 382, 24, 358, 178), SHADOW)
+		for i in range(lines.size()):
+			words(Vector2(size.x - 364, 57 + 30 * i), lines[i], 20)
+
+func mark_agent() -> void:
+	var at := pursuer.position + Vector3.UP * 3.65
+	var local := camera.to_local(at)
+	var pos := camera.unproject_position(at) if local.z < -0.01 else size * 0.5 + Vector2(local.x, 1.0).normalized() * size.length()
+	pos = pos.clamp(Vector2(32, 49), size - Vector2(32, 55))
+	var warning := pursuer.phase == Target.Phase.WINDUP
+	var color := Kit.CORAL if warning else Kit.GOLD
+	for s: int in [-1, 1]:
+		stroke(pos + Vector2(s * 12, -7), pos, color, 4.0)
+	if warning:
+		warning_text(pos + Vector2(0, -17), "DASH")

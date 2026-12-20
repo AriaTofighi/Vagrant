@@ -1,0 +1,181 @@
+extends Node
+
+const BANK := "res://audio/"
+const VARIANTS := {"shot": 6, "blast": 6, "action": 3, "echo": 3, "step": 4, "land": 3,
+	"hit": 6, "core": 4, "kill": 3}
+const BEDS := {"wind": -26.0, "air": -29.0, "strain": -23.0}
+var clips: Dictionary[String, AudioStreamWAV] = {}
+var previous: Dictionary[String, int] = {}
+var rng := RandomNumberGenerator.new()
+var local: Array[AudioStreamPlayer] = []
+var world: Array[AudioStreamPlayer3D] = []
+var beds: Dictionary[String, AudioStreamPlayer] = {}
+var markers: Dictionary[String, AudioStreamPlayer] = {}
+var warning := AudioStreamPlayer3D.new()
+var music := AudioStreamPlayer.new()
+var breeze := AudioStreamPlayer.new()
+var machine := AudioStreamPlayer3D.new()
+var _combat := 0.0
+var _metal_delay := 7.0
+var _flyby_delay := 0.0
+
+func _ready() -> void:
+	for file in ResourceLoader.list_directory(BANK):
+		if file.ends_with(".wav"):
+			clips[file.get_basename()] = load(BANK + file)
+	for i in 24:
+		var voice := AudioStreamPlayer.new()
+		add_child(voice)
+		local.append(voice)
+	for i in 18:
+		var source := AudioStreamPlayer3D.new()
+		add_child(source)
+		world.append(source)
+	for id: String in ["hit", "core", "kill"]:
+		var marker := AudioStreamPlayer.new()
+		add_child(marker)
+		marker.bus = &"Hitmarkers"
+		marker.volume_db = -5.0
+		markers[id] = marker
+	add_child(warning)
+	for id: String in BEDS:
+		var bed := AudioStreamPlayer.new()
+		add_child(bed)
+		bed.bus = &"Movement"
+		bed.stream = loop_clip(id)
+		bed.volume_db = -80
+		beds[id] = bed
+	add_child(music)
+	add_child(breeze)
+	add_child(machine)
+
+func loop_clip(id: String) -> AudioStreamWAV:
+	var clip := clips[id]
+	clip.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	clip.loop_end = roundi(clip.get_length() * clip.mix_rate)
+	return clip
+
+# Only the live practice session owns a score. Keep it running through quick resets.
+func start_background() -> void:
+	var track: AudioStreamOggVorbis = load(BANK + "slipstream.ogg")
+	track.loop = true
+	music.stream = track
+	music.bus = &"Music"
+	music.volume_db = -17
+	music.play()
+	breeze.stream = loop_clip("ambient")
+	breeze.bus = &"Ambience"
+	breeze.volume_db = music.volume_db - 12
+	breeze.play()
+	machine.stream = loop_clip("machine")
+	machine.position = Vector3(-9, 1, -39)
+	machine.unit_size = 10
+	machine.volume_db = -22
+	machine.bus = &"Ambience"
+	machine.play()
+
+func sample(id: String) -> AudioStreamWAV:
+	if not VARIANTS.has(id):
+		return clips[id]
+	var count: int = VARIANTS[id]
+	var index := rng.randi_range(1, count - 1) if previous.has(id) else rng.randi_range(1, count)
+	if index == previous.get(id, 0):
+		index = count
+	previous[id] = index
+	return clips[id + str(index)]
+
+func play(id: String, db := -15.0, bus: StringName = &"Movement", pitch := 1.0) -> void:
+	var voice: AudioStreamPlayer = local.pop_front()
+	local.append(voice)
+	voice.bus = bus
+	voice.stream = sample(id)
+	voice.pitch_scale = pitch * rng.randf_range(.968, 1.032)
+	voice.volume_db = db
+	voice.play()
+
+func spatial(id: String, point: Vector3, db: float, bus: StringName = &"Enemies") -> void:
+	var source := warning
+	if id != "lock" and id != "dash":
+		source = world.pop_front()
+		world.append(source)
+	else:
+		_combat = 1.2
+	source.bus = bus
+	source.global_position = point
+	source.unit_size = 22.0 if id == "lock" else 13.0
+	source.stream = sample(id)
+	source.pitch_scale = 1.0 if id == "lock" else rng.randf_range(.94, 1.06)
+	source.volume_db = db
+	source.play()
+
+func follow_dash(point: Vector3) -> void:
+	warning.global_position = point
+
+func crossfire(point: Vector3) -> void:
+	if _flyby_delay <= 0:
+		spatial("flyby", point, -13)
+		_flyby_delay = .16
+
+func fire(shotgun: bool, confirmed: bool, weak: bool, lethal: bool, empty: bool) -> void:
+	_combat = maxf(_combat, .7)
+	# Each confirmation has its own player so a burst cannot cut off a kill tail.
+	if confirmed:
+		var id := "kill" if lethal else ("core" if weak else "hit")
+		var marker := markers[id]
+		marker.stream = sample(id)
+		marker.play()
+	# Keep the muzzle report consistent on hits and misses.
+	play("blast" if shotgun else "shot", -5.5 if shotgun else -6.5, &"Weapons")
+	if not shotgun:
+		play("action", -16, &"Weapons")
+	play("echo", -16 if shotgun else -21, &"Weapons", .78 if shotgun else 1.0)
+	if empty:
+		play("empty", -15, &"Weapons")
+
+func surface(point: Vector3, grazing: bool) -> void:
+	spatial("wall", point, -19, &"Impacts")
+	if grazing and rng.randf() < .38:
+		spatial("ricochet", point, -20, &"Impacts")
+
+func blend(id: String, amount: float, dt: float) -> void:
+	var bed := beds[id]
+	var level := lerpf(db_to_linear(bed.volume_db - BEDS[id]), amount, 1.0 - exp(-dt * 12))
+	if level < .005:
+		if bed.playing:
+			bed.stop()
+			bed.volume_db = -80
+		return
+	bed.pitch_scale = .75 + level * .55
+	bed.volume_db = BEDS[id] + linear_to_db(level)
+	if not bed.playing:
+		bed.play()
+
+func motion(speed: float, taut: bool, dt: float) -> void:
+	blend("wind", smoothstep(12, 47, speed), dt)
+	blend("air", smoothstep(27, 56, speed), dt)
+	blend("strain", .22 + .78 * smoothstep(5, 41, speed) if taut else 0.0, dt)
+	_flyby_delay -= dt
+	_combat -= dt
+	if music.playing:
+		var duck := 5.0 if _combat > 0 else 0.0
+		var rate := 32.0 if _combat > 0 else 6.0
+		music.volume_db = move_toward(music.volume_db, -17 - duck, dt * rate)
+		breeze.volume_db = music.volume_db - 12
+		_metal_delay -= dt
+		if _metal_delay <= 0:
+			spatial("metal", machine.global_position, -21, &"Ambience")
+			_metal_delay = rng.randf_range(9, 21)
+
+func clear() -> void:
+	_combat = 0
+	_flyby_delay = 0
+	for marker: AudioStreamPlayer in markers.values():
+		marker.stop()
+	warning.stop()
+	for voice in local:
+		voice.stop()
+	for source in world:
+		source.stop()
+	for bed: AudioStreamPlayer in beds.values():
+		bed.stop()
+		bed.volume_db = -80

@@ -1,0 +1,965 @@
+extends Node3D
+
+const Kit = preload("res://art/kit.gd")
+const Walker = preload("res://player/walker.gd")
+const Finishes = preload("res://art/finishes.gd")
+const Suit = preload("res://art/wanderer.glb")
+const DashPose = preload("res://player/dash_pose.gd")
+const MuzzleFlash = preload("res://art/muzzle_flash.gd")
+const Boosters = preload("res://art/boosters.gd")
+const ReloadPose = preload("res://player/reload_pose.gd")
+const BOLT_OPEN := .36
+const BOLT_CLOSED := .67
+const GRIPS: Array[Vector3] = [Vector3(-0.041, -0.042, -0.463), Vector3(0, -0.049, -0.212)]
+# Forward reach, sole clearance in metres, boot pitch in radians. The foot rolls
+# around its contact point. Ankle height depends on the sole and toe angles.
+const HEEL := Vector3(0, -.103, .082)
+const BALL := Vector3(0, -.103, -.113)
+const TOE_TIP := Vector3(0, -.049, -.077)
+const STRIDE_KEYS: Array[Vector3] = [
+	Vector3(0, 0, 0), Vector3(-.31, 0, -.32), Vector3(-.481, .005, -.82),
+	Vector3(-.555, .043, -1.12), Vector3(-.564, .106, -1.26),
+	# Fold the heel, then let the knee lead the boot through.
+	Vector3(-.502, .18, -1.31), Vector3(-.401, .244, -1.29),
+	Vector3(-.287, .286, -1.20), Vector3(-.172, .292, -1.08),
+	Vector3(-.062, .266, -.94), Vector3(.039, .218, -.78),
+	Vector3(.133, .165, -.62), Vector3(.217, .122, -.46),
+	Vector3(.289, .078, -.31), Vector3(.347, .061, -.17),
+	# Unfold the shin and sweep back before touchdown.
+	Vector3(.388, .066, -.045), Vector3(.405, .061, .09),
+	Vector3(.409, .041, .18), Vector3(.377, .011, .21), Vector3(.31, 0, .12)
+]
+const LEG_REACH := 0.811 # Keep a little bend in the knee at full extension.
+const CONTACT_GAP := 0.003
+
+# Track the sole before heel/toe roll so the ankle can rotate over a fixed footprint.
+class Footprint:
+	var planted := false
+	var center := Vector3.ZERO
+	var heading := 0.0
+	var offset := Vector3.ZERO
+	var swivel := 0.0
+	var recovery := 0.0
+
+	func release() -> void:
+		planted = false
+		recovery = 1.0
+
+	func follow(frame: Transform3D, foot: Vector3, yaw: float, lift: float, dt: float, supported: bool) -> float:
+		# Keep the same patch of floor through braking, reversals and camera turns.
+		if planted:
+			var local := frame.affine_inverse() * center
+			var shift := (local - foot).slide(Vector3.UP)
+			var delta := angle_difference(frame.basis.get_euler().y + yaw, heading)
+			# Lead a turn in place with the outside boot, then bring the other around.
+			var limit := 0.39 if delta * foot.x > 0.0 else 0.72
+			if lift > CONTACT_GAP:
+				planted = false
+			elif shift.length() > 0.32 or (supported and absf(delta) > limit) or local.x * signf(foot.x) < -0.04:
+				release()
+			else:
+				offset = shift
+				swivel = delta
+				return 0.0
+		offset *= exp(-dt * 38.0)
+		swivel *= exp(-dt * 30.0)
+		# If a pivot exceeds the leg's reach, take a short step to reset the stance.
+		recovery = move_toward(recovery, 0.0, dt * 10.0)
+		if recovery > 0.0:
+			return maxf(lift, 0.038 * sin(PI * recovery))
+		return 0.0 if lift <= CONTACT_GAP else lift
+
+var _prints: Array[Footprint] = [Footprint.new(), Footprint.new()]
+var rig: Node3D
+var skeleton: Skeleton3D
+var joints: Array[Node3D] = []
+var drum: Node3D
+var gun := Node3D.new()
+var loading: ReloadPose
+var carbine: Node3D
+var shotgun: Node3D
+var lever: MeshInstance3D
+var lever_arm: Node3D
+var _spin_weight := 0.0
+var _spin_angle := 0.0
+var bolt: MeshInstance3D
+var spine: Node3D
+var torso: Node3D
+var helmet: Node3D
+var belt: Node3D
+var thighs: Array[Node3D] = []
+var shins: Array[Node3D] = []
+var boots: Array[Node3D] = []
+var toes: Array[Node3D] = []
+var clavicles: Array[Node3D] = []
+var arms: Array[Node3D] = []
+var forearms: Array[Node3D] = []
+var gloves: Array[Node3D] = []
+var scarf := ImmediateMesh.new()
+var tails := MeshInstance3D.new()
+var twill := StandardMaterial3D.new()
+var cable: Array[MeshInstance3D] = []
+var stride := 0.0
+var flash := MuzzleFlash.new()
+var boosters := Boosters.new()
+var _shot_age := 1.0
+var _stock_kick := 0.0
+var _muzzle_rise := 0.0
+var _time := 0.0
+var _hang := 0.0
+var _mantle := 0.0
+var _climbing := false
+var _climb_start := Vector3.ZERO
+var _local_palm := Vector3.ZERO
+var _press := 0.0
+var _step_over := 0.0
+var _brace := 0.0
+var _lower_weapon := 0.0
+var _run := 0.0
+var _stride_direction := Vector3.ZERO
+var _stride_length := 0.0
+var _last_pace := 0.0
+var _reach := 0.0
+var _dash := DashPose.new()
+var _takeoff_velocity := Vector3.ZERO
+var _land := 0.0
+var _landing_depth := 0.0
+var _landing_time := 0.0
+var _jump := 0.0
+var _push_time := 0.0
+var _push_side := 0.0
+var _push_feet: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _flinch := 0.0
+var _cable_axis := Vector3.UP
+var _inertia := Vector3.ZERO
+var _last_velocity := Vector3.ZERO
+var _wind := Vector3.ZERO
+var _shooting := 0.0
+var _aim_hold := 0.0
+var _brake := 0.0
+var _sprint_stop := 0.0
+var _was_sprinting := false
+var _sprint_push := 0.0
+var _sprint := 0.0
+var _turn_bank := 0.0
+var _recent_travel := Vector3.ZERO
+var _plant_weight := 0.0
+var _tension := 0.0
+var _swing_legs := Vector3.ZERO
+var _vibration := 0.0
+
+func _ready() -> void:
+	rig = Suit.instantiate()
+	add_child(rig)
+	for part: MeshInstance3D in rig.find_children("*", "MeshInstance3D", true, false):
+		Finishes.apply(part.mesh)
+	skeleton = rig.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	for i in range(skeleton.get_bone_count()):
+		var driver := Node3D.new()
+		driver.name = skeleton.get_bone_name(i)
+		add_child(driver)
+		driver.transform = skeleton.get_bone_global_rest(i)
+		joints.append(driver)
+	spine = joint("Spine")
+	torso = joint("Torso")
+	torso.add_child(boosters)
+	helmet = joint("Helmet")
+	belt = joint("Belt")
+	drum = joint("Drum")
+	rig.add_child(gun)
+	carbine = rig.get_node("Carbine")
+	carbine.reparent(gun, false)
+	carbine.transform = Transform3D.IDENTITY
+	shotgun = rig.get_node("Shotgun")
+	shotgun.reparent(gun, false)
+	lever = shotgun.get_node("Lever")
+	lever_arm = rig.get_node("LeverArm")
+	lever_arm.hide()
+	bolt = shotgun.get_node("Bolt")
+	loading = ReloadPose.new(rig, gun)
+	shotgun.hide()
+	for suffix: String in ["L", "R"]:
+		thighs.append(joint("Thigh" + suffix))
+		shins.append(joint("Shin" + suffix))
+		boots.append(joint("Boot" + suffix))
+		toes.append(joint("Toe" + suffix))
+		clavicles.append(joint("Clavicle" + suffix))
+		arms.append(joint("Arm" + suffix))
+		forearms.append(joint("Forearm" + suffix))
+		gloves.append(joint("Glove" + suffix))
+	tails.mesh = scarf
+	twill.vertex_color_use_as_albedo = true
+	twill.cull_mode = BaseMaterial3D.CULL_DISABLED
+	twill.roughness = 0.85
+	# Let the low sun pass through the thin cloth at the ends of the scarf.
+	twill.backlight_enabled = true
+	twill.backlight = Color("e68439")
+	add_child(tails)
+	gun.add_child(flash)
+	flash.position = Vector3(0, 0.014, -1.0)
+	for i in range(8):
+		cable.append(Kit.rod(get_parent(), Color("08cadd"), .91))
+
+func muzzle() -> Vector3:
+	return flash.global_position
+
+func equip(use_shotgun: bool) -> void:
+	carbine.visible = not use_shotgun
+	shotgun.visible = use_shotgun
+	_shot_age = 1.0
+	_stock_kick = 0.0
+	_muzzle_rise = 0.0
+	_aim_hold = 0.0
+	flash.hide()
+	lever_arm.hide()
+	loading.sample(0, 0, use_shotgun)
+	cycle_lever(0.0)
+
+func fire(barrel_clear: bool, first_person: bool) -> void:
+	_shot_age = 0.0
+	_aim_hold = 0.54 if shotgun.visible else 0.15
+	if barrel_clear:
+		flash.ignite(shotgun.visible, first_person)
+
+func cycle_lever(progress: float) -> void:
+	# A quick flick followed by a longer catch and return to the shoulder.
+	_spin_weight = smoothstep(.09, .28, progress) - smoothstep(.57, .86, progress)
+	_spin_angle = TAU * smoothstep(.125, .64, progress)
+	var amount := smoothstep(.16, BOLT_OPEN, progress) - smoothstep(.44, BOLT_CLOSED, progress)
+	lever.rotation.x = amount * 1.18
+	bolt.position.z = -.326 + amount * .093
+
+func loop_center() -> Vector3:
+	return lever.transform * (Vector3(0, -.096, -.205) - lever.position)
+
+# Rotate the receiver around the hand, even as the loop opens and closes.
+func twirl(rest: Transform3D, palm: Vector3, yaw: float, scale_to: float) -> Transform3D:
+	var pivot := loop_center()
+	var at := (rest * pivot).lerp(palm, _spin_weight)
+	var facing := rest.basis.orthonormalized().slerp(Basis.from_euler(Vector3(0, yaw, -.12)), _spin_weight)
+	var size := lerpf(rest.basis.x.length(), scale_to, _spin_weight)
+	var frame := (facing * Basis(Vector3.RIGHT, _spin_angle)).scaled(Vector3.ONE * size)
+	return Transform3D(frame, at - frame * pivot)
+
+func joint(bone: String) -> Node3D:
+	return joints[skeleton.find_bone(bone)]
+
+func apply_pose() -> void:
+	# Solve in character space, then write parent-local transforms once.
+	for i in range(joints.size()):
+		var parent := skeleton.get_bone_parent(i)
+		var local := joints[i].transform
+		if parent >= 0:
+			local = joints[parent].transform.affine_inverse() * local
+		skeleton.set_bone_pose(i, local)
+
+func flinch() -> void:
+	_flinch = 1.0
+
+func snap_cable() -> void:
+	_vibration = 1.0
+
+func advance_mantle(body: Walker, dt: float, raised: float) -> void:
+	if dt == 0.0:
+		_climbing = false
+		_mantle = 0.0
+		_brace = 0.0
+		_lower_weapon = 0.0
+		return
+	if body.mantling:
+		var target := body.mantle_target
+		if not _climbing:
+			_climb_start = body.global_position
+			_step_over = 0.0
+		var path := target - _climb_start
+		var moved := body.global_position - _climb_start
+		# Hold the wrist near the lip, then keep its last local pose for release.
+		var palm := _climb_start.lerp(target, 0.62)
+		palm.y = target.y + 0.025
+		_local_palm = to_local(palm) + Vector3.LEFT * 0.23
+		_press = smoothstep(0.0, maxf(path.y, .001), moved.y)
+		var across := smoothstep(0.0, maxf(path.slide(Vector3.UP).length(), .001), moved.slide(Vector3.UP).length())
+		_step_over = move_toward(_step_over, across, dt * 22.0)
+	elif _mantle > 0.0:
+		# A fast approach can cross the entire lip in one physics step.
+		_step_over = move_toward(_step_over, 1.0, dt * 22.0)
+	_climbing = body.mantling
+	var release := 18.0 if body.hook.active or body.dash_started else 7.5
+	_mantle = move_toward(_mantle, float(_climbing), dt * (32.0 if _climbing else release))
+	_lower_weapon = _mantle * (1.0 - raised) * (1.0 - _spin_weight)
+	_brace = _mantle * (1.0 - _reach) * (1.0 - loading.weight)
+
+func advance_recoil(dt: float) -> void:
+	# The stock hits the shoulder before the muzzle reaches its highest point.
+	# Settle the carbine before the next round and the shotgun into the spin.
+	_shot_age = minf(1.0, _shot_age + dt)
+	var t := _shot_age / (.205 if shotgun.visible else .105)
+	_stock_kick = smoothstep(0.0, .105, t) - smoothstep(.14, .79, t)
+	_muzzle_rise = smoothstep(0.0, .22, t) - smoothstep(.24, .86, t)
+	# A small dip as the support hand arrests the return.
+	_muzzle_rise -= .08 * (smoothstep(.72, .86, t) - smoothstep(.86, 1.0, t))
+	_muzzle_rise *= .19 if shotgun.visible else .112
+
+func place_view_weapon(view: Transform3D) -> void:
+	# Keep the sight below the reticle and the stock outside the near plane.
+	var frame := Basis.from_euler(Vector3(.075 + _muzzle_rise, .09, -.34 * _muzzle_rise))
+	var offset := Vector3(.115, -.135, -.13 + _stock_kick * (.069 if shotgun.visible else .052))
+	gun.global_transform = view * Transform3D(frame.scaled(Vector3.ONE * .46), offset)
+	if _lower_weapon > 0.0:
+		var tuck := Basis.from_euler(Vector3(-.39, -.18, -.38)).scaled(Vector3.ONE * .46)
+		gun.global_transform = gun.global_transform.interpolate_with(
+			view * Transform3D(tuck, Vector3(.19, -.21, -.075)), _lower_weapon)
+	loading.place_view(view, gun)
+	if _brace > 0.0 and loading.weight == 0.0:
+		var reach := Vector3(-.16, -.085, -.41)
+		var push := Vector3(-.195, -.225, -.26)
+		var wrist := Vector3(-.27, -.38, -.19).lerp(reach.lerp(push, _press), _brace)
+		var arm_frame := Basis.from_euler(Vector3(-.93 + .47 * _press, 0, 2.72))
+		loading.arm.show()
+		loading.arm.global_transform = view * Transform3D(arm_frame.scaled(Vector3.ONE * .49), wrist)
+	if _spin_weight > 0.0:
+		# Keep the wrist in the lower right. Let the barrel pass out of
+		# frame on the downswing instead of lifting the whole gun into view.
+		var camera := get_viewport().get_camera_3d()
+		var zoom := 1.0 - smoothstep(28, 55, camera.fov) if camera else 0.0
+		var palm := Vector3(.24, -.178 + .024 * sin(_spin_angle), -.59)
+		palm += Vector3(-.066, .046, -.19) * zoom
+		gun.global_transform = view * twirl(view.inverse() * gun.global_transform, palm, .27, .36 - .105 * zoom)
+	if shotgun.visible:
+		lever_arm.show()
+		var wrist_roll := _spin_weight * (.38 + .13 * sin(_spin_angle))
+		var arm := view.basis * Basis.from_euler(Vector3(-.8, 0, -2.66 + wrist_roll)).scaled(Vector3.ONE * .46)
+		lever_arm.global_transform = Transform3D(arm, gun.to_global(loop_center()) + arm.y * .08)
+
+func pose(body: Walker, yaw: float, view: Transform3D, dt: float, firing: bool, first_person: bool, zooming := false) -> void:
+	var aim := view.basis
+	skeleton.visible = not first_person
+	loading.arm.hide()
+	lever_arm.hide()
+	tails.visible = not first_person
+	boosters.visible = not first_person
+	var speed := body.velocity.length()
+	advance_recoil(dt)
+	flash.advance(dt)
+	position = body.position
+	rotation.y = yaw
+	var local_velocity := basis.inverse() * body.velocity
+	# Use the displacement after collisions and floor snapping for grounded steps.
+	var travel := local_velocity.slide(Vector3.UP)
+	if body.is_on_floor() and dt > 0.0:
+		travel = (basis.inverse() * body.get_position_delta()).slide(Vector3.UP) / dt
+	if dt == 0:
+		_prints = [Footprint.new(), Footprint.new()]
+		_hang = 0.0
+		_run = 0.0
+		_stride_direction = Vector3.ZERO
+		_stride_length = 0.0
+		_last_pace = 0.0
+		_reach = 0.0
+		_land = 0.0
+		_landing_depth = 0.0
+		_landing_time = 0.0
+		_jump = 0.0
+		_push_time = 0.0
+		_flinch = 0.0
+		_sprint = 0.0
+		_turn_bank = 0.0
+		_tension = 0.0
+		_swing_legs = Vector3.ZERO
+		_vibration = 0.0
+		_shooting = 0.0
+		_aim_hold = 0.0
+		_brake = 0.0
+		_sprint_stop = 0.0
+		_was_sprinting = false
+		_sprint_push = 0.0
+		_wind = Vector3.ZERO
+		_last_velocity = body.velocity
+		_inertia = Vector3.ZERO
+		_time = 0.0
+	_time += dt
+	boosters.update_jets(body.hook.boost_power, _time)
+	_dash.advance(body, basis, firing, dt)
+	var roll := _dash.roll
+	var dash := _dash.weight
+	var air := 0.0 if _dash.ground else dash
+	var turn := _dash.air_pose.y * air
+	# On a dash just after takeoff, the stride still has weight. Let the old
+	# stride fade out before the legs adopt the new direction.
+	if body.dash_started or body.roll_started:
+		_takeoff_velocity = _last_velocity.slide(Vector3.UP)
+	if dash > 0.0 and _dash.time < _dash.load_end:
+		# Finish the change of direction even if a landing fades the pose early.
+		var entry := smoothstep(0.0, _dash.load_end, _dash.time)
+		travel = (basis.inverse() * _takeoff_velocity).lerp(travel, entry)
+	_sprint = lerpf(_sprint, float(body.sprinting), 1.0 - exp(-dt * 15.0))
+	# Only a fresh sprint with forward acceleration starts the push.
+	if (body.sprinting and not _was_sprinting and body.is_on_floor() and not body.hook.active
+			and not body.mantling and body.roll_time <= 0.0 and travel.z < 0.0
+			and travel.length_squared() > _last_pace * _last_pace):
+		_sprint_push = 0.42
+	_was_sprinting = body.sprinting
+	_sprint_push = maxf(0.0, _sprint_push - dt)
+	var stride_scale := 0.95 + 0.09 * _sprint
+	advance_stride(travel, dt)
+	update_plant(body, dt)
+	_land = maxf(move_toward(_land, 0, dt * 6.8), clampf(body.landing_speed / 16.0, 0, 1))
+	_jump = 1.0 if body.jump_number in [Walker.Jump.GROUND, Walker.Jump.WALL] else move_toward(_jump, 0, dt * 3.2)
+	var knee_bend := advance_takeoff(body, dt)
+	_flinch = move_toward(_flinch, 0.0, dt * 6)
+	# Shots still resolve immediately. Keep the stock up between taps and
+	# through the lever cycle, then ease it back into the moving carry.
+	_aim_hold = maxf(0.0, _aim_hold - dt)
+	var aiming := firing or zooming or _aim_hold > 0.0 or loading.weight > 0.0
+	# Clear the running carry before sampling the muzzle on the trigger tick.
+	if firing:
+		_shooting = maxf(_shooting, .76)
+	_shooting = move_toward(_shooting, float(aiming), dt * (12.0 if aiming else 3.8))
+	var raised_weight := smoothstep(0.0, 1.0, _shooting)
+	_tension = move_toward(_tension, float(body.hook.taut), dt * 12)
+	_vibration = move_toward(_vibration, 0.0, dt * 4.6) if body.hook.active else 0.0
+	# Follow world acceleration, including braking, while the torso aims freely.
+	var trail := (_last_velocity - body.velocity) / maxf(dt, 0.001)
+	trail.y = 0.0
+	trail = (trail * 0.009).limit_length(0.48) * float(body.hook.active)
+	_swing_legs = _swing_legs.lerp(trail, 1.0 - exp(-dt * 10.0))
+	if body.hook.active:
+		_cable_axis = body.chest().direction_to(body.hook.point)
+	_reach = move_toward(_reach, float(body.hook.active), dt * 12)
+	_hang = move_toward(_hang, float(not body.is_on_floor()), dt * 9.0)
+	advance_mantle(body, dt, raised_weight)
+	var gait := _run * (1.0 - _hang) * (1.0 - dash)
+	var free_run := gait * (1.0 - _reach)
+	var drive := free_run * maxf(0.0, -_stride_direction.z) * (1.0 - 0.62 * raised_weight)
+	var carry_weight := free_run * (1.0 - raised_weight)
+	var breath := sin(_time * 2.9) * (1.0 - _run) * (1.0 - _hang)
+	var weight := cos(stride) * gait
+	var swing := -sin(stride + 0.32) * gait
+	var shoulder_drive := -sin(stride + 0.32) * carry_weight
+	var compression := (0.5 + 0.5 * cos(2.0 * stride - 0.23)) * gait
+	var height := 0.925 + 0.005 * breath - 0.021 * gait - (0.064 + 0.009 * _sprint) * compression
+	height -= 0.035 * _brake
+	# Bend the supporting knee and move the hips over the same boot as it lands.
+	var load_side := cos(stride) * _plant_weight
+	height -= 0.032 * load_side * cos(stride)
+	height -= landing_bend(body, dt)
+	height -= 0.065 * knee_bend
+	height -= (0.06 + 0.12 * _press - 0.08 * _step_over) * _mantle
+	# Let a staggered stance limit the return to idle. Breathing should never
+	# straighten a knee so far that the foot has to take another step.
+	if gait < 0.4 and body.is_on_floor() and _dash.weight == 0.0:
+		for i in 2:
+			if _prints[i].planted:
+				var ankle := to_local(_prints[i].center)
+				var hip_x := -0.108 if i == 0 else 0.108
+				var span := Vector2(ankle.x - hip_x, ankle.z)
+				var ceiling := ankle.y + 0.02 + sqrt(maxf(0.0, LEG_REACH * LEG_REACH - span.length_squared()))
+				# Wait for the other boot to take the load before stepping back in.
+				var minimum := 0.9 if _prints[1 - i].planted else 0.88
+				height = minf(height, maxf(minimum, ceiling))
+	var dash_height := 0.93 if _dash.ground else _dash.air_pose.x
+	# Shift weight across the turned pelvis as each boot takes the load.
+	# The signed turn peaks at 45 degrees and vanishes on either straight axis.
+	var diagonal := 2.0 * _stride_direction.x * _stride_direction.z
+	var hip_turn := 0.31 * diagonal * gait
+	var sway := lerpf(0.03, 0.04, absf(diagonal)) * weight
+	sway += 0.038 * load_side
+	var hip_roll := lerpf(0.054, 0.07, absf(diagonal)) * weight
+	belt.position = Vector3(turn * 0.082, lerpf(height, dash_height, dash), 0)
+	belt.position += Vector3.LEFT.rotated(Vector3.UP, hip_turn) * sway
+	var tilt := -0.92 * maxf(0.0, _dash.trail.z) * _dash.dive * air
+	belt.rotation = Vector3(0.24 * _dash.curl + tilt, hip_turn - 0.16 * swing + turn, hip_roll - turn * 0.07)
+	var lean := -0.16 * gait - 0.13 * _sprint * gait - 0.035 * compression + 0.29 * _hang * _tension
+	lean -= (0.155 + 0.085 * _sprint + 0.032 * sin(2.0 * stride - 0.2)) * drive
+	# Peak on the first step, then ease back to the sustained sprint pose.
+	var push := (1.0 - smoothstep(0.27, 0.42, _sprint_push)) * smoothstep(0.0, 0.27, _sprint_push)
+	lean -= deg_to_rad(5.0) * push * drive * _sprint
+	lean -= 0.075 * knee_bend
+	lean += 0.017 * breath - 0.22 * _land + 0.10 * _flinch + 0.46 * _muzzle_rise + 0.12 * _brake
+	# Let the chest rock back over the planted feet as the last step settles.
+	lean += deg_to_rad(8.0) * _sprint_stop * (1.0 - _run) * (1.0 - _hang)
+	var dash_lean := -0.13 - 0.54 * _dash.curl if _dash.ground else _dash.air_pose.z
+	lean = lerpf(lean, dash_lean, dash)
+	lean -= (0.25 + 0.38 * _press - 0.34 * _step_over) * _mantle
+	spine.position = belt.position
+	# Let the hips load the planted leg before the chest rolls back across it.
+	var rock := cos(stride - 0.44) * carry_weight
+	var sprint_bank := turn_bank(body, dt) * _sprint * free_run
+	spine.rotation = Vector3(lean * 0.61 - 0.055 * drive, 0.4 * hip_turn - 0.045 * swing + 0.085 * shoulder_drive + turn * 0.63,
+		0.028 * weight + 0.04 * rock - turn * lean * 0.42 + 0.6 * sprint_bank)
+	torso.position = spine.transform * Vector3(0, 0.21, 0)
+	var bank := -clampf(travel.x * 0.009, -0.32, 0.32) - 0.035 * weight + 0.125 * rock + _flinch * 0.15
+	bank += sprint_bank
+	# The rifle stays on the right shoulder when the feet kick left.
+	var twist := minf(turn * 0.29, -0.36 * air)
+	var chest_turn := 0.075 * swing + (0.15 + 0.055 * _sprint) * shoulder_drive + 0.15 * carry_weight
+	torso.rotation = Vector3(lean, chest_turn + 0.18 * _reach + 0.32 * _dash.curl + twist,
+		lerpf(bank, -0.43 * _dash.brace + 0.18 * _dash.curl, dash) - turn * lean * 0.57)
+	torso.rotation.z += 0.16 * _brace
+	helmet.position = torso.transform * Vector3(0, 0.39, 0)
+	var nod := clampf(aim.get_euler().x * 0.55 + lean * 0.22, -0.63, 0.65)
+	helmet.rotation = Vector3(lerpf(nod, 0.43 - 1.63 * _dash.curl, dash - air),
+		0.035 * breath + 0.21 * _dash.curl + turn * 0.13, torso.rotation.z * (0.65 - 0.36 * free_run))
+	var lowered := (1.0 - raised_weight) * 0.09
+	lowered += (0.17 + 0.025 * _sprint + 0.085 * cos(stride - 0.25)) * carry_weight
+	var weapon_frame := aim.rotated(aim.x, _muzzle_rise - lowered + lever.rotation.x * .09)
+	# The shoulders lead the elbows, then the hands follow across the chest.
+	# Turn the barrel with the swing so the forward hand travels farther.
+	var arm_swing := sin(stride) * carry_weight
+	var carry_angle := (0.88 + 0.12 * _sprint) * carry_weight
+	weapon_frame = weapon_frame.rotated(basis.y, carry_angle - (0.30 + 0.045 * _sprint) * arm_swing)
+	var bob := 0.013 * breath - 0.08 * _land - 0.032 * compression
+	var setback := _stock_kick * (.095 if shotgun.visible else .062)
+	gun.global_transform = Transform3D(weapon_frame, body.chest() + basis.x * (0.212 - 0.24 * bank) +
+		aim.z * (0.05 + setback) + Vector3.UP * bob)
+	for i in range(2):
+		pose_leg(i, _stride_direction, gait, stride_scale, body.is_on_floor(), dt)
+		var side := -1.0 if i == 0 else 1.0
+		var socket := Vector3(side * 0.106, 0.24, 0)
+		var shoulder := Vector3(0, 0.035 * swing + 0.065 * shoulder_drive + side * 0.31 * _dash.curl,
+			0.022 * weight + side * 0.18 * _dash.curl)
+		clavicles[i].transform = torso.transform * Transform3D(Basis.from_euler(shoulder), socket)
+	var stock_position := torso.transform * Vector3(0.182, 0.217, 0.016)
+	gun.position = gun.position.lerp(stock_position + gun.basis.z * setback, gait)
+	gun.position += torso.basis * Vector3(0.065 * arm_swing, -0.055 * carry_weight, -0.115 * carry_weight)
+	if loading.weight > 0.0:
+		var grip := gun.transform * GRIPS[1]
+		var cant := Vector3(.68, -.31, loading.rotation.z * .78) * loading.weight
+		gun.basis *= Basis.from_euler(cant)
+		gun.position = grip - gun.basis * GRIPS[1] + Vector3(-.04, .07, .04) * loading.weight
+	# Keep a little bend in the support arm even when looking up or down.
+	# Move the rifle before solving either arm so both grips stay attached.
+	var support := gun.transform * GRIPS[0] - shoulder_position(0)
+	gun.position += (support.limit_length(0.565) - support) * (1.0 - _hang) * (1.0 - _reach)
+	if air > 0.0:
+		# Keep the stock against the shoulder as the hips swing to the side.
+		var stock := torso.transform * Vector3(0.16, 0.235, -0.015)
+		gun.position = gun.position.lerp(stock, air)
+	elif _dash.aimed:
+		var grip := clavicles[1].transform * Vector3(0.21, -0.09, -0.12)
+		gun.position = gun.position.lerp(grip, dash)
+		gun.basis = roll.basis.inverse() * basis.inverse() * weapon_frame
+	elif dash > 0.0:
+		# Fold the long barrel across the chest. Keep the aim ray independent.
+		var carry := Transform3D(Basis.from_euler(Vector3(0.13, 1.43, -0.14)), Vector3(0.39, 0.20, -0.30))
+		var raised := Transform3D(Basis.from_euler(Vector3(0.61, 0.87, -0.19)), Vector3(0.31, 0.30, -0.18))
+		carry = carry.interpolate_with(raised, _dash.recover)
+		gun.transform = gun.transform.interpolate_with(torso.transform * carry, dash)
+	if _lower_weapon > 0.0:
+		var tuck := Transform3D(Basis.from_euler(Vector3(-.32, -.22, -.35)), Vector3(.31, .11, -.06))
+		gun.transform = gun.transform.interpolate_with(torso.transform * tuck, _lower_weapon)
+	if _spin_weight > 0.0:
+		var palm := shoulder_position(1) + Vector3(.19, -.18 + .05 * sin(_spin_angle), -.32)
+		gun.transform = twirl(gun.transform, palm, .38, 1.0)
+	var cable_direction := roll.basis.inverse() * basis.inverse() * _cable_axis
+	for i in range(2):
+		pose_arm(i, cable_direction, free_run, carry_weight)
+	drum.transform = forearms[0].transform.translated_local(Vector3(-0.114, -0.121, 0))
+	# Solve the elbows in the body's frame before turning the whole rig upside down.
+	if dash > 0.0 and _dash.ground:
+		for driver in joints:
+			driver.transform = roll * driver.transform
+		gun.transform = roll * gun.transform
+	apply_pose()
+	_wind = _wind.lerp(local_velocity, 1.0 - exp(-dt * 9.0))
+	# Filter world acceleration before converting to character space.
+	var impulse := basis.inverse() * (_last_velocity - body.velocity)
+	_inertia = (_inertia * exp(-dt * 6.0) + impulse * 0.034).limit_length(0.48)
+	_inertia.z = maxf(_inertia.z, -0.05)
+	_last_velocity = body.velocity
+	if first_person:
+		place_view_weapon(view)
+		draw_cable(body, view * Vector3(-0.21, -0.19, -0.36))
+	else:
+		streamers(_wind, speed)
+		draw_cable(body, forearms[0].to_global(Vector3(-0.074, -0.339, -0.06)))
+
+# Solve a two-link limb with fixed segment lengths and a preferred bend direction.
+func limb(upper: Node3D, lower: Node3D, start: Vector3, end: Vector3,
+		pole: Vector3, a: float, b: float) -> Vector3:
+	var axis := start.direction_to(end)
+	var distance := clampf(start.distance_to(end), absf(a - b) + 0.001, a + b - 0.0001)
+	var along := (a * a - b * b + distance * distance) / (2.0 * distance)
+	var bend := pole.slide(axis).normalized()
+	if bend.is_zero_approx():
+		bend = Vector3.RIGHT.slide(axis).normalized()
+	var joint := start + axis * along + bend * sqrt(maxf(0, a * a - along * along))
+	var tip := start + axis * distance
+	upper.transform = Transform3D(Basis(Quaternion(Vector3.DOWN, start.direction_to(joint))), start)
+	lower.transform = Transform3D(Basis(Quaternion(Vector3.DOWN, joint.direction_to(tip))), joint)
+	return tip
+
+func advance_takeoff(body: Walker, dt: float) -> float:
+	# Keep the push under an early dash so its first pose blends from the visible stance.
+	if dt <= 0.0 or body.is_on_floor() or body.mantling or body.jump_number == Walker.Jump.WALL:
+		_push_time = 0.0
+	elif body.jump_number == Walker.Jump.GROUND:
+		_push_time = 0.18
+		for i in 2:
+			_push_feet[i] = boots[i].position
+		# Both feet share a standing jump. The lower boot drives a running jump.
+		_push_side = clampf((_push_feet[0].y - _push_feet[1].y) / 0.12, -1.0, 1.0) * _run
+	_push_time = maxf(0.0, _push_time - dt)
+	var elapsed := 0.18 - _push_time
+	return smoothstep(0.0, 0.03, elapsed) * (1.0 - smoothstep(0.03, 0.095, elapsed))
+
+func landing_bend(body: Walker, dt: float) -> float:
+	# Lower the hips as the boots settle. Keep the upper-body impact cue separate.
+	if body.landing_speed > 0.0 and dt > 0.0:
+		var impact := body.landing_speed
+		_landing_depth = 0.155 * minf(impact / 16.0, 1.0)
+		_landing_depth += 0.065 * smoothstep(16.0, 34.0, impact)
+		_landing_time = 0.0
+	if _landing_depth <= 0.0:
+		return 0.0
+	# A hop must not start a new crouch in midair.
+	if not body.is_on_floor():
+		_landing_depth = move_toward(_landing_depth, 0.0, dt * 4.0)
+	else:
+		_landing_time += dt
+	var rise_end := 0.16 + 0.6 * _landing_depth
+	var bend := smoothstep(0.0, 0.09, _landing_time)
+	var rise := smoothstep(0.09, rise_end, _landing_time)
+	if _landing_time >= rise_end:
+		_landing_depth = 0.0
+	return _landing_depth * bend * (1.0 - rise)
+
+func update_plant(body: Walker, dt: float) -> void:
+	# Compare world headings across several steps so a reversal through zero
+	# still loads the next foot. Looking around alone cannot trigger a plant.
+	var current := body.velocity.slide(Vector3.UP)
+	if (dt <= 0.0 or not body.is_on_floor() or body.mantling
+			or body.hook.active or _dash.weight > 0.0 or _hang > 0.0):
+		_recent_travel = current
+		_plant_weight = 0.0 if dt <= 0.0 else move_toward(_plant_weight, 0.0, dt * 14.0)
+		return
+	var target := 0.0
+	if current.length_squared() > 1.0 and _recent_travel.length_squared() > 4.0:
+		var alignment := current.normalized().dot(_recent_travel.normalized())
+		var change := (current - _recent_travel).length()
+		target = (1.0 - smoothstep(0.80, 0.98, alignment)) * smoothstep(3.0, 7.0, change)
+	_recent_travel = _recent_travel.lerp(current, 1.0 - exp(-dt * 9.0))
+	var rate := 28.0 if target > _plant_weight else 10.0
+	_plant_weight = lerpf(_plant_weight, target, 1.0 - exp(-dt * rate))
+
+func turn_bank(body: Walker, dt: float) -> float:
+	var target := 0.0
+	var previous := _last_velocity.slide(Vector3.UP)
+	if dt > 0.0 and body.sprinting and body.is_on_floor() and previous.length_squared() > 1.0:
+		# Remove acceleration along the old path before measuring sideways force.
+		var lateral := body.velocity.slide(Vector3.UP).slide(previous.normalized()) / dt
+		target = -deg_to_rad(5.0) * clampf(lateral.dot(basis.x) / 65.0, -1.0, 1.0)
+	_turn_bank = lerpf(_turn_bank, target, 1.0 - exp(-dt * 12.0))
+	return _turn_bank
+
+func advance_stride(travel: Vector3, dt: float) -> void:
+	var pace := travel.length()
+	var slowdown := (_last_pace - pace) / maxf(dt, 0.001)
+	_last_pace = pace
+	var braking := smoothstep(25.0, 95.0, slowdown) * _run * (1.0 - _hang) * (1.0 - _dash.weight)
+	_brake = lerpf(_brake, braking, 1.0 - exp(-dt * 18.0))
+	# Sprint input fades before the player stops. Carry the initial braking effort
+	# into the final step, then release it faster if the player accelerates again.
+	var effort := braking * _sprint * maxf(0.0, -_stride_direction.z)
+	var recovery := 8.0 if slowdown < -5.0 else 2.2
+	_sprint_stop = maxf(effort, move_toward(_sprint_stop, 0.0, recovery * dt))
+	# About 2.22 cycles/s at a run and 2.72 at a sprint. Bound the reach
+	# after a dash so the planted leg can still bend at the knee.
+	var cadence := minf(2.8, 1.22 + pace * 0.075) * smoothstep(0.0, 4.0, pace)
+	_stride_length = minf(7.4, pace / maxf(0.1, cadence))
+	stride = wrapf(stride + dt * TAU * cadence, 0.0, TAU)
+	# Keep the last heading at a stop. Let the step shorten through a reversal.
+	if pace > 0.1:
+		var direction := travel / pace
+		var follow := 1.0 if _run < 0.02 else 1.0 - exp(-dt * 22.0)
+		_stride_direction = _stride_direction.lerp(direction, follow)
+	var running := smoothstep(0.0, 11.5, pace)
+	_run = lerpf(_run, running, 1.0 - exp(-dt * (26.0 if running > _run else 21.0)))
+	if running == 0.0 and _run < 0.002:
+		_run = 0.0
+		# Start the next push with a supporting foot, even after a midair stop.
+		stride = wrapf(roundf(stride / PI) * PI, 0.0, TAU)
+
+func pose_leg(i: int, travel: Vector3, gait: float, stride_scale: float, grounded: bool, dt: float) -> void:
+	var side := -1.0 if i == 0 else 1.0
+	var angle := stride + PI * i
+	var phase := wrapf(angle / TAU, 0.0, 1.0)
+	var n := STRIDE_KEYS.size()
+	var key := phase * n
+	var k := floori(key)
+	var step: Vector3 = STRIDE_KEYS[k].cubic_interpolate(STRIDE_KEYS[(k+1) % n],
+		STRIDE_KEYS[(k+n-1) % n], STRIDE_KEYS[(k+2) % n], key - k)
+	var hip := belt.transform * Vector3(side * 0.108, -0.02, 0)
+	var foot := Vector3(side * 0.133, 0.103, side * 0.058 * (1.0 - gait))
+	# A backpedal needs less heel lift and a shorter reach behind the hips.
+	var back := maxf(0.0, travel.z)
+	# Sweep at ground speed through stance. Ease into the swing on either side.
+	var stance := wrapf(phase, -0.5, 0.5)
+	var lateral := absf(travel.x)
+	var plant := 1.0 - smoothstep(0.05, 0.115, absf(stance))
+	var reach := step.x * stride_scale * (1.0 - 0.22 * back)
+	var offset := travel * lerpf(reach, -stance * _stride_length, plant)
+	# Shorten the inside step on a strafe and stagger the boots front to back.
+	var width := 0.13 + 0.49 * smoothstep(-0.12, 0.12, side * offset.x)
+	var sweep := 1.0 - smoothstep(0.025, 0.09, absf(stance))
+	offset.x *= lerpf(width, 1.0, sweep)
+	offset.x = side * maxf(-0.12, side * offset.x + 0.05 * lateral * sweep)
+	offset.z += side * travel.x * 0.095
+	# Shorten the last step before the knees straighten into the idle stance.
+	var extension := gait * smoothstep(0.0, 0.62, gait)
+	foot += offset * extension
+	# Widen the stance near contact without moving a locked footprint.
+	var brace := _plant_weight * (1.0 - smoothstep(0.05, 0.18, absf(stance)))
+	foot.x += side * 0.045 * brace
+	# Roll onto the ball of the foot. The toes stay flat until the heel rises.
+	var roll_through := smoothstep(0.0, 0.035, minf(phase, 1.0 - phase))
+	var boot_weight := extension * roll_through * (1.0 - 0.5 * lateral) * (1.0 - 0.58 * back)
+	var pitch := step.z * boot_weight
+	pitch *= 1.0 - 0.55 * brace
+	var yaw := -side * 0.08 - travel.x * gait * 0.5
+	var lift := maxf(0.0, step.y) * gait * (0.94 + 0.12 * _sprint)
+	lift *= 1.0 - 0.42 * back - 0.52 * lateral
+	# A sidestep has less room to push before the legs would cross.
+	var support := (0.059 if stance > 0 else 0.046) * (1.0 - 0.37 * lateral - 0.24 * back)
+	support = minf(support, 0.32 / maxf(1.0, _stride_length))
+	support += 0.022 * brace
+	var release := smoothstep(support, support + 0.055, absf(stance))
+	lift *= 1.0 - brace
+	lift = maxf(lift, 0.022 * gait) * release
+	# Set the nearer foot down as the last stride settles, even between key poses.
+	var settle := lerpf(0.27, 0.07, smoothstep(0.22, 0.33, absf(stance)))
+	lift *= smoothstep(settle, settle + 0.34, gait)
+	var transition := maxf(_hang, _dash.weight)
+	var contact := _prints[i]
+	var can_plant := grounded and transition == 0.0 and dt > 0.0
+	if can_plant:
+		lift = contact.follow(global_transform, foot, yaw, lift, dt, _prints[1 - i].recovery == 0.0)
+		if _brake > 0.15 and gait < 0.33 and contact.recovery < 0.18 and absf(stance) < 0.22:
+			contact.recovery = 0.0
+			lift = 0.0
+		foot += contact.offset
+		yaw += contact.swivel
+	else:
+		contact.planted = false
+		contact.offset = Vector3.ZERO
+		contact.swivel = 0.0
+		contact.recovery = 0.0
+	var flex := maxf(0.0, -pitch) * (1.0 - smoothstep(0.085, 0.18, phase))
+	var toe_pose := Transform3D(Basis(Vector3.RIGHT, flex), Vector3(0, -0.054, -0.113))
+	var boot := Basis.from_euler(Vector3(pitch, yaw, 0))
+	var toe := boot * (toe_pose * TOE_TIP)
+	var sole := minf((boot * HEEL).y, minf((boot * BALL).y, toe.y))
+	# Rotate around the contact instead of sliding the sole under a stationary ankle.
+	var flat := Basis(Vector3.UP, yaw)
+	var roll := flat * HEEL - boot * HEEL if pitch >= 0.0 else flat * (toe_pose.origin + TOE_TIP) - toe
+	roll *= 1.0 - smoothstep(CONTACT_GAP, 0.045, lift)
+	foot += roll
+	foot.y = lift - sole
+	var slope := Basis.IDENTITY
+	if grounded and lift < 0.19 and _dash.weight < 1.0:
+		var planted := fit_step(hip, foot, lift, roll, contact)
+		foot = planted.origin
+		slope = planted.basis
+		if can_plant and not contact.planted and lift == 0.0 and contact.recovery == 0.0:
+			contact.planted = true
+			contact.center = to_global(foot - slope * roll)
+			contact.heading = yaw + rotation.y
+	var air := Vector3(side * 0.165, 0.29 + side * 0.08, 0.11 + side * 0.17 - _tension * 0.20)
+	air += basis.inverse() * _swing_legs
+	air.y += (0.14 - side * 0.07) * _jump
+	air.z += 0.15 * _jump
+	foot = foot.lerp(air, _hang)
+	var pole := Vector3(side * 0.12 + travel.x * gait * 0.52, 0, -1)
+	pitch += -0.38 * _hang
+	if _push_time > 0.0:
+		var elapsed := 0.18 - _push_time
+		var lead := maxf(0.0, -side * _push_side)
+		var support_weight := 1.0 - lead
+		var extend := smoothstep(0.025, 0.085, elapsed)
+		var release_time := lerpf(0.09, 0.18, support_weight)
+		var hold := 1.0 - smoothstep(0.025 + 0.05 * support_weight, release_time, elapsed)
+		# Extend the planted leg and point the boot as the other knee comes up.
+		var toe_off := hip + Vector3(side * 0.055, -0.79, 0.14)
+		var launch_foot := _push_feet[i].lerp(toe_off, extend * support_weight)
+		foot = foot.lerp(launch_foot, hold)
+		# Drive the free knee forward, then let it settle into the airborne pose.
+		var knee_drive := lead * extend * smoothstep(0.0, 0.10, _push_time)
+		foot += Vector3(0.0, 0.075, -0.18) * knee_drive
+		pitch = lerpf(pitch, -0.78, extend * support_weight * hold)
+	if _dash.weight > 0.0 and not _dash.ground:
+		var reach_pose := _dash.air_step(side)
+		var offset_from_hip := _dash.trail * reach_pose.x + Vector3.UP * reach_pose.y
+		foot = foot.lerp(hip + offset_from_hip.limit_length(LEG_REACH), _dash.weight)
+		pole.y = (0.75 - 2.0 * _dash.trail.z) * _dash.weight
+		if _dash.trail.z > 0.0:
+			pole.x -= _dash.trail.x * _dash.diagonal * _dash.weight
+			pole.y -= _dash.diagonal * _dash.weight
+		pitch = lerpf(pitch, reach_pose.z, _dash.weight)
+		yaw += _dash.air_pose.y * _dash.weight
+	if _mantle > 0.0:
+		# Drive the left knee up, then put the boot down as the hips cross the edge.
+		var lead_boot := Vector3(-.17, .33, .04).lerp(Vector3(-.19, .57, -.32), _press)
+		lead_boot = lead_boot.lerp(Vector3(-.14, .105, -.19), _step_over)
+		var trail := Vector3(.16, .22, .38).lerp(Vector3(.16, .31, .13), _step_over)
+		foot = foot.lerp(lead_boot if i == 0 else trail, _mantle)
+		pitch = lerpf(pitch, -.32 * (1.0 - _press) if i == 0 else -.75, _mantle)
+	boots[i].position = limb(thighs[i], shins[i], hip, foot, pole, 0.415, 0.402)
+	boots[i].basis = slope.slerp(Basis.IDENTITY, transition) * Basis.from_euler(Vector3(pitch, yaw, 0))
+	if _dash.weight > 0 and _dash.ground:
+		_dash.roll_leg(i, thighs[i], shins[i], boots[i])
+	# Keep the sole above the floor as the stride resumes after a landing or roll.
+	if _dash.weight < 1.0 and transition > 0.0 and _hang < 1.0:
+		var base := _dash.roll * boots[i].transform
+		var correction := -minf((base * HEEL).y, (base * toe_pose * TOE_TIP).y)
+		if correction > 0.0:
+			var ankle := boots[i].position + _dash.roll.basis.inverse() * Vector3.UP * correction
+			boots[i].position = limb(thighs[i], shins[i], hip, ankle, pole, 0.415, 0.402)
+	toes[i].transform = boots[i].transform * toe_pose
+
+func fit_step(hip: Vector3, foot: Vector3, clearance: float, roll: Vector3, contact: Footprint) -> Transform3D:
+	# A different plane can support each boot at the lip of a ramp.
+	var at := global_transform * Vector3(foot.x, 0, foot.z)
+	var hit := Kit.ray(get_world_3d().direct_space_state, at + Vector3.UP * .3, at - Vector3.UP * .35, 1)
+	if hit.is_empty() or hit.normal.y <= 0.7:
+		return Transform3D(Basis.IDENTITY, foot)
+	var normal: Vector3 = basis.inverse() * hit.normal
+	var surface: Vector3 = hit.position
+	var align := 1.0 - smoothstep(0.02, 0.19, clearance)
+	var slope := Basis.IDENTITY.slerp(Basis(Quaternion(Vector3.UP, normal)), align)
+	var shift := (slope * roll - roll).slide(Vector3.UP)
+	foot += shift
+	foot.y += (surface.y - at.y + (foot.y - shift.dot(normal)) / normal.y - foot.y) * align
+	# Limit reach along the surface to keep the knee slightly bent on a descent.
+	var reach := foot - hip
+	var across := reach.slide(normal)
+	var depth := reach.dot(normal)
+	var span := sqrt(maxf(0.0, LEG_REACH * LEG_REACH - depth * depth))
+	if contact.planted and across.length() > span + 0.002:
+		contact.release()
+		foot += normal * 0.006
+	foot += across.limit_length(span) - across
+	return Transform3D(slope, foot)
+
+func sole_center(i: int) -> Vector3:
+	return boots[i].to_global((HEEL + BALL) * 0.5)
+
+func shoulder_position(i: int) -> Vector3:
+	return clavicles[i].transform * Vector3(-0.149 if i == 0 else 0.149, 0.015, 0)
+
+func pose_arm(i: int, cable_direction: Vector3, free_run: float, carry_weight: float) -> void:
+	var side := -1.0 if i == 0 else 1.0
+	var shoulder := shoulder_position(i)
+	var wrist := gun.transform * GRIPS[i]
+	if i == 0:
+		wrist = wrist.lerp(gun.transform * loading.grip, loading.hand)
+		wrist = wrist.lerp(shoulder + Vector3(-.08, -.32, -.25), _spin_weight)
+	if i == 1 and shotgun.visible:
+		wrist = gun.transform * (lever.transform * (GRIPS[i] - lever.position))
+		wrist = wrist.lerp(gun.transform * loop_center() + Vector3(.02, .065, 0), _spin_weight)
+	var balance := _dash.weight if _dash.aimed else 0.0
+	if i == 0 and balance > 0.0:
+		wrist = wrist.lerp(shoulder + Vector3(-0.23, -0.32, -0.22), balance)
+	if i == 0 and _dash.brace > 0.0:
+		wrist = wrist.lerp(shoulder + Vector3(-0.18, 0.47, -0.29), _dash.brace)
+	if i == 0 and _reach > 0:
+		wrist = wrist.lerp(shoulder + cable_direction * 0.57, _reach)
+	if i == 0 and _brace > 0.0:
+		var release := shoulder + Vector3(-.12, -.47, .12)
+		var contact := _local_palm.lerp(release, _step_over)
+		wrist = wrist.lerp(contact, _brace)
+	# Let the trigger elbow open as the stock comes across the ribs.
+	var tucked := Vector3(-0.86, -1, -0.22) if i == 0 else Vector3(0.28, -1, 0.55)
+	var pole := Vector3(0.74 * side, -1, 0.55).lerp(tucked, free_run)
+	var elbow_swing := sin(stride + 0.16)
+	pole.x += carry_weight * (0.18 * elbow_swing if i == 0 else 0.83 - 0.40 * elbow_swing)
+	pole = clavicles[i].basis * pole
+	gloves[i].position = limb(arms[i], forearms[i], shoulder, wrist, pole, 0.303, 0.286)
+	var free := maxf(maxf(_reach, _brace), maxf(_dash.brace, balance)) if i == 0 else 0.0
+	var grip_frame := gun.basis
+	if _spin_weight > 0.0:
+		grip_frame *= Basis(Vector3.RIGHT, -_spin_angle)
+		if i == 0:
+			free = maxf(free, _spin_weight)
+	gloves[i].basis = grip_frame.slerp(forearms[i].basis, free)
+
+func streamers(v: Vector3, speed: float) -> void:
+	scarf.clear_surfaces()
+	scarf.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, twill)
+	var knot := torso.transform * Vector3(-0.115, 0.316, 0.171)
+	var flow := clampf(speed / 21.0, 0.0, 1.0)
+	for side: int in [-1, 1]:
+		var center := knot
+		var tint := Color("cd6029") if side == 1 else Color("a44221")
+		var edge := tint.lerp(Color("ee8b4d"), 0.18)
+		var hem := Vector3.ZERO
+		var middle := Vector3.ZERO
+		var edge_point := Vector3.ZERO
+		var last_normal := Vector3.BACK
+		var pace := _time * (3.6 + flow * 9.0)
+		var wind := Vector3(-0.09 + side * (0.15 + flow * 0.09) - v.x * 0.034,
+			-1.0 + flow * 0.95 - v.y * 0.023, 0.12 + flow * 0.81)
+		for i in 17:
+			var t := i / 16.0
+			var phase := t * 8.5 - pace + side * 0.72
+			var wave := sin(phase)
+			var tangent := wind + _inertia * t
+			tangent += Vector3(0.08 * wave, (0.12 + flow * 0.24) * cos(phase), 0.1 * wave)
+			tangent.z += (0.55 + side * 0.23) * exp(-t * 8.0)
+			tangent += torso.basis.z * (_dash.weight * 3.4 * exp(-t * 5.0))
+			tangent.x -= _dash.brace * (1.3 - t)
+			tangent = tangent.normalized()
+			if i > 0:
+				center += tangent * ((0.77 + side * 0.085) / 16.0)
+				center.y = maxf(center.y, 0.075)
+			var across := Vector3.RIGHT.slide(tangent).normalized().rotated(tangent, wave * 0.45 + side * 0.19)
+			var normal := tangent.cross(across)
+			var span := across * (0.055 - 0.013 * t) + tangent * (0.034 * side * pow(t, 9))
+			var ridge := center + normal * (0.014 * cos(phase * 0.38))
+			# Two triangles on each side of a raised fold. Join successive rows
+			# with degenerate triangles so both tails share a single surface.
+			if i > 0:
+				scarf.surface_set_color(tint)
+				scarf.surface_set_normal(last_normal)
+				scarf.surface_add_vertex(hem)
+				scarf.surface_add_vertex(hem)
+				scarf.surface_set_normal(normal)
+				scarf.surface_add_vertex(center - span)
+				scarf.surface_set_normal(last_normal)
+				scarf.surface_add_vertex(middle)
+				scarf.surface_set_normal(normal)
+				scarf.surface_add_vertex(ridge)
+				scarf.surface_set_color(edge)
+				scarf.surface_set_normal(last_normal)
+				scarf.surface_add_vertex(edge_point)
+				scarf.surface_set_normal(normal)
+				scarf.surface_add_vertex(center + span)
+				scarf.surface_add_vertex(center + span)
+			hem = center - span
+			middle = ridge
+			edge_point = center + span
+			last_normal = normal
+	scarf.surface_end()
+
+func draw_cable(body: Walker, a: Vector3) -> void:
+	var start := a
+	var axis := a.direction_to(body.hook.point)
+	var side := axis.cross(Vector3.UP)
+	if side.length_squared() < 0.01:
+		side = axis.cross(Vector3.RIGHT)
+	var ripple := side.normalized() * 0.11 * _vibration * sin(_vibration * TAU * 3.0)
+	# Use the physics mount for slack so the hand pose and camera cannot hide it.
+	var distance := (body.global_position + Walker.CABLE_MOUNT).distance_to(body.hook.point)
+	var slack := maxf(0.0, body.hook.length - distance)
+	var sag := minf(0.45 * sqrt(slack * (body.hook.length + distance)), 0.75 + slack * 0.5)
+	for i in range(cable.size()):
+		if not body.hook.active:
+			cable[i].hide()
+			continue
+		var fraction := float(i + 1) / cable.size()
+		var end := a.lerp(body.hook.point, fraction)
+		if not body.hook.taut:
+			end.y -= sin(fraction * PI) * sag
+		else:
+			end += ripple * sin(fraction * TAU)
+		Kit.span(cable[i], start, end, 0.038)
+		start = end

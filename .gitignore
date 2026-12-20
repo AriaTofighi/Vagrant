@@ -1,0 +1,5 @@
+godot/.godot/
+godot/export_credentials.cfg
+build/
+art/__pycache__/
+.DS_Store

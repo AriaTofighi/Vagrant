@@ -1,0 +1,295 @@
+extends ColorRect
+
+const Controls = preload("res://player/controls.gd")
+const Motion = preload("res://tuning/motion.gd")
+const Setup = preload("res://tuning/setup.gd")
+const Flow = preload("res://tuning/flow.tres")
+const Grip = preload("res://tuning/grip.tres")
+const DISPLAY = preload("res://art/fonts/ChakraPetch-Bold.ttf")
+const TEXT = preload("res://art/fonts/ChakraPetch-SemiBold.ttf")
+const PATH := "user://practice.cfg"
+const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080),
+	Vector2i(1920, 1200), Vector2i(2560, 1440)]
+const LIMITS := [0, 30, 60, 120, 144, 240]
+const QUALITY_NAMES := ["Low", "Balanced", "High"]
+enum DisplayMode { BORDERLESS, WINDOWED }
+const OPTIONS := ["preset", "immortal", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale"]
+const AUDIO := ["Master", "Hitmarkers", "Weapons", "Impacts", "Movement", "Enemies", "Ambience", "Music"]
+const SETTINGS := ["freestyle", "recoil", "distance", "shoulder",
+	"sensitivity", "invert", "fov", "speed_fov", "bank"]
+signal resume
+signal benchmark_requested
+
+var tune: Setup
+var controls: Controls
+var motion: Motion
+var presets: Array[Motion] = [Flow.duplicate(), Grip.duplicate()]
+var preset := 0
+var immortal := false
+var quality := 1
+var display_mode := DisplayMode.BORDERLESS
+var resolution := 1
+var frame_limit := 0
+var vsync := true
+var render_scale := 1.0
+var master := 85.0
+var hitmarkers := 100.0
+var weapons := 90.0
+var impacts := 65.0
+var movement := 85.0
+var enemies := 95.0
+var ambience := 80.0
+var music := 78.0
+var binding := ""
+var key_buttons := {}
+var movement_rows := VBoxContainer.new()
+var config := ConfigFile.new()
+var center := CenterContainer.new()
+var column := VBoxContainer.new()
+var results: Control
+var last_results := Button.new()
+var run_button := Button.new()
+
+func build(settings: Setup, keys: Controls) -> void:
+	tune = settings
+	controls = keys
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	color = Color(0.02, 0.036, 0.065, 0.94)
+	theme = Theme.new()
+	theme.default_font = TEXT
+	theme.default_font_size = 19
+	theme.set_font("font", "Button", DISPLAY)
+	theme.set_font("font", "TabBar", DISPLAY)
+	theme.set_color("font_selected_color", "TabBar", Color("51eef3"))
+	hide()
+	config.load(PATH)
+	controls.restore_bindings(config)
+	for i in range(2):
+		restore(presets[i], "motion%d" % i, "steering")
+	for key: String in SETTINGS:
+		restore(tune, "setup", key)
+	for key: String in OPTIONS:
+		restore(self, "options", key)
+	motion = presets[preset]
+	add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	column.custom_minimum_size.x = 794
+	column.add_theme_constant_override("separation", 18)
+	center.add_child(column)
+	var header := HBoxContainer.new()
+	column.add_child(header)
+	var title := label(header, "PRACTICE PAUSED")
+	title.add_theme_font_override("font", DISPLAY)
+	title.add_theme_font_size_override("font_size", 37)
+	var play := Button.new()
+	play.text = "Resume    Esc"
+	play.pressed.connect(func() -> void: resume.emit())
+	header.add_child(play)
+	var tabs := TabContainer.new()
+	tabs.custom_minimum_size.y = 455
+	column.add_child(tabs)
+	var movement := page(tabs, "Movement")
+	var selector := choice(movement, "Preset", ["Flow", "Grip"], preset)
+	selector.item_selected.connect(select_preset)
+	var grapple := choice(movement, "Grapple", ["Freestyle", "Classic"], 0 if tune.freestyle else 1)
+	grapple.item_selected.connect(func(index: int) -> void:
+		tune.freestyle = index == 0
+	)
+	movement.add_child(movement_rows)
+	select_preset(preset)
+	check(movement, "Invulnerable", self, "immortal")
+	var camera := page(tabs, "Camera & weapons")
+	slider(camera, "Sensitivity (°/px)", tune, "sensitivity", 0.015, 0.35, 0.005)
+	check(camera, "Invert Y", tune, "invert")
+	slider(camera, "Field of view (° at 16:9)", tune, "fov", 65, 110, 1)
+	slider(camera, "Extra field of view at speed (°)", tune, "speed_fov", 0, 12, 1)
+	slider(camera, "Swing bank (°)", tune, "bank", 0, 4, 0.5)
+	slider(camera, "Camera distance (m)", tune, "distance", 2.5, 7, 0.1)
+	slider(camera, "Shoulder offset (m)", tune, "shoulder", -1.5, 1.5, 0.05)
+	slider(camera, "Base pitch per shot (°)", tune, "recoil", 0, 0.5, 0.025)
+	var keys_page := page(tabs, "Controls")
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 10)
+	keys_page.add_child(grid)
+	for action: String in controls.bindings:
+		var action_label: String = {
+			"Jump": "Jump / hold to hop", "Sprint": "Sprint / air dash / swing boost", "Dive": "Dive in air"
+		}.get(action, action)
+		label(grid, action_label)
+		var button := Button.new()
+		button.custom_minimum_size.x = 144
+		button.text = controls.label(action)
+		button.pressed.connect(begin_binding.bind(action))
+		key_buttons[action] = button
+		grid.add_child(button)
+	label(keys_page, "Hold Jump to mantle when you jump, dash or grapple into a ledge.")
+	label(keys_page, "Select a control, then press a key or mouse button. Esc cancels.")
+	var display := page(tabs, "Display")
+	var mode_picker := choice(display, "Display mode", ["Borderless windowed", "Windowed"], display_mode)
+	var resolutions: Array[String] = []
+	for value: Vector2i in RESOLUTIONS:
+		resolutions.append("%d × %d" % [value.x, value.y])
+	var size_picker := choice(display, "Window size", resolutions, resolution)
+	size_picker.disabled = display_mode == DisplayMode.BORDERLESS
+	size_picker.item_selected.connect(change_option.bind("resolution"))
+	mode_picker.item_selected.connect(func(index: int) -> void:
+		display_mode = index as DisplayMode
+		size_picker.disabled = display_mode == DisplayMode.BORDERLESS
+	)
+	choice(display, "Frame limit", ["Off", "30", "60", "120", "144", "240"], frame_limit).item_selected.connect(change_option.bind("frame_limit"))
+	choice(display, "Quality", QUALITY_NAMES, quality).item_selected.connect(change_option.bind("quality"))
+	slider(display, "3D render scale", self, "render_scale", 0.5, 1.0, 0.05)
+	check(display, "Vertical sync", self, "vsync")
+	var actions := HBoxContainer.new()
+	display.add_child(actions)
+	actions.add_theme_constant_override("separation", 12)
+	run_button.text = "Run benchmark"
+	run_button.custom_minimum_size = Vector2(220, 40)
+	run_button.tooltip_text = "6 s warm-up, then 20 s at your selected quality. VSync and the frame limit are temporarily disabled."
+	run_button.pressed.connect(func() -> void: benchmark_requested.emit())
+	actions.add_child(run_button)
+	last_results.text = "Last results"
+	last_results.hide()
+	last_results.pressed.connect(show_results)
+	actions.add_child(last_results)
+	var audio := page(tabs, "Audio")
+	for bus: String in AUDIO:
+		var key := bus.to_lower()
+		restore(self, "audio", key)
+		slider(audio, bus + " (%)", self, key, 0, 100, 1)
+
+func apply_audio() -> void:
+	for bus: String in AUDIO:
+		var index := AudioServer.get_bus_index(bus)
+		var level := clampf(float(get(bus.to_lower())) / 100, 0, 1)
+		AudioServer.set_bus_mute(index, level == 0)
+		AudioServer.set_bus_volume_db(index, linear_to_db(maxf(level, .001)))
+
+func present_results(report: Control) -> void:
+	if results:
+		center.remove_child(results)
+		results.queue_free()
+	results = report
+	center.add_child(results)
+	last_results.show()
+	show_results()
+
+func show_results() -> void:
+	column.hide()
+	results.show()
+
+func results_open() -> bool:
+	return visible and results != null and results.visible
+
+func back_to_display() -> void:
+	if results:
+		results.hide()
+	column.show()
+	run_button.grab_focus()
+
+func restore(object: Object, section: String, key: String) -> void:
+	object.set(key, config.get_value(section, key, object.get(key)))
+
+func save() -> void:
+	for action: String in controls.bindings:
+		config.set_value("keys", action, controls.bindings[action])
+	for i in range(2):
+		config.set_value("motion%d" % i, "steering", presets[i].steering)
+	for key: String in SETTINGS:
+		config.set_value("setup", key, tune.get(key))
+	for key: String in OPTIONS:
+		config.set_value("options", key, get(key))
+	for bus: String in AUDIO:
+		config.set_value("audio", bus.to_lower(), get(bus.to_lower()))
+	var error := config.save(PATH)
+	if error != OK:
+		push_warning("Could not save practice settings. " + error_string(error))
+
+func change_option(index: int, key: String) -> void:
+	set(key, index)
+
+func select_preset(index: int) -> void:
+	preset = index
+	motion = presets[index]
+	for child in movement_rows.get_children():
+		movement_rows.remove_child(child)
+		child.queue_free()
+	slider(movement_rows, "Air steering (m/s²)", motion, "steering", 10, 65, 1)
+
+func begin_binding(action: String) -> void:
+	binding = action
+	key_buttons[action].text = "Press a key…"
+
+func rebind(event: InputEvent) -> void:
+	if not event.is_pressed() or event.is_echo():
+		return
+	var code := controls.event_code(event)
+	if code == 0 or -code in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]:
+		return
+	if code != KEY_ESCAPE:
+		controls.bind(binding, code)
+	binding = ""
+	for action: String in key_buttons:
+		key_buttons[action].text = controls.label(action)
+
+func page(parent: TabContainer, title: String) -> VBoxContainer:
+	var margin := MarginContainer.new()
+	margin.name = title.to_upper()
+	for side: String in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 22)
+	parent.add_child(margin)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 12)
+	margin.add_child(rows)
+	return rows
+
+func label(parent: Control, title: String) -> Label:
+	var text := Label.new()
+	text.text = title
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(text)
+	return text
+
+func row(parent: Control, title: String) -> HBoxContainer:
+	var line := HBoxContainer.new()
+	line.custom_minimum_size.y = 33
+	parent.add_child(line)
+	label(line, title)
+	return line
+
+func slider(parent: Control, title: String, object: Object, key: String, low: float, high: float, increment: float) -> void:
+	var line := row(parent, title)
+	var track := HSlider.new()
+	track.custom_minimum_size.x = 276
+	track.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	track.min_value = low
+	track.max_value = high
+	track.step = increment
+	track.value = object.get(key)
+	line.add_child(track)
+	var readout := label(line, str(track.value))
+	readout.size_flags_horizontal = Control.SIZE_SHRINK_END
+	readout.custom_minimum_size.x = 64
+	readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	track.value_changed.connect(func(value: float) -> void:
+		object.set(key, value)
+		readout.text = str(snappedf(value, increment))
+	)
+
+func choice(parent: Control, title: String, items: Array, index: int) -> OptionButton:
+	var list := OptionButton.new()
+	list.custom_minimum_size.x = 220
+	for item: String in items:
+		list.add_item(item)
+	list.select(index)
+	row(parent, title).add_child(list)
+	return list
+
+func check(parent: Control, title: String, object: Object, key: String) -> void:
+	var toggle := CheckButton.new()
+	toggle.button_pressed = object.get(key)
+	toggle.toggled.connect(func(value: bool) -> void: object.set(key, value))
+	row(parent, title).add_child(toggle)
