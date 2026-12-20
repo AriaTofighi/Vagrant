@@ -4,6 +4,9 @@ const Setup = preload("res://tuning/setup.gd")
 const Walker = preload("res://player/walker.gd")
 const ZOOM := 2.0
 const ZOOM_SECONDS := 0.12
+const PIVOT_HEIGHT := 2.2
+const PASSAGE_HEIGHT := 1.02
+var _duck := 0.0
 var yaw := 0.0
 var pitch := 0.0
 var recoil := 0.0
@@ -34,7 +37,8 @@ func reset(at: Vector3) -> void:
 	_last_velocity = Vector3.ZERO
 	_distance = 5.0
 	eye = at + Vector3.UP * 1.65
-	_pivot = at + Vector3.UP * 2.2
+	_duck = 0.0
+	_pivot = at + Vector3.UP * PIVOT_HEIGHT
 	place()
 
 func look(delta: Vector2, tune: Setup) -> void:
@@ -52,7 +56,14 @@ func place() -> void:
 	# Roll only the image. Keep the shoulder, wall probe and aim ray stable.
 	aim = Basis.from_euler(Vector3(minf(pitch + recoil, 1.42), yaw, 0))
 	basis = aim * Basis(Vector3.BACK, _roll)
-	position = _pivot + aim * Vector3(_shoulder, 0, _distance)
+	position = _pivot + camera_arm(_shoulder, _distance)
+
+func camera_arm(shoulder: float, distance: float) -> Vector3:
+	var arm := aim * Vector3(shoulder, 0, distance)
+	# Pass the camera through the gap even when looking down. Moving the
+	# arm vertically leaves the lens orientation and aim direction intact.
+	arm.y = lerpf(arm.y, clampf(arm.y, -.60, 0.0), smoothstep(0.0, 1.0, _duck))
+	return arm
 
 func follow(body: Walker, zooming: bool, tune: Setup, dt: float) -> void:
 	var velocity := body.velocity
@@ -70,10 +81,38 @@ func follow(body: Walker, zooming: bool, tune: Setup, dt: float) -> void:
 	fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(horizontal) * 0.5) * 9.0 / 16.0 / _magnification))
 	fit_posture(body, tune, dt)
 
+# Lower the camera only for a low passage. Look ahead on entry, then wait
+# for the full boom to clear the beam before lifting the camera again.
+func passage_height(body: Walker, arm: Vector3, dt: float) -> float:
+	if not body.low and _duck == 0.0:
+		return PIVOT_HEIGHT
+	var space := get_world_3d().direct_space_state
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = _probe
+	query.collision_mask = 1
+	var origin := body.global_position + Vector3.UP * 1.65
+	query.transform = Transform3D(Basis.IDENTITY, origin)
+	var blocked := body.low and not body.can_stand()
+	var lower := blocked
+	if not lower and body.low:
+		query.motion = body.velocity.slide(Vector3.UP) * .21
+		if query.motion.length_squared() > .001 and space.cast_motion(query)[0] < 1.0:
+			query.transform.origin.y = body.global_position.y + PASSAGE_HEIGHT
+			lower = space.cast_motion(query)[0] >= 1.0
+	if not lower and _duck > 0.0:
+		query.transform.origin = origin
+		query.motion = arm.slide(Vector3.UP)
+		lower = space.cast_motion(query)[0] < 1.0
+	_duck = move_toward(_duck, float(lower), dt * (6.5 if lower else 4.0))
+	if blocked:
+		_duck = 1.0
+	return lerpf(PIVOT_HEIGHT, PASSAGE_HEIGHT, smoothstep(0.0, 1.0, _duck))
+
 func fit_posture(body: Walker, tune: Setup, dt: float) -> void:
 	eye = body.global_position + Vector3.UP * body.eye_height
-	_pivot = body.global_position + Vector3.UP * body.pivot_height
 	place()
+	var arm := aim * Vector3(tune.shoulder, 0, tune.distance)
+	_pivot = body.global_position + Vector3.UP * passage_height(body, arm, dt)
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = _probe
 	query.collision_mask = 1
@@ -83,7 +122,7 @@ func fit_posture(body: Walker, tune: Setup, dt: float) -> void:
 	var space := get_world_3d().direct_space_state
 	_pivot = eye.lerp(_pivot, space.cast_motion(query)[0])
 	query.transform = Transform3D(Basis.IDENTITY, _pivot)
-	query.motion = aim * Vector3(tune.shoulder, 0, tune.distance)
+	query.motion = camera_arm(tune.shoulder, tune.distance)
 	var clearance := tune.distance * space.cast_motion(query)[0]
 	if clearance <= _distance:
 		_distance = clearance

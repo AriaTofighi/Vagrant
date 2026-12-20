@@ -44,6 +44,10 @@ The hook preserves motion across the cable. The first pull builds over 0.15 seco
 
 Try the marked beam to the right of the starting path. Slide under it, let go of Ctrl and fire at the plate beyond it. The character stays low until there is room to stand. Sliding off an edge with Ctrl held gives a normal fall.
 
+Steer across a slide to turn, or pull back to brake. Slopes change your speed. To dive after leaving an edge, release Ctrl and press it again in the air. Hold it through touchdown to transfer some downward speed into the slide. A shallow landing gives no boost.
+
+Jump as you land from a swing or dash to carry your speed. Repeated jumps gradually reduce excess speed. The same rule applies to manual jumps and automatic hopping.
+
 Use **Pause → Controls** to change bindings, set grapple and zoom independently to hold or toggle, and enable automatic hopping. Wheel inputs work for discrete actions. The development build imports custom keys into a separate section of the settings file.
 
 The downloadable **v0.1.0** build still uses F for grapple, Shift for sprint, boost and air dash, C for roll, and the right mouse button for zoom. Use the pads to change weapons in that build.
@@ -76,9 +80,11 @@ The downloadable **v0.1.0** build still uses F for grapple, Shift for sprint, bo
 
 See the [movement and animation notes](docs/movement-and-animation.md) for the run cycle, diagonal movement, aiming transitions, and checks for future changes.
 
-## Ground roll check
+## Ground movement checks
 
 Run `godot --headless --path godot --script res://tools/roll_check.gd` to test Shift with the default controls. The check measures the 72-tick roll from rest, verifies that the helmet passes below the belt and checks that the character stands up again.
+
+Run `godot --headless --path godot --script res://tools/momentum_check.gd` to compare manual jumps and auto-hop on a flat lane. The check compares speed on every tick, checks the first jump for lost momentum and repeats roll jumps to check the speed limit.
 
 ## Traversal & Combat
 

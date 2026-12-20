@@ -2,8 +2,14 @@ extends Resource
 
 @export var run_speed := 13.3
 @export var sprint_speed := 19.95
-@export var hop_gain := 0.22
 @export var hop_bonus_limit := 1.0
+@export var hop_friction := 0.65
+@export var slide_drag := 3.5
+@export var downhill_gain := 1.85
+@export var slide_steering := 13.0
+@export var dive_acceleration := 48.0
+@export var dive_transfer := 0.15
+@export var dive_bonus_limit := 6.0
 # Keep the original 0.15 s run and 0.225 s sprint acceleration times.
 @export var acceleration := 13.3 / 0.15
 @export var brake := 100.0

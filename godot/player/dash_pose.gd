@@ -79,7 +79,7 @@ func sample(keys: Array[Vector3]) -> Vector3:
 	return keys[i].cubic_interpolate(keys[i+1], keys[maxi(i-1, 0)], keys[mini(i+2, last)], time - i)
 
 func advance(body: Walker, facing: Basis, firing: bool, dt: float) -> void:
-	if dt == 0.0 or (weight == 0.0 and not body.roll_started and not body.dash_started):
+	if dt == 0.0 or body.low or (weight == 0.0 and not body.roll_started and not body.dash_started):
 		weight = 0.0
 		roll = Transform3D.IDENTITY
 		aimed = false

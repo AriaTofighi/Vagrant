@@ -2,7 +2,9 @@ extends Node3D
 
 const Kit = preload("res://art/kit.gd")
 const Sound = preload("res://combat/sound.gd")
+const GroundDust = preload("res://art/ground_dust.gd")
 var audio := Sound.new()
+var dust := GroundDust.new()
 var streaks: Array[Tracer] = []
 var _bullet := ImmediateMesh.new()
 var rng := RandomNumberGenerator.new()
@@ -44,6 +46,7 @@ var cursor := 0
 
 func _ready() -> void:
 	add_child(audio)
+	add_child(dust)
 	# Kit.span maps the nose to local -Z. Fade the copper tail to zero.
 	var paint := StandardMaterial3D.new()
 	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -114,6 +117,7 @@ func burst(at: Vector3, normal: Vector3, color: Color, count: int, sparks := fal
 			Kit.span(chip.part, at, at + chip.velocity * .014, .013)
 
 func tick(dt: float) -> void:
+	dust.tick(dt)
 	for chip in pool:
 		if chip.life > 0:
 			chip.life -= dt
@@ -124,6 +128,7 @@ func tick(dt: float) -> void:
 			chip.part.visible = chip.life > 0.0
 
 func clear() -> void:
+	dust.clear()
 	for streak in streaks:
 		streak.hide()
 	audio.clear()

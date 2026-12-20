@@ -46,8 +46,6 @@ var diving: bool:
 var low := false
 var eye_height: float:
 	get: return 0.89 if low else 1.65
-var pivot_height: float:
-	get: return 1.02 if low else 2.2
 var _dash_excess := 0.0
 var jump_number := Jump.NONE
 var landing_speed := 0.0
@@ -56,7 +54,9 @@ var _wall_grace := 0.0
 var _wall_normal := Vector3.ZERO
 var _last_wall := Plane()
 var _jump_buffer := 0.0
-var _hop_ready := false
+var hop_count := 0
+var slide_gain := 0.0
+var _ground_time := 0.0
 var _mantle_ready := false
 var _mantle_target := Vector3.ZERO
 var _mantle_velocity := Vector3.ZERO
@@ -94,7 +94,9 @@ func reset() -> void:
 	_wall_normal = Vector3.ZERO
 	_last_wall = Plane()
 	_jump_buffer = 0.0
-	_hop_ready = false
+	hop_count = 0
+	_ground_time = 0.0
+	slide_gain = 0.0
 	mode = Mode.AIR
 	_mantle_ready = false
 	_mantle_hold = false
@@ -200,13 +202,50 @@ func prepare_posture(cmd: Command, dt: float) -> void:
 
 func slide_velocity(flat: Vector3, wish: Vector3, motion: Motion, dt: float) -> Vector3:
 	var downhill := Vector3.DOWN.slide(get_floor_normal()) * motion.gravity
+	# Reward travel down the grade without increasing the cost of climbing.
+	if flat.dot(downhill) > 0.0:
+		downhill *= motion.downhill_gain
 	flat += Vector3(downhill.x, 0, downhill.z) * dt
-	var speed := maxf(0.0, flat.length() - motion.landing_drag * 0.5 * dt)
+	var speed := maxf(0.0, flat.length() - motion.slide_drag * dt)
+	flat = flat.limit_length(speed)
 	if wish.is_zero_approx():
-		return flat.limit_length(speed)
+		return flat
 	# Keep enough control to crawl clear if the slide stops under a beam.
-	var target := wish * maxf(speed, WALK_SPEED)
-	return flat.move_toward(target, motion.steering * dt).limit_length(maxf(speed, WALK_SPEED))
+	if speed <= WALK_SPEED:
+		return flat.move_toward(wish * WALK_SPEED, motion.slide_steering * dt)
+	# Bank across the current path without adding speed. Pull back to brake.
+	var heading := flat / speed
+	var turn := wish.slide(heading) * motion.slide_steering * dt
+	var brake := maxf(0.0, -wish.dot(heading)) * motion.slide_steering * dt
+	return (flat + turn).limit_length(maxf(0.0, speed - brake))
+
+func _land_slide(approach: Vector3, wish: Vector3, motion: Motion) -> void:
+	_start_slide()
+	# Only convert descent into the surface. Skimming down a slope is not a drop.
+	var impact := minf(-approach.y, -approach.dot(get_floor_normal()))
+	if impact <= 6.0 or is_on_wall():
+		return
+	var travel := velocity.slide(Vector3.UP)
+	var direction := travel.normalized() if travel.length() > 0.1 else wish
+	if direction.is_zero_approx():
+		return
+	# Limit the added speed, never the momentum carried in from a swing.
+	var room := maxf(0.0, motion.dash_speed - travel.length())
+	slide_gain = minf(room, minf(motion.dive_bonus_limit, (impact - 6.0) * motion.dive_transfer))
+	velocity += direction * slide_gain
+
+func _track_hops(grounded: bool, dt: float) -> void:
+	# A few late ticks at touchdown must not bypass the repeat-jump friction.
+	if dash_started or jump_number == Jump.WALL or hook.taut:
+		hop_count = 0
+	elif jump_number == Jump.GROUND:
+		hop_count = mini(4, hop_count + 1)
+	elif grounded:
+		_ground_time += dt
+		if _ground_time >= 0.15:
+			hop_count = 0
+		return
+	_ground_time = 0.0
 
 func usable_wall(normal: Vector3) -> bool:
 	if normal.is_zero_approx() or absf(normal.y) > 0.2:
@@ -271,7 +310,8 @@ func try_mantle(approach: Vector3) -> void:
 	mode = Mode.MANTLE
 	_mantle_ready = false
 	_mantle_hold = true
-	_hop_ready = false
+	hop_count = 0
+	_ground_time = 0.0
 	_grace = 0.0
 	_jump_buffer = 0.0
 	dash_time = 0.0
@@ -297,6 +337,7 @@ func advance_mantle(dt: float) -> void:
 
 func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	var grounded := is_on_floor()
+	slide_gain = 0.0
 	dash_started = false
 	jump_number = Jump.NONE
 	landing_speed = 0.0
@@ -349,7 +390,8 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		hook.disarm()
 		dash_ready = false
 		dash_started = true
-		mode = Mode.DASH
+		if not diving:
+			mode = Mode.DASH
 	elif takeoff:
 		mode = Mode.DASH if dash_time > 0.0 else Mode.AIR
 	if takeoff or dash_started:
@@ -363,19 +405,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		speed = WALK_SPEED
 	var dash_exit := maxf(motion.sprint_speed, motion.dash_carry_speed)
 	var flat := Vector3(velocity.x, 0, velocity.z)
-	# Keep the first landing fast after a grapple or dash. Only repeated hops shed speed.
-	if grounded or takeoff or hook.active or dash_started:
-		var hop := can_hop and jump_number == Jump.GROUND
-		if hop and _hop_ready:
-			var limit := 0.0 if wish.is_zero_approx() else speed + motion.hop_bonus_limit
-			var excess_speed := flat.length() - limit
-			if excess_speed > 0.0:
-				# Shed a third per hop, then clear the last few m/s without drifting.
-				var loss := minf(excess_speed, maxf(1.0, excess_speed / 3.0))
-				flat = flat.move_toward(Vector3.ZERO, loss)
-			elif flat.dot(wish) > 0.0:
-				flat += flat.normalized() * minf(motion.hop_gain, -excess_speed)
-		_hop_ready = hop
+	_track_hops(grounded, dt)
 	if grounded and not takeoff:
 		if roll_started:
 			flat = roll_direction * maxf(motion.dash_speed, flat.dot(roll_direction))
@@ -396,7 +426,15 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			var target := maxf(speed, flat.dot(wish) - drag * dt)
 			flat = flat.move_toward(wish * target, motion.acceleration * dt)
 	elif jump_number != Jump.WALL and not hook.taut:
+		var incoming_speed := flat.length()
 		flat = steer(flat, wish, motion.steering, speed, dt)
+		if hop_count > 1 and not hook.active:
+			# The first jump carries the landing. Later jumps bleed excess speed
+			# over the whole flight, with the same curve for taps and auto-hop.
+			var limit := motion.sprint_speed + motion.hop_bonus_limit
+			var excess_speed := maxf(0.0, incoming_speed - limit)
+			var rate := motion.hop_friction * (hop_count - 1)
+			flat = flat.limit_length(limit + excess_speed * exp(-rate * dt))
 	if dash_started:
 		# A small lift arrests a fall. Never stack it on top of an ascending jump.
 		velocity.y = maxf(velocity.y, motion.dash_lift)
@@ -424,7 +462,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		var gravity := motion.fall_gravity if velocity.y < 0.0 else motion.gravity
 		velocity.y -= gravity * dt
 		if diving:
-			velocity.y -= 48.0 * dt
+			velocity.y -= motion.dive_acceleration * dt
 	elif velocity.y < 0:
 		velocity.y = 0.0
 	var excess := velocity.length() - tune.swing_drag_threshold
@@ -463,11 +501,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		land()
 		landing_speed = maxf(0, downward)
 		if slide_on_landing:
-			_start_slide()
-			var along := velocity.slide(Vector3.UP).normalized()
-			if along.is_zero_approx():
-				along = wish
-			velocity += along * minf(6.0, landing_speed * 0.15)
+			_land_slide(approach, wish, motion)
 
 func land() -> void:
 	mode = Mode.GROUND

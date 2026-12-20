@@ -293,8 +293,6 @@ func step_local(cmd: Command, dt: float) -> void:
 		fx.audio.play("hook")
 	if player.dash_started or (player.mantling and cmd.hook) or player.hook.missed:
 		controls.cancel_hook()
-	if player.slide_started:
-		fx.audio.play("slide")
 	if player.position.y < Course.RESET_HEIGHT and not player.hook.active:
 		player.reset()
 		controls.clear()
@@ -313,6 +311,8 @@ func step_local(cmd: Command, dt: float) -> void:
 	fire_weapon(cmd, dt)
 	for enemy in targets:
 		enemy.tick(dt, players, tune, fx, run_state == RunState.VICTORY)
+		if enemy.kind == Target.Kind.PLATE:
+			enemy.fade_plate(cam, player.chest())
 	projectiles.tick(dt)
 	for bolt in projectiles.bolts:
 		if bolt.ttl <= 0:
@@ -339,7 +339,8 @@ func present_movement(cmd: Command, dt: float) -> void:
 			_snap_delay = 0.16
 			fx.audio.play("tight")
 	var grounded := player.is_on_floor()
-	fx.audio.motion(player.velocity.length(), player.hook.taut, player.hook.boost_power, dt)
+	fx.audio.motion(player.velocity.length(), player.hook.taut, player.hook.boost_power,
+		player.diving, player.sliding and grounded, dt)
 	if player.landing_speed > 1.5:
 		var force := smoothstep(2, 32, player.landing_speed)
 		fx.audio.play("land", -22 + force * 12, &"Movement", 1.12 - force * .32)
@@ -353,9 +354,13 @@ func present_movement(cmd: Command, dt: float) -> void:
 	cam.follow(player, cmd.zoom, tune, dt)
 	var stride := model.stride
 	pose_local(dt, weapon.wants_fire(cmd), cmd.zoom)
-	if grounded and not player.rolling and not player.low and player.landing_speed <= 1.5:
-		if floori(stride / PI) != floori(model.stride / PI) and player.velocity.length() > 1:
-			fx.audio.play("step", -18 if player.sprinting else -23)
+	var foot := floori(model.stride / PI)
+	var step := (grounded and not player.rolling and not player.low and player.landing_speed <= 1.5
+		and floori(stride / PI) != foot and player.velocity.length() > 1)
+	if step:
+		fx.audio.play("step", -18 if player.sprinting else -23)
+	var contact := model.sole_center(foot) if step else player.global_position
+	fx.dust.contact(player, contact, player.sliding, step and not cmd.walk, dt)
 
 func pose_local(dt: float, firing: bool, zooming := false) -> void:
 	model.fade_near_camera(cam.position.distance_to(player.chest()))

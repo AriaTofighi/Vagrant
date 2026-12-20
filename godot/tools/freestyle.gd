@@ -196,6 +196,8 @@ func _physics_process(dt: float) -> bool:
 		"velocity": [v.x, v.y, v.z], "dash_ready": body.dash_ready, "ground": body.is_on_floor(),
 		"movement_mode": body.mode, "grapple_phase": hook.phase,
 		"low": body.low, "slide": body.sliding, "dive": body.diving, "roll": body.roll_time,
+		"hop_count": body.hop_count, "landing_speed": body.landing_speed,
+		"slide_started": body.slide_started, "slide_gain": body.slide_gain,
 		"weapon": game.weapon.kind, "switch_left": game.weapon.switch_left,
 		"jump": body.jump_number, "flying": hook.flying, "length": hook.length, "taut": hook.taut,
 		"first_tension": hook.snapped_taut, "jets": hook.boost_power}

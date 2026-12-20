@@ -110,6 +110,21 @@ func reset() -> void:
 		line.hide()
 	show()
 
+# Plates have no movement collision. Fade the mesh as it passes between
+# the player and the chase camera, leaving the scoring shapes untouched.
+func fade_plate(camera: Camera3D, chest: Vector3) -> void:
+	var center := global_position + Vector3.UP * 1.62
+	var to_camera := camera.global_position - chest
+	var axis := to_camera.normalized()
+	var offset := center - chest
+	var depth := offset.dot(axis)
+	var fade := 0.0
+	if depth > -.35 and depth < to_camera.length() + 1.2:
+		var across := offset.slide(axis).length()
+		fade = smoothstep(-.35, .65, depth) * (1.0 - smoothstep(1.45, 2.25, across))
+	plating.transparency = fade
+	light.transparency = fade
+
 func damage(amount: int) -> bool:
 	if hp <= 0:
 		return false

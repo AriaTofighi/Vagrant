@@ -3,7 +3,7 @@ extends Node
 const BANK := "res://audio/"
 const VARIANTS := {"shot": 6, "blast": 6, "action": 3, "echo": 3, "step": 4, "land": 3,
 	"hit": 6, "core": 4, "kill": 3}
-const BEDS := {"wind": -26.0, "air": -29.0, "strain": -23.0}
+const BEDS := {"wind": -26.0, "air": -29.0, "strain": -23.0, "slide": -25.0}
 var clips: Dictionary[String, AudioStreamWAV] = {}
 var previous: Dictionary[String, int] = {}
 var rng := RandomNumberGenerator.new()
@@ -139,7 +139,8 @@ func surface(point: Vector3, grazing: bool) -> void:
 
 func blend(id: String, amount: float, dt: float) -> void:
 	var bed := beds[id]
-	var level := lerpf(db_to_linear(bed.volume_db - BEDS[id]), amount, 1.0 - exp(-dt * 12))
+	var rate := 28.0 if id == "slide" else 12.0
+	var level := lerpf(db_to_linear(bed.volume_db - BEDS[id]), amount, 1.0 - exp(-dt * rate))
 	if level < .005:
 		if bed.playing:
 			bed.stop()
@@ -150,8 +151,13 @@ func blend(id: String, amount: float, dt: float) -> void:
 	if not bed.playing:
 		bed.play()
 
-func motion(speed: float, taut: bool, thrust: float, dt: float) -> void:
-	blend("wind", smoothstep(12, 47, speed), dt)
+func motion(speed: float, taut: bool, thrust: float, diving: bool, sliding: bool, dt: float) -> void:
+	blend("slide", smoothstep(1, 29, speed) if sliding else 0.0, dt)
+	var wind := smoothstep(12, 47, speed)
+	if diving:
+		# Start the rush even on a short drop, then build as the suit accelerates.
+		wind = 0.32 + 0.82 * smoothstep(0, 47, speed)
+	blend("wind", wind, dt)
 	# Keep the wind on a coast. Raise the air hiss with actual suit thrust.
 	blend("air", 0.45 * smoothstep(27, 56, speed) + 0.85 * thrust, dt)
 	blend("strain", .22 + .78 * smoothstep(5, 41, speed) if taut else 0.0, dt)

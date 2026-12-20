@@ -82,7 +82,6 @@ func _init(arena: Practice) -> void:
 	game.motion.run_speed = 15.0
 	game.motion.sprint_speed = 22.5
 	game.motion.acceleration = 100.0
-	game.motion.hop_gain = 0.25
 	game.motion.dash_speed = 38.0
 	game.motion.dash_carry_speed = 32.0
 	game.tune.warning = 0.8

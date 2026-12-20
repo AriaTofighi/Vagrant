@@ -205,7 +205,11 @@ def loops():
         elif name == "machine":
             x += pulse(312)*.63 + pulse(626)*.4 + pulse(1251)*.17 + noise(637, 1010)*.09
         elif name == "slide":
-            x += noise(1460, 5140)*(.33+.14*pulse(29)) + noise(60, 192)*.47
+            # Fabric on the deck, with a low boot scrape. Avoid a regular
+            # pulse that sounds like a motor when the player holds a slide.
+            cloth = noise(680, 2700)
+            sole = noise(65, 220)
+            x = (.36*x + .14*cloth + .61*sole) * (1 + .07*pulse(3) + .04*pulse(11))
         elif name == "strain":
             x += np.sin(tau*168*t+2*pulse(7))*.76 + pulse(1012)*(.42+.18*pulse(9))
         else:
