@@ -1,6 +1,14 @@
 # Vagrant
 
-**Milestone 1 is in progress.** [Download the offline practice build](https://github.com/AriaTofighi/Vagrant/releases/tag/v0.1.0). Choose Windows x64 or macOS universal. Both builds are unsigned.
+Vagrant is a movement shooter set on floating islands. Swing through the arches, dash between platforms, and fire midair as you close in on the Pursuer.
+
+[![Watch Vagrant gameplay in third and first person](docs/vagrant-practice.webp)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/vagrant-practice.mp4)
+
+[Watch the Practice demo with sound (MP4)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/vagrant-practice.mp4) · [Download the offline build for Windows x64 or macOS](https://github.com/AriaTofighi/Vagrant/releases/tag/v0.1.0)
+
+**Practice is playable offline now.** The Windows x64 and universal macOS builds are unsigned.
+
+**Planned for the full game** — Hunt Agents in any order and choose upgrades as you move from one area to the next. Take on a run solo or team up with up to three friends online.
 
 ## Practice
 
