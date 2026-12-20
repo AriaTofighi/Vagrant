@@ -352,7 +352,7 @@ func present_movement(cmd: Command, dt: float) -> void:
 		fx.audio.play("walljump" if player.jump_number == Walker.Jump.WALL else "jump")
 	cam.follow(player, cmd.zoom, tune, dt)
 	var stride := model.stride
-	pose_local(dt, cmd.fire, cmd.zoom)
+	pose_local(dt, weapon.wants_fire(cmd), cmd.zoom)
 	if grounded and not player.rolling and not player.low and player.landing_speed <= 1.5:
 		if floori(stride / PI) != floori(model.stride / PI) and player.velocity.length() > 1:
 			fx.audio.play("step", -18 if player.sprinting else -23)

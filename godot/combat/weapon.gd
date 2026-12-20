@@ -95,6 +95,9 @@ func clear_requests() -> void:
 	_reload_queued = false
 	_pending_shot = false
 
+func wants_fire(cmd: Command) -> bool:
+	return cmd.fire or _pending_shot
+
 func _end_reload() -> void:
 	action = Action.READY
 	reload_time = 0.0
@@ -306,7 +309,7 @@ func tick(dt: float, cmd: Command, shooter_id: int, eye: Vector3, view: Transfor
 	var center := trace(space, eye, view, Vector2.ZERO)
 	focus = center.aimed_at
 	obstructed = focus != null and center.victim == null
-	if switching or reloading or ammo == 0 or not (cmd.fire or _pending_shot):
+	if switching or reloading or ammo == 0 or not wants_fire(cmd):
 		_cooldowns[kind] = maxf(cooldown, 0.0)
 		return null
 	if not ready_to_fire:
