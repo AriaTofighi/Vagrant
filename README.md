@@ -2,7 +2,7 @@
 
 Vagrant is a movement shooter set on floating islands. Swing through the arches, dash between platforms, and fire midair as you close in on the Pursuer.
 
-[![Watch Vagrant gameplay in third and first person](docs/vagrant-practice.webp)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/vagrant-practice.mp4)
+[![Watch the earlier Vagrant Practice demo](docs/vagrant-practice.webp)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/vagrant-practice.mp4)
 
 [Watch the Practice demo with sound (MP4)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/vagrant-practice.mp4) · [Download the offline build for Windows x64 or macOS](https://github.com/AriaTofighi/Vagrant/releases/tag/v0.1.0)
 
@@ -14,7 +14,39 @@ Vagrant is a movement shooter set on floating islands. Swing through the arches,
 
 Defeat the Pursuer to stop the timer. Its gold back plate takes double damage. Take the center path to the arena or turn right to practice on the firing range. The gold platform gives you the shotgun. The cyan platform gives you the carbine.
 
-Use WASD to move and the mouse to aim. Hold F to swing and Shift to boost. Press Space to jump, Shift in the air to dash, and C on the ground to roll. Hold the left mouse button to fire and the right button to zoom. Press R to reload, V to change views, T to restart, and Esc to pause.
+### Development controls
+
+| Action | Default input |
+| --- | --- |
+| Move | WASD. Sprint forward automatically. Hold C to walk. |
+| Fire and zoom | Left click to fire. Press F to toggle zoom. |
+| Grapple | Hold the right mouse button. Steer with WASD to power the jets. |
+| Jump and mantle | Press Space to jump or wall jump. Hold it to mantle. |
+| Roll and air dash | Press Shift on the ground for the 0.60-second roll from v0.1.0. In the air, Shift spends a dash charge and releases an attached cable. |
+| Slide and dive | Hold Ctrl to slide. Press Ctrl in the air to dive. Keep it down through landing to slide. |
+| Change weapons | Q or mouse wheel to swap. Press 1 for the carbine or 2 for the shotgun. |
+| Reload | R |
+| Practice | T to restart. F3 for diagnostics. Esc to pause. |
+
+During a swing, use W to accelerate when facing forward. Turn to look back and use S to continue in the same direction. Space stays available for a mantle. A dash from a swing requires a fresh grapple input to catch again.
+
+### Grappling
+
+The hook flies to the point selected when you fire. A 30 m shot takes about 0.09 seconds. You can look away during flight. Release the grapple to cancel. The cable only pulls after the hook arrives.
+
+The hook preserves motion across the cable. The first pull builds over 0.15 seconds. The next new anchor in the air gives up to 40% of a full pull. A fast pass needs less assistance. A wall jump restores one dash and prepares a partial pull. Landing restores the full pull.
+
+- The open corners mark the next anchor. A cyan dot indicates an unused anchor. A smaller dot indicates a partial pull.
+- The closed diamond marks the attached hook. When the cable takes the load, the diamond turns cyan and the two marks below the sight appear. A new anchor restores a spent air dash at this point.
+- Release when the two gold bars meet for the strongest bonus. Returning to the same arch or nearby points on the same wall before landing gives no extra pull, dash or release bonus.
+
+### Practice controls
+
+Try the marked beam to the right of the starting path. Slide under it, let go of Ctrl and fire at the plate beyond it. The character stays low until there is room to stand. Sliding off an edge with Ctrl held gives a normal fall.
+
+Use **Pause → Controls** to change bindings, set grapple and zoom independently to hold or toggle, and enable automatic hopping. Wheel inputs work for discrete actions. The development build imports custom keys into a separate section of the settings file.
+
+The downloadable **v0.1.0** build still uses F for grapple, Shift for sprint, boost and air dash, C for roll, and the right mouse button for zoom. Use the pads to change weapons in that build.
 
 ## Progress
 
@@ -28,17 +60,42 @@ Use WASD to move and the mouse to aim. Hold F to swing and Shift to boost. Press
 
 ### Available in Practice
 
-- First-person and third-person views, Freestyle and Classic grapple modes, wall jumps, mantles, air dashes, and swing boosters.
+- Third-person camera, grappling, wall jumps, mantles, air dashes, and swing boosters.
 - Floating islands, four firing lanes, moving plates, a timed arena, and two weapons with separate reloads and recoil.
 - Music, spatial effects, saved controls and settings, replay tools, and a benchmark.
 - A separate loopback tool for network development. Online play is still pending.
 
 ### Open work for Milestone 1
 
-- Compare swing timing, braking, low catches, landing speed and camera clearance in both modes.
-- Check mantles, island routes, arena edges and the fall warning in both views.
+- Check swing timing, braking, low catches, landing speed and camera clearance.
+- Check mantles, island routes, arena edges and the fall warning.
 - Check pellet hits, weapon changes, reloads, hit sounds, movement audio, the music loop and saved levels.
 - Check the victory panel with long key names. Compare the same route on Windows x64 and Apple Silicon.
+
+## Ground roll check
+
+Run `godot --headless --path godot --script res://tools/roll_check.gd` to test Shift with the default controls. The check measures the 72-tick roll from rest, verifies that the helmet passes below the belt and checks that the character stands up again.
+
+## Traversal & Combat
+
+This optional command-line tool uses the default movement and controls. It ignores saved settings. The Display menu benchmark and the short jump replay have separate scripts.
+
+Use Godot 4.8 with an imported project. Run these examples from the repository root. Give each recording a new output folder. Use 60, 120 or 240 FPS. Physics runs at 120 Hz.
+
+```powershell
+godot --path godot --script res://tools/freestyle.gd -- route 120 "$PWD/build/route" phase-1
+godot --path godot --script res://tools/freestyle.gd -- replay 60 "$PWD/build/replay60" phase-1 "$PWD/build/route/commands.json"
+godot --path godot --script res://tools/freestyle.gd -- record 240 "$PWD/build/manual" phase-1
+godot --path godot --script res://tools/freestyle.gd -- standing 120 "$PWD/build/standing" phase-1
+godot --path godot --script res://tools/freestyle.gd -- fast 120 "$PWD/build/fast" phase-1
+```
+
+- `route` starts at rest, runs to the ramp and attempts the three main arches. It fires back at the Pursuer, releases the cable and approaches the eastern pylon for a wall jump. Check `crossed_three_airborne`, `taut_ticks` and `jet_ticks` in the summary.
+- `standing` and `fast` approach the first arch from rest and from an air dash. Compare the catch points in `simulation.json` before comparing the runs. Each entry in `summary.catches` records the flight in physics ticks, speed across the cable before and after attachment, minimum length, speed at first tension and exit speed. Missing tension or exit data means the event did not occur.
+- `record` captures live input. Press Esc to save. Recording also ends on defeat or after two minutes. The route checkpoints refer to the main arches.
+- `replay` applies the recorded commands and aim on each tick. Use the same input file for all comparisons. Running `route` again would let the driver adjust its aim to the new physics.
+
+The output contains three files. `commands.json` stores the settings, build label and one row per tick with movement X/Y, action bits in header order, yaw, pitch, recoil, weapon slot and signed weapon steps. Use format 3 recordings. Record earlier routes again. `simulation.json` stores motion, posture, cable, weapon and encounter data. Tick numbers start at zero. Damage keys combine target ID and hit location. `frames.json` stores render intervals and percentiles in microseconds.
 
 ## Build from source
 

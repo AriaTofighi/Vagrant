@@ -8,6 +8,7 @@ const Wanderer = preload("res://player/wanderer.gd")
 const Controls = preload("res://player/controls.gd")
 const Command = preload("res://player/command.gd")
 const Setup = preload("res://tuning/setup.gd")
+const Motion = preload("res://tuning/motion.gd")
 const Defaults = preload("res://tuning/practice.tres")
 const Target = preload("res://combat/target.gd")
 const Weapon = preload("res://combat/weapon.gd")
@@ -17,7 +18,12 @@ const Volley = preload("res://combat/volley.gd")
 const Hud = preload("res://ui/hud.gd")
 const Pause = preload("res://ui/pause.gd")
 
+signal shot_fired(shot: Weapon.Shot)
+
+enum RunState { RUNNING, VICTORY }
+
 var tune: Setup = Defaults.duplicate()
+var motion := Motion.new()
 var controls := Controls.new()
 var course := Course.new()
 var player := Walker.new()
@@ -33,16 +39,17 @@ var menu := Pause.new()
 var targets: Array[Target] = []
 var pursuer: Target
 var elapsed := 0.0
-var lap := -1.0
+var run_state := RunState.RUNNING
 # IDs belong to this world and survive a course reset or benchmark detour.
 var _next_entity_id := 1
 var simulation_tick := 0
 var local_sequence := 0
 var reset_requested := false
-var toggle_view_requested := false
 var last_size := -1
 var automated := false
+var load_saved_settings := true
 var _snap_delay := 0.0
+var _preview_delay := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -84,7 +91,7 @@ func _ready() -> void:
 	hud.controls = controls
 	overlay.add_child(hud)
 	overlay.add_child(menu)
-	menu.build(tune, controls)
+	menu.build(tune, motion, controls, load_saved_settings)
 	menu.resume.connect(set_paused.bind(false))
 	Input.use_accumulated_input = false
 	get_window().min_size = Vector2i(900, 580)
@@ -148,10 +155,9 @@ func apply_window_mode() -> void:
 	last_size = menu.resolution
 
 func apply_settings() -> void:
+	course.slide_sign.text = controls.label("Slide") + "    /    SLIDE"
 	if not automated:
 		menu.apply_audio()
-	hud.preset = "Flow" if menu.preset == 0 else "Grip"
-	hud.freestyle = tune.freestyle
 	hud.invulnerable = menu.immortal
 	Engine.max_fps = menu.LIMITS[menu.frame_limit]
 	apply_window_mode()
@@ -175,6 +181,10 @@ func _notification(what: int) -> void:
 
 func set_paused(paused: bool) -> void:
 	controls.clear()
+	player.clear_requests()
+	weapon.clear_requests()
+	if player.health > 0:
+		reset_requested = false
 	get_tree().paused = paused
 	menu.visible = paused
 	hud.visible = not paused
@@ -199,17 +209,15 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		cam.look(event.screen_relative, tune)
-		if cam.first_person:
-			model.place_view_weapon(cam.global_transform)
 		return
 	match controls.sample(event):
 		"Reset": reset_requested = true
 		"Diagnostics": hud.diagnostics = not hud.diagnostics
-		"Toggle view": toggle_view_requested = not toggle_view_requested
 
 func reset() -> void:
 	reset_requested = false
 	_snap_delay = 0.0
+	_preview_delay = 0.0
 	controls.clear()
 	player.reset()
 	course.update_sky(player.position.y)
@@ -225,14 +233,14 @@ func reset() -> void:
 	for enemy in targets:
 		enemy.reset()
 	elapsed = 0.0
-	lap = -1.0
+	run_state = RunState.RUNNING
 	player.health = 100
 	player.protection = 0.5
 	hud.hurt = 0.0
 	update_clock()
 
 func hurt(victim: Walker, amount: int) -> void:
-	if lap >= 0 or (victim == player and menu.immortal):
+	if run_state == RunState.VICTORY or (victim == player and menu.immortal):
 		return
 	if not victim.take_damage(amount) or victim != player:
 		return
@@ -244,10 +252,10 @@ func hurt(victim: Walker, amount: int) -> void:
 
 func update_clock() -> void:
 	hud.time = elapsed
-	hud.lap = lap
+	hud.victory = run_state == RunState.VICTORY
 
 func finish() -> void:
-	lap = elapsed
+	run_state = RunState.VICTORY
 	projectiles.clear()
 
 func _physics_process(dt: float) -> void:
@@ -255,42 +263,56 @@ func _physics_process(dt: float) -> void:
 		return
 	if reset_requested:
 		reset()
-	if toggle_view_requested:
-		toggle_view_requested = false
-		cam.first_person = not cam.first_person
-		cam.place()
 	step_local(controls.snapshot(), dt)
 
 # Live input and the scripted practice routes use the same fixed-step driver.
-# Capture pre-move aim once. Replaying movement only calls Walker.step().
+# Prepare the capsule and camera together before capturing the pre-move aim.
 func step_local(cmd: Command, dt: float) -> void:
 	simulation_tick += 1
 	local_sequence += 1
 	cmd.tick = simulation_tick
 	cmd.sequence = local_sequence
 	cmd.yaw = cam.yaw
+	var was_low := player.low
+	player.prepare_posture(cmd, dt)
+	if player.low != was_low:
+		cam.fit_posture(player, tune, 0.0)
 	cmd.view = Transform3D(cam.aim, cam.global_position)
-	if lap < 0:
+	if run_state == RunState.RUNNING:
 		elapsed += dt
 	hud.hurt = maxf(0.0, hud.hurt - dt)
 	for body in players:
 		body.protection = maxf(0, body.protection - dt)
 	fx.tick(dt)
-	var tethered := player.hook.active
-	var taut := player.hook.taut
-	player.step(cmd, menu.motion, tune, dt)
+	player.step(cmd, motion, tune, dt)
+	_preview_delay = maxf(0.0, _preview_delay - dt)
+	if player.hook.preview_acquired and _preview_delay <= 0.0:
+		fx.audio.play("anchor", -32, &"Movement", 1.35)
+		_preview_delay = 0.45
+	if player.hook.launched:
+		fx.audio.play("hook")
+	if player.dash_started or (player.mantling and cmd.hook) or player.hook.missed:
+		controls.cancel_hook()
+	if player.slide_started:
+		fx.audio.play("slide")
 	if player.position.y < Course.RESET_HEIGHT and not player.hook.active:
 		player.reset()
+		controls.clear()
+		weapon.clear_requests()
+		# Ignore the last inputs from the fall when placing the player back at spawn.
+		var neutral := Command.new()
+		neutral.tick = cmd.tick
+		neutral.sequence = cmd.sequence
+		cmd = neutral
 		cam.reset(player.position)
 		player.protection = 1.0
-		tethered = false
 	course.update_sky(player.position.y)
 	update_equipment(cmd, dt)
-	present_movement(cmd, dt, tethered, taut)
+	present_movement(cmd, dt)
 	fx.advance_tracers(dt, cam.global_position)
 	fire_weapon(cmd, dt)
 	for enemy in targets:
-		enemy.tick(dt, players, tune, fx, lap >= 0)
+		enemy.tick(dt, players, tune, fx, run_state == RunState.VICTORY)
 	projectiles.tick(dt)
 	for bolt in projectiles.bolts:
 		if bolt.ttl <= 0:
@@ -303,22 +325,21 @@ func step_local(cmd: Command, dt: float) -> void:
 	course.contacts(player.position, pursuer.position if pursuer.visible else Vector3.DOWN * 100,
 		model.sole_center(0), model.sole_center(1))
 
-func present_movement(cmd: Command, dt: float, tethered: bool, taut: bool) -> void:
-	var attached := player.hook.active and (not tethered or cmd.hook_pressed)
-	if tethered and (not player.hook.active or attached):
+func present_movement(cmd: Command, dt: float) -> void:
+	if player.hook.released:
 		fx.audio.play("release")
 		if hud.diagnostics:
 			print("Release speed %.3f -> %.3f m/s" % [player.hook.speed_before, player.hook.speed_after])
-	if attached:
-		fx.audio.play("hook")
+	if player.hook.attached:
 		fx.audio.spatial("anchor", player.hook.point, -12, &"Movement")
 	_snap_delay = maxf(0.0, _snap_delay - dt)
-	if player.hook.taut and (attached or not taut) and _snap_delay <= 0.0:
-		_snap_delay = 0.16
-		fx.audio.play("tight")
+	if player.hook.snapped_taut:
 		model.snap_cable()
+		if _snap_delay <= 0.0:
+			_snap_delay = 0.16
+			fx.audio.play("tight")
 	var grounded := player.is_on_floor()
-	fx.audio.motion(player.velocity.length(), player.hook.taut, dt)
+	fx.audio.motion(player.velocity.length(), player.hook.taut, player.hook.boost_power, dt)
 	if player.landing_speed > 1.5:
 		var force := smoothstep(2, 32, player.landing_speed)
 		fx.audio.play("land", -22 + force * 12, &"Movement", 1.12 - force * .32)
@@ -329,50 +350,40 @@ func present_movement(cmd: Command, dt: float, tethered: bool, taut: bool) -> vo
 		fx.burst(player.chest(), -player.dash_direction, Color("70edf6"), 12)
 	elif player.jump_number != Walker.Jump.NONE:
 		fx.audio.play("walljump" if player.jump_number == Walker.Jump.WALL else "jump")
-	cam.follow(player.position, player.velocity, player.hook.taut,
-		controls.held.has("Zoom"), tune, dt)
+	cam.follow(player, cmd.zoom, tune, dt)
 	var stride := model.stride
-	pose_local(dt, cmd.fire)
-	if grounded and player.roll_time <= 0 and player.landing_speed <= 1.5:
+	pose_local(dt, cmd.fire, cmd.zoom)
+	if grounded and not player.rolling and not player.low and player.landing_speed <= 1.5:
 		if floori(stride / PI) != floori(model.stride / PI) and player.velocity.length() > 1:
 			fx.audio.play("step", -18 if player.sprinting else -23)
 
-func pose_local(dt: float, firing: bool) -> void:
-	model.visible = cam.first_person or cam.position.distance_to(player.chest()) > 1.12
-	model.pose(player, cam.yaw, cam.global_transform, dt, firing, cam.first_person, controls.held.has("Zoom"))
+func pose_local(dt: float, firing: bool, zooming := false) -> void:
+	model.fade_near_camera(cam.position.distance_to(player.chest()))
+	model.pose(player, cam.yaw, cam.global_basis, dt, firing, zooming)
 
 func update_equipment(cmd: Command, dt: float) -> void:
+	var entered_pad := -1
 	for pad in pads:
-		var over := pad.contains(player.position)
+		var over := player.is_on_floor() and pad.contains(player.position)
+		if over and not pad.occupied:
+			entered_pad = pad.kind
 		pad.set_occupied(over)
-		if over and player.is_on_floor() and weapon.kind != pad.kind:
-			weapon.equip(pad.kind)
-			model.equip(pad.kind == Weapon.Kind.SHOTGUN)
-			fx.audio.play("equip", -15, &"Weapons")
-	var before := weapon.ammo
-	var progress := weapon.reload_progress
-	weapon.advance_reload(cmd, dt)
-	if weapon.ammo > before:
-		fx.audio.play("shell" if weapon.kind == Weapon.Kind.SHOTGUN else "magin", -14, &"Weapons")
-	elif weapon.kind == Weapon.Kind.CARBINE and progress < .24 and weapon.reload_progress >= .24:
-		fx.audio.play("magout", -15, &"Weapons")
-	elif weapon.kind == Weapon.Kind.CARBINE and progress < .86 and weapon.reload_progress >= .86:
-		fx.audio.play("action", -16, &"Weapons")
-	model.loading.sample(weapon.reload_time, weapon.loading_duration, weapon.kind == Weapon.Kind.SHOTGUN)
-	if weapon.kind == Weapon.Kind.SHOTGUN:
-		var elapsed_cycle := Weapon.CYCLE - weapon.cooldown
-		var duration := Weapon.CYCLE
-		if weapon.finishing:
-			duration = Weapon.FINISH_TIME
-			elapsed_cycle = duration - (weapon.reload_duration - weapon.reload_time)
-		model.cycle_lever(elapsed_cycle / duration)
-		# Start the travel sounds before the bolt reaches each stop.
-		var opening := duration * Wanderer.BOLT_OPEN - .11
-		var closing := duration * Wanderer.BOLT_CLOSED - .09
-		if elapsed_cycle >= opening and elapsed_cycle - dt < opening:
-			fx.audio.play("lever", -13, &"Weapons")
-		if elapsed_cycle >= closing and elapsed_cycle - dt < closing:
-			fx.audio.play("chamber", -12, &"Weapons")
+	weapon.advance_action(cmd, entered_pad, dt)
+	var shotgun := weapon.kind == Weapon.Kind.SHOTGUN
+	for cue in weapon.cues:
+		match cue:
+			Weapon.Cue.EQUIP:
+				model.equip(shotgun)
+				fx.audio.play("equip", -15, &"Weapons")
+			Weapon.Cue.MAG_OUT: fx.audio.play("magout", -15, &"Weapons")
+			Weapon.Cue.MAG_IN: fx.audio.play("magin", -14, &"Weapons")
+			Weapon.Cue.BOLT: fx.audio.play("action", -16, &"Weapons")
+			Weapon.Cue.SHELL: fx.audio.play("shell", -14, &"Weapons")
+			Weapon.Cue.LEVER_OPEN: fx.audio.play("lever", -13, &"Weapons")
+			Weapon.Cue.LEVER_CLOSE: fx.audio.play("chamber", -12, &"Weapons")
+	model.loading.sample(weapon.reload_time, weapon.loading_duration, shotgun)
+	if shotgun:
+		model.cycle_lever(weapon.lever_progress)
 
 func fire_weapon(cmd: Command, dt: float) -> void:
 	var view := Transform3D(cam.aim, cam.global_position)
@@ -381,12 +392,13 @@ func fire_weapon(cmd: Command, dt: float) -> void:
 	if not shot:
 		return
 	weapon.apply_damage(shot)
+	shot_fired.emit(shot)
 	present_shot(shot)
 
 func present_shot(shot: Weapon.Shot) -> void:
 	var shotgun := weapon.kind == Weapon.Kind.SHOTGUN
 	fx.audio.fire(shotgun, not shot.hits.is_empty(), weapon.weak, weapon.lethal, weapon.ammo == 0)
-	model.fire(shot.barrel_clear, cam.first_person)
+	model.fire(shot.barrel_clear)
 	var pitch := deg_to_rad(tune.recoil * (3.0 if shotgun else 1.0))
 	cam.recoil = minf(pitch * 2.0, cam.recoil + pitch)
 	for victim: Target in shot.hits:
@@ -399,7 +411,7 @@ func present_shot(shot: Weapon.Shot) -> void:
 		var impact := shot.impacts[i]
 		var depth := (cam.global_position - impact.point).dot(cam.aim.z)
 		var fraction := tracer_depth / depth if depth > tracer_depth else 1.0
-		fx.trace(impact.origin, impact.point, cam.global_position, fraction, i, shotgun, cam.first_person)
+		fx.trace(impact.origin, impact.point, cam.global_position, fraction, i, shotgun)
 		if impact.victim:
 			fx.burst(impact.point, impact.normal, Kit.GOLD if impact.weak else Kit.CORAL, 3 if shotgun else 10, true)
 		elif impact.hit:

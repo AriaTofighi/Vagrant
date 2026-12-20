@@ -16,13 +16,11 @@ var camera: Camera3D
 var weapon: Weapon
 var controls: Controls
 var time := 0.0
-var lap := -1.0
+var victory := false
 var invulnerable := false
 var diagnostics := false
 var hurt := 0.0
 var frame_ms := 0.0
-var preset := "Flow"
-var freestyle := true
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -65,14 +63,14 @@ func _draw() -> void:
 	var margin := 34.0
 	if hurt > 0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(1, 0.13, 0.08, hurt * 0.65), false, 32)
-	if lap < 0:
+	if not victory:
 		backing(20, 18, 393, 81)
 		words(Vector2(margin, 46), "PRACTICE", 21, LABEL)
 		words(Vector2(margin + 126, 46), clock(time), 21, TYPE)
 		words(Vector2(margin, 85), "DEFEAT THE PURSUER", 34, TYPE)
 		mark_agent()
 	else:
-		var result := clock(lap)
+		var result := clock(time)
 		var prompt := controls.label("Reset") + "    Reset course"
 		var prompt_x := margin + maxf(161, DISPLAY.get_string_size(result, HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x + 18)
 		var right := prompt_x + TEXT.get_string_size(prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x
@@ -93,14 +91,18 @@ func _draw() -> void:
 	var rounds := "%d / %d" % [weapon.ammo, weapon.capacity]
 	words(Vector2(size.x - 78, bottom - 28), rounds, 23, LABEL if weapon.ammo <= weapon.capacity / 4 else TYPE, true)
 	var progress := float(weapon.ammo) / weapon.capacity
-	if weapon.reloading:
+	if weapon.switching:
+		progress = 1.0 - weapon.switch_left / Weapon.SWITCH_TIME
+	elif weapon.reloading:
 		progress = weapon.reload_progress
 	elif shotgun:
 		progress = 1.0 - clampf(weapon.cooldown / Weapon.CYCLE, 0, 1)
 	draw_rect(Rect2(left, bottom - 21, 240, 4), SHADOW)
 	draw_rect(Rect2(left, bottom - 21, 240 * progress, 4), LABEL)
-	var prompt := "ESC    Pause & tune"
-	if weapon.reloading:
+	var prompt := controls.label("Previous") + "    Switch weapon"
+	if weapon.switching:
+		prompt = "SWITCHING"
+	elif weapon.reloading:
 		prompt = "RELOADING"
 	elif weapon.ammo == 0:
 		prompt = "EMPTY"
@@ -108,30 +110,39 @@ func _draw() -> void:
 		prompt = controls.label("Reload") + "    Reload"
 	words(Vector2(left, bottom + 5), prompt, 19, TYPE)
 	var hook := player.hook
-	if hook.active and hook.has_candidate and not camera.is_position_behind(hook.candidate):
+	if hook.has_candidate and not camera.is_position_behind(hook.candidate):
 		var preview := camera.unproject_position(hook.candidate)
 		if Rect2(Vector2.ZERO, size).grow(-14).has_point(preview):
+			var tint := Kit.CYAN if hook.candidate_fresh else Kit.WHITE
 			for i in range(4):
-				var corner := Vector2.UP.rotated(i * PI / 2) * 10.0
-				stroke(preview + corner, preview + corner * 0.6 + corner.orthogonal() * 0.4, Kit.CYAN, 1.5)
-				stroke(preview + corner, preview + corner * 0.6 - corner.orthogonal() * 0.4, Kit.CYAN, 1.5)
-	if hook.found and not camera.is_position_behind(hook.point):
-		var anchor := camera.unproject_position(player.hook.point)
-		var radius := 16.0 if player.hook.active else 12.0
+				var corner := Vector2.UP.rotated(i * PI / 2) * 11.0
+				stroke(preview + corner, preview + corner * 0.6 + corner.orthogonal() * 0.4, tint, 1.5)
+				stroke(preview + corner, preview + corner * 0.6 - corner.orthogonal() * 0.4, tint, 1.5)
+			if hook.candidate_fresh:
+				var dot := preview + Vector2.UP * 7.0
+				draw_circle(dot, 4.0, SHADOW)
+				draw_circle(dot, 3.0 if hook.launch_ready else 1.7, tint)
+	if hook.flying and not camera.is_position_behind(hook.point):
+		var destination := camera.unproject_position(hook.point)
+		draw_arc(destination, 7, 0, TAU, 24, SHADOW, 4, true)
+		draw_arc(destination, 7, 0, TAU, 24, Kit.CYAN, 1.5, true)
+	if hook.active and not camera.is_position_behind(hook.point):
+		var anchor := camera.unproject_position(hook.point)
 		anchor = anchor.clamp(Vector2(22, 22), size - Vector2(22, 22))
+		var radius := 14.0 if hook.taut else 17.0
 		for i in range(4):
 			stroke(anchor + Vector2.UP.rotated(i * PI / 2) * radius,
-				anchor + Vector2.UP.rotated((i + 1) * PI / 2) * radius, Kit.CYAN)
-		if freestyle and hook.launch_ready and not hook.active:
-			var charge := anchor + Vector2.UP * (radius - 4.0)
-			draw_circle(charge, 4.5, SHADOW)
-			draw_circle(charge, 3.0, Kit.CYAN)
-	# These marks stay visible when the loaded anchor passes behind the camera.
-	if hook.launch_gain > 0.01:
-		var span := 4.0 + 58.0 * hook.launch_gain
+				anchor + Vector2.UP.rotated((i + 1) * PI / 2) * radius,
+				Kit.CYAN if hook.taut else Kit.WHITE)
+	# A loaded cable stays readable even when the anchor is behind the camera.
+	# The two gold segments meet at the maximum available release bonus.
+	if hook.taut:
+		var center := c + Vector2.DOWN * 29
 		for side: int in [-1, 1]:
-			var inner := c + Vector2(side * 14.0, 0)
-			stroke(inner, inner + Vector2(side * span, 0), Kit.GOLD, 2.5)
+			var end := center + Vector2(side * 17, 0)
+			stroke(end, end + Vector2(0, -5), Kit.CYAN, 2.5)
+			if hook.release_strength > 0.0:
+				stroke(end, end.lerp(center, hook.release_strength), Kit.GOLD, 2.5)
 	if not player.is_on_floor():
 		var ready_color := Color("007983") if player.dash_ready else Color(.22,.27,.42,.32)
 		for step in range(2):
@@ -155,24 +166,21 @@ func _draw() -> void:
 		words(at, amount, 21, Kit.GOLD if weapon.weak else Kit.WHITE)
 	draw_circle(c, 4, SHADOW)
 	draw_circle(c, 2.35, Color.WHITE)
+	if weapon.obstructed:
+		stroke(c + Vector2(-5, 5), c + Vector2(5, -5), Kit.CORAL, 2.5)
 	if weapon.hit_time > 0:
 		for i in range(4):
 			var d := Vector2.RIGHT.rotated(PI / 4 + i * PI / 2)
 			stroke(c + d * 6, c + d * (21 if weapon.lethal else 14), Kit.GOLD if weapon.weak else Color.WHITE, 2.6)
 	if diagnostics:
-		var state := "Ground" if player.is_on_floor() else "Air"
-		if player.mantling:
-			state = "Mantle"
-		elif player.dash_time > 0:
-			state = "Air dash"
-		elif player.roll_time > 0:
-			state = "Ground roll"
-		elif player.sprinting and player.is_on_floor():
-			state = "Sprint"
+		var state := player.movement_label()
 		var tension := "Taut" if hook.taut else "Slack"
+		if not hook.active:
+			tension = "Firing" if hook.flying else "Off"
+		var cable_length := player.cable_mount().distance_to(hook.tip) if hook.flying else hook.length
 		var lines := [
-			"%s    %.1f m/s    %s" % [preset, player.velocity.length(), state],
-			"Rope    %.1f m    %s" % [hook.length, tension if hook.active else "Off"],
+			"%.1f m/s    %s" % [player.velocity.length(), state],
+			"Rope    %.1f m    %s" % [cable_length, tension],
 			"Release    %.2f → %.2f m/s" % [hook.speed_before, hook.speed_after],
 			"Frame    %.2f ms    %d FPS" % [frame_ms, Engine.get_frames_per_second()],
 			"Shots    %d    Mismatch    %d" % [weapon.shots, weapon.mismatches]

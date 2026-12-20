@@ -23,12 +23,12 @@ func _initialize() -> void:
 func begin() -> void:
 	course = Practice.new()
 	course.automated = true
+	course.load_saved_settings = false
 	root.add_child(course)
 	course.apply_settings()
 	course.set_physics_process(false)
 	course.set_process_input(false)
 	course.menu.immortal = true
-	course.menu.select_preset(0)
 	course.tune.recoil = 0.0
 	Engine.physics_ticks_per_second = HZ
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
@@ -57,7 +57,10 @@ func _physics_process(delta: float) -> bool:
 		return false
 	print("cap=%d physics=%d ticks=%d frames=%d shots=%d jump_m=%.4f" %
 		[cap, HZ, tick, frames, course.weapon.shots, apex])
-	var expected := course.menu.motion.jump ** 2 / (2.0 * course.menu.motion.gravity)
+	var expected := course.motion.jump ** 2 / (2.0 * course.motion.gravity)
 	var valid := course.weapon.shots == 18 and absf(apex - expected) <= expected * 0.05
+	# Let the real-time mixer release its voices after the last measured tick.
+	course.fx.audio.clear()
+	OS.delay_msec(120)
 	quit(0 if valid else 1)
 	return false

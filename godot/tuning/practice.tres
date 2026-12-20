@@ -4,7 +4,6 @@
 
 [resource]
 script = ExtResource("1")
-reach = 64.0
 distance = 5.0
 rate = 9.0
 damage = 20

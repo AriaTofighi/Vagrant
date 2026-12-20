@@ -71,7 +71,7 @@ func _ready() -> void:
 		pool.append(chip)
 
 func trace(origin: Vector3, contact: Vector3, camera_position: Vector3, fraction: float,
-		index: int, shotgun: bool, first_person: bool) -> void:
+		index: int, shotgun: bool) -> void:
 	if index == streaks.size():
 		var part := Tracer.new()
 		part.mesh = _bullet
@@ -83,7 +83,7 @@ func trace(origin: Vector3, contact: Vector3, camera_position: Vector3, fraction
 	bullet.camera_at_fire = camera_position
 	bullet.depth_fraction = fraction
 	bullet.contact = contact
-	bullet.width = (.016 if shotgun else .036) * (.26 if first_person else 1.0)
+	bullet.width = .016 if shotgun else .036
 	bullet.start = rng.randf_range(.48, .94) if shotgun else .83
 	bullet.span = rng.randf_range(.29, .46) if shotgun else .73
 	bullet.age = 0.0

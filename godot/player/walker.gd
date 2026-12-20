@@ -7,12 +7,16 @@ const Grapple = preload("res://player/grapple.gd")
 const Kit = preload("res://art/kit.gd")
 const START := Vector3(0, 4.02, 8)
 const HEIGHT := 1.85
-const CABLE_MOUNT := Vector3(0, 0.91, 0)
+const LOW_HEIGHT := 1.10
 const ROLL_DURATION := 0.60
 const ROLL_RECOVERY := 0.18
+const WALK_SPEED := 6.0
 const MANTLE_REACH := 1.65
 const MIN_MANTLE_SPEED := 10.0
 enum Jump { NONE, GROUND, AIR, WALL }
+enum Mode { GROUND, AIR, ROLL, SLIDE, DASH, DIVE, MANTLE }
+
+var mode := Mode.AIR
 var entity_id := 0
 var health := 100
 var protection := 0.0
@@ -22,13 +26,28 @@ var dash_started := false
 var dash_ready := true
 var dash_time := 0.0
 var dash_direction := Vector3.ZERO
-var mantling := false
+var mantling: bool:
+	get: return mode == Mode.MANTLE
 var mantle_target: Vector3:
 	get:
 		return _mantle_target
 var roll_started := false
+var rolling: bool:
+	get: return mode == Mode.ROLL
 var roll_time := 0.0
+var _roll_cooldown := 0.0
 var roll_direction := Vector3.ZERO
+var slide_started := false
+var sliding: bool:
+	get: return mode == Mode.SLIDE
+var diving: bool:
+	get: return mode == Mode.DIVE
+# A low ceiling can keep the capsule short after a slide ends.
+var low := false
+var eye_height: float:
+	get: return 0.89 if low else 1.65
+var pivot_height: float:
+	get: return 1.02 if low else 2.2
 var _dash_excess := 0.0
 var jump_number := Jump.NONE
 var landing_speed := 0.0
@@ -42,9 +61,9 @@ var _mantle_ready := false
 var _mantle_target := Vector3.ZERO
 var _mantle_velocity := Vector3.ZERO
 var _mantle_hold := false
-var _dive_hold := 0.0
 var _shape := CollisionShape3D.new()
 var _capsule := CapsuleShape3D.new()
+var _wall_probe := SphereShape3D.new()
 
 func _ready() -> void:
 	collision_layer = 8
@@ -52,6 +71,7 @@ func _ready() -> void:
 	floor_snap_length = 0.32
 	floor_constant_speed = true
 	_capsule.radius = 0.4
+	_wall_probe.radius = _capsule.radius + 0.28
 	_capsule.height = HEIGHT
 	_shape.position.y = HEIGHT * 0.5
 	_shape.shape = _capsule
@@ -75,24 +95,118 @@ func reset() -> void:
 	_last_wall = Plane()
 	_jump_buffer = 0.0
 	_hop_ready = false
-	mantling = false
+	mode = Mode.AIR
 	_mantle_ready = false
 	_mantle_hold = false
-	_dive_hold = 0.0
+	slide_started = false
+	set_low(false)
 	dash_ready = true
 	dash_started = false
 	sprinting = false
 	dash_time = 0.0
 	roll_started = false
 	roll_time = 0.0
+	_roll_cooldown = 0.0
 	roll_direction = Vector3.ZERO
 	jump_number = Jump.NONE
 	landing_speed = 0.0
 	hook.reset()
 	reset_physics_interpolation()
 
+func movement_label() -> String:
+	match mode:
+		Mode.MANTLE: return "Mantle"
+		Mode.DASH: return "Air dash"
+		Mode.ROLL: return "Ground roll"
+		Mode.SLIDE: return "Slide"
+		Mode.DIVE: return "Air dash + dive" if dash_time > 0.0 else "Dive"
+	if low:
+		return "Low"
+	if mode == Mode.GROUND:
+		return "Sprint" if sprinting else "Ground"
+	return "Air"
+
 func chest() -> Vector3:
-	return global_position + Vector3.UP * 1.32
+	return global_position + Vector3.UP * (0.72 if low else 1.32)
+
+func cable_mount() -> Vector3:
+	return global_position + Vector3.UP * (0.55 if low else 0.91)
+
+func set_low(value: bool) -> void:
+	if low == value:
+		return
+	var old_mount := cable_mount()
+	low = value
+	_capsule.height = LOW_HEIGHT if low else HEIGHT
+	_shape.position.y = _capsule.height * 0.5
+	hook.move_mount(old_mount, cable_mount())
+
+func can_stand() -> bool:
+	# Sweep the low capsule through the volume added by standing.
+	return not low or not test_move(global_transform, Vector3.UP * (HEIGHT - LOW_HEIGHT))
+
+func clear_requests() -> void:
+	_jump_buffer = 0.0
+	_mantle_hold = false
+	# A pause or lost focus clears the held input without a manual release.
+	if hook.deployed:
+		hook.detach(self)
+
+func _start_slide() -> void:
+	mode = Mode.SLIDE
+	slide_started = true
+	set_low(true)
+
+func _start_roll(wish: Vector3, yaw: float) -> void:
+	mode = Mode.ROLL
+	roll_started = true
+	roll_time = ROLL_DURATION
+	_roll_cooldown = ROLL_DURATION
+	roll_direction = wish.normalized()
+	if roll_direction.is_zero_approx():
+		roll_direction = Vector3.FORWARD.rotated(Vector3.UP, yaw)
+
+# Resolve posture before the driver captures the camera for the grapple query.
+func prepare_posture(cmd: Command, dt: float) -> void:
+	var grounded := is_on_floor()
+	roll_started = false
+	slide_started = false
+	var recovery := 0.0 if grounded else minf(_roll_cooldown, ROLL_RECOVERY)
+	_roll_cooldown = maxf(recovery, _roll_cooldown - dt)
+	if mantling:
+		return
+	var auto_hop := cmd.auto_hop and cmd.jump_held and not _mantle_hold and not hook.active
+	if not grounded:
+		# Diving changes gravity while the dash still sheds its added speed.
+		if cmd.slide_pressed or (diving and cmd.slide_held):
+			mode = Mode.DIVE
+		else:
+			mode = Mode.DASH if dash_time > 0.0 else Mode.AIR
+	elif (cmd.jump or _jump_buffer > 0.0 or auto_hop) and can_stand():
+		mode = Mode.GROUND
+	elif cmd.dash_pressed and _roll_cooldown <= 0.000001 and can_stand():
+		_start_roll(cmd.wish(), cmd.yaw)
+	elif mode == Mode.ROLL and roll_time - dt >= 0.000001:
+		roll_time -= dt
+	elif cmd.slide_pressed or (sliding and cmd.slide_held):
+		if not sliding:
+			_start_slide()
+	else:
+		mode = Mode.GROUND
+	if mode != Mode.ROLL:
+		roll_time = 0.0
+	if not sliding and can_stand():
+		set_low(false)
+
+func slide_velocity(flat: Vector3, wish: Vector3, motion: Motion, dt: float) -> Vector3:
+	var downhill := Vector3.DOWN.slide(get_floor_normal()) * motion.gravity
+	flat += Vector3(downhill.x, 0, downhill.z) * dt
+	var speed := maxf(0.0, flat.length() - motion.landing_drag * 0.5 * dt)
+	if wish.is_zero_approx():
+		return flat.limit_length(speed)
+	# Keep enough control to crawl clear if the slide stops under a beam.
+	var target := wish * maxf(speed, WALK_SPEED)
+	return flat.move_toward(target, motion.steering * dt).limit_length(maxf(speed, WALK_SPEED))
 
 func usable_wall(normal: Vector3) -> bool:
 	if normal.is_zero_approx() or absf(normal.y) > 0.2:
@@ -105,15 +219,21 @@ func try_wall_jump(motion: Motion) -> bool:
 		return false
 	var normal := _wall_normal if _wall_grace > 0.0 else Vector3.ZERO
 	if normal.is_zero_approx():
-		# Check a little beyond the capsule only when a jump is pending.
+		# Each contact pair gives a point on the probe and one on the wall.
+		# Their separation points out of the wall, including on diagonal faces.
 		var space := get_world_3d().direct_space_state
-		var origin := global_position + Vector3.UP * 0.65
-		var nearest := _capsule.radius + 0.28
-		for direction: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]:
-			var hit := Kit.ray(space, origin, origin + direction * nearest, collision_mask)
-			if not hit.is_empty() and usable_wall(hit.normal):
-				normal = hit.normal
-				nearest = origin.distance_to(hit.position)
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = _wall_probe
+		query.collision_mask = collision_mask
+		query.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * _wall_probe.radius)
+		var contacts := space.collide_shape(query)
+		var deepest := 0.0
+		for i in range(0, contacts.size(), 2):
+			var separation: Vector3 = contacts[i + 1] - contacts[i]
+			var depth := separation.length_squared()
+			if depth > deepest and usable_wall(separation.normalized()):
+				normal = separation.normalized()
+				deepest = depth
 	if normal.is_zero_approx():
 		return false
 	normal = normal.slide(Vector3.UP).normalized()
@@ -148,7 +268,7 @@ func try_mantle(approach: Vector3) -> void:
 		return
 	_mantle_target = end + lift
 	_mantle_velocity = approach
-	mantling = true
+	mode = Mode.MANTLE
 	_mantle_ready = false
 	_mantle_hold = true
 	_hop_ready = false
@@ -168,33 +288,35 @@ func advance_mantle(dt: float) -> void:
 	move_and_slide()
 	if global_position.distance_to(expected) > 0.01:
 		# A new obstruction must not hold the player against the wall.
-		mantling = false
+		mode = Mode.AIR
 		velocity = Vector3.ZERO
 	elif global_position.distance_to(_mantle_target) < 0.01:
-		mantling = false
+		mode = Mode.AIR
 		apply_floor_snap()
 		velocity = _mantle_velocity if is_on_floor() else Vector3.ZERO
 
 func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	var grounded := is_on_floor()
 	dash_started = false
-	roll_started = false
-	roll_time = maxf(0.0, roll_time - dt)
 	jump_number = Jump.NONE
 	landing_speed = 0.0
 	_grace = motion.grace if grounded else maxf(0, _grace - dt)
 	_wall_grace = maxf(0.0, _wall_grace - dt)
 	_jump_buffer = motion.buffer if cmd.jump else maxf(0, _jump_buffer - dt)
-	var mount := global_position + CABLE_MOUNT
+	var mount := cable_mount()
 	if grounded:
-		mantling = false
+		if mantling:
+			mode = Mode.GROUND
 		_mantle_ready = false
 	var was_attached := hook.active
-	hook.update(self, mount, cmd, tune, dt, not mantling)
+	var request_dash := cmd.dash_pressed and not grounded and not mantling and dash_ready
+	if request_dash and hook.deployed:
+		_jump_buffer = 0.0
+	hook.update(self, mount, cmd, tune, dt, not mantling and not request_dash)
 	# Keep the approach eligible if the player lets go just before contact.
 	if hook.active:
 		_mantle_ready = true
-	if not cmd.jump_held or cmd.jump or (not grounded and not mantling):
+	if not cmd.jump_held or cmd.jump:
 		_mantle_hold = false
 	if mantling:
 		advance_mantle(dt)
@@ -204,14 +326,18 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	var takeoff := false
 	# Do not turn the hold that pulled us up into a hop off the ledge.
 	var can_hop := grounded and not hook.active
-	var auto_hop := can_hop and cmd.jump_held and not _mantle_hold
-	if auto_hop or _jump_buffer > 0:
+	var auto_hop := cmd.auto_hop and can_hop and cmd.jump_held and not _mantle_hold
+	if low:
+		_jump_buffer = 0.0
+	elif auto_hop or _jump_buffer > 0:
 		if auto_hop or _grace > 0:
 			jump_number = Jump.GROUND
 			velocity.y = maxf(velocity.y, motion.jump)
 			takeoff = true
 		elif try_wall_jump(motion):
 			jump_number = Jump.WALL
+			dash_ready = true
+			hook.wall_jump()
 			takeoff = true
 		elif motion.air_jump > 0.0 and dash_ready and cmd.jump:
 			# Preserve the original vertical jump on the scripted benchmark route.
@@ -219,27 +345,22 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			jump_number = Jump.AIR
 			velocity.y = maxf(velocity.y, motion.air_jump)
 			takeoff = true
-	# A held sprint through takeoff must not spend the air charge.
-	if cmd.dash_pressed and not hook.active and not grounded and not takeoff and dash_ready:
+	if request_dash and not takeoff:
+		hook.disarm()
 		dash_ready = false
 		dash_started = true
+		mode = Mode.DASH
+	elif takeoff:
+		mode = Mode.DASH if dash_time > 0.0 else Mode.AIR
 	if takeoff or dash_started:
 		_mantle_ready = true
 		_grace = 0.0
 		_jump_buffer = 0.0
-	var swinging := tune.freestyle and hook.active
-	var braking := swinging and cmd.move.y > 0.0
-	# Back must not push away from the anchor before the cable takes the load.
-	var wish := Vector3(cmd.move.x, 0, 0.0 if braking else cmd.move.y).rotated(Vector3.UP, cmd.yaw)
-	# The roll spends no air charge. Jump has priority.
-	if not grounded or takeoff:
-		roll_time = 0.0
-	elif cmd.roll_pressed and roll_time <= 0.0:
-		roll_started = true
-		roll_direction = wish.normalized() if not wish.is_zero_approx() else Vector3.FORWARD.rotated(Vector3.UP, cmd.yaw)
-		roll_time = ROLL_DURATION
-	sprinting = cmd.sprint and not wish.is_zero_approx()
+	var wish := cmd.wish()
+	sprinting = grounded and cmd.sprint and not low and not cmd.walk and not cmd.zoom and not wish.is_zero_approx()
 	var speed := motion.sprint_speed if sprinting else motion.run_speed
+	if cmd.walk or low:
+		speed = WALK_SPEED
 	var dash_exit := maxf(motion.sprint_speed, motion.dash_carry_speed)
 	var flat := Vector3(velocity.x, 0, velocity.z)
 	# Keep the first landing fast after a grapple or dash. Only repeated hops shed speed.
@@ -258,7 +379,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	if grounded and not takeoff:
 		if roll_started:
 			flat = roll_direction * maxf(motion.dash_speed, flat.dot(roll_direction))
-		elif roll_time > ROLL_RECOVERY:
+		elif mode == Mode.ROLL and roll_time > ROLL_RECOVERY:
 			# Match the air dash burst, then brake harder as the player stands up.
 			var elapsed := ROLL_DURATION - roll_time
 			var dash_brake := maxf(0.0, motion.dash_speed - dash_exit) / motion.dash_duration
@@ -266,14 +387,15 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			var deceleration := lerpf(dash_brake, motion.brake, blend)
 			# A collision can leave us below running speed. Never restore that lost speed.
 			flat = flat.limit_length(maxf(speed, flat.length() - deceleration * dt))
+		elif sliding or low:
+			flat = slide_velocity(flat, wish, motion, dt)
 		elif wish.is_zero_approx():
 			flat = flat.move_toward(Vector3.ZERO, motion.brake * dt)
 		else:
-			var target := maxf(speed, flat.dot(wish) - motion.landing_drag * dt)
+			var drag := motion.landing_drag if flat.length() > motion.sprint_speed + 0.01 else motion.brake
+			var target := maxf(speed, flat.dot(wish) - drag * dt)
 			flat = flat.move_toward(wish * target, motion.acceleration * dt)
-	elif jump_number != Jump.WALL and (not swinging or not hook.taut):
-		if braking:
-			flat = flat.move_toward(Vector3.ZERO, cmd.move.y * motion.steering * dt)
+	elif jump_number != Jump.WALL and not hook.taut:
 		flat = steer(flat, wish, motion.steering, speed, dt)
 	if dash_started:
 		# A small lift arrests a fall. Never stack it on top of an ascending jump.
@@ -281,7 +403,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		dash_direction = wish.normalized()
 		if dash_direction.is_zero_approx():
 			dash_direction = Vector3.FORWARD.rotated(Vector3.UP, cmd.yaw)
-			if tune.freestyle and was_attached and flat.length() > 0.1:
+			if was_attached and flat.length() > 0.1:
 				dash_direction = flat.normalized()
 		dash_time = motion.dash_duration
 		# Carry actual speed through landing. Never restore speed lost to a collision.
@@ -294,17 +416,18 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		var loss := _dash_excess * minf(dt, dash_time) / motion.dash_duration
 		flat -= dash_direction * minf(loss, maxf(0.0, flat.dot(dash_direction) - dash_exit))
 		dash_time = maxf(0.0, dash_time - dt)
+		if mode == Mode.DASH and dash_time == 0.0:
+			mode = Mode.AIR
 	velocity.x = flat.x
 	velocity.z = flat.z
-	_dive_hold = _dive_hold + dt if tune.freestyle and cmd.dive and not grounded and not takeoff else 0.0
 	if not grounded or takeoff:
 		var gravity := motion.fall_gravity if velocity.y < 0.0 else motion.gravity
 		velocity.y -= gravity * dt
-		if _dive_hold > 0.16:
-			velocity.y -= 48.0 * smoothstep(0.16, 0.32, _dive_hold) * dt
+		if diving:
+			velocity.y -= 48.0 * dt
 	elif velocity.y < 0:
 		velocity.y = 0.0
-	var excess := velocity.length() - (tune.swing_drag_threshold if tune.freestyle else motion.drag_threshold)
+	var excess := velocity.length() - tune.swing_drag_threshold
 	if excess > 0:
 		velocity -= velocity.normalized() * excess * 2.5 * dt
 	hook.constrain(self, mount, cmd, tune, dt)
@@ -312,27 +435,46 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	# Keep the velocity after the rope constraint, before the wall removes it.
 	var approach := velocity
 	move_and_slide()
-	if _mantle_ready and cmd.jump_held and is_on_wall_only():
+	if grounded and not is_on_floor():
+		mode = Mode.AIR
+		roll_time = 0.0
+		_mantle_ready = true
+		if can_stand():
+			set_low(false)
+	elif grounded and takeoff:
+		# A ceiling can block the jump on its first step.
+		mode = Mode.GROUND
+	if _mantle_ready and not low and cmd.jump_held and is_on_wall_only():
 		try_mantle(approach.slide(Vector3.UP))
-		if mantling and hook.active:
+		if mantling and hook.deployed:
 			# A valid climb takes over before rope correction. No timed release bonus.
 			velocity = approach
-			hook.detach(self, tune)
-	hook.correct(self, global_position + CABLE_MOUNT)
+			hook.detach(self)
+	hook.correct(self, cable_mount())
+	if not is_on_floor() and hook.take_dash_charge():
+		dash_ready = true
 	if hook.active or mantling:
 		_wall_grace = 0.0
 	elif not is_on_floor() and is_on_wall() and usable_wall(get_wall_normal()):
 		_wall_normal = get_wall_normal()
 		_wall_grace = motion.grace
 	if not grounded and is_on_floor():
+		var slide_on_landing := diving and cmd.slide_held
 		land()
 		landing_speed = maxf(0, downward)
+		if slide_on_landing:
+			_start_slide()
+			var along := velocity.slide(Vector3.UP).normalized()
+			if along.is_zero_approx():
+				along = wish
+			velocity += along * minf(6.0, landing_speed * 0.15)
 
 func land() -> void:
+	mode = Mode.GROUND
 	_last_wall = Plane()
 	_wall_grace = 0.0
 	_mantle_ready = false
-	hook.launch_ready = true
+	hook.land()
 	dash_ready = true
 	dash_time = 0.0
 
