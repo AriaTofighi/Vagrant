@@ -6,6 +6,7 @@ uniform float span;
 uniform vec3 bow;
 uniform float ripple;
 uniform float tension_wave;
+uniform float pump;
 varying vec2 braid_uv;
 
 void vertex() {
@@ -42,6 +43,9 @@ void fragment() {
 	float width = max(0.65, 0.075 * span);
 	float pulse = 1.0 - smoothstep(0.0, width, abs(d - front));
 	EMISSION += vec3(0.45, 1.1, 1.25) * pulse * smoothstep(0.0, 0.2, tension_wave);
+	// Bands travel from the wrist toward the anchor on a powered descent.
+	float wave = 0.5 + 0.5 * cos(TAU * ((span - d) / 4.0 - TIME * 3.0));
+	EMISSION += vec3(0.46, 1.65, 1.9) * pump * wave * wave * wave;
 	METALLIC = 0.12 + 0.48 * wrap;
 	ROUGHNESS = 0.48;
 }

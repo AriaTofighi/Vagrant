@@ -365,7 +365,14 @@ func step_local(cmd: Command, dt: float) -> void:
 
 func present_movement(cmd: Command, dt: float) -> void:
 	if player.hook.released:
-		fx.audio.play("release")
+		var gain := player.hook.speed_after - player.hook.speed_before
+		var maximum := player.hook.speed_before * tune.release_bonus
+		var fraction := clampf(gain / maxf(maximum, 0.001), 0.0, 1.0)
+		fx.audio.play("release", -15, &"Movement", 1.0 + .22 * fraction)
+		if player.hook.timed_release:
+			fx.audio.play("slingshot", -17)
+			fx.burst(player.cable_mount(), -player.velocity.normalized() * 1.6,
+				Kit.GOLD, 6 + roundi(6 * fraction), true)
 		if hud.diagnostics:
 			print("Release speed %.3f -> %.3f m/s" % [player.hook.speed_before, player.hook.speed_after])
 	if player.hook.attached:
@@ -378,8 +385,12 @@ func present_movement(cmd: Command, dt: float) -> void:
 			fx.audio.play("tight")
 	var grounded := player.is_on_floor()
 	fx.audio.motion(player.velocity.length(), player.hook.taut, player.hook.boost_power,
-		player.diving, player.sliding and grounded, dt)
-	if player.landing_speed > 1.5:
+		player.pump_strength, player.diving, player.sliding and grounded, dt)
+	if player.slide_gain > 0.0:
+		var transfer := clampf(player.slide_gain / maxf(motion.dive_bonus_limit, .001), 0.0, 1.0)
+		fx.audio.play("dive_slide", -21 + 11 * transfer, &"Movement", 1.12 - .28 * transfer)
+		fx.dust.dive_slide(player, transfer)
+	elif player.landing_speed > 1.5:
 		var force := smoothstep(2, 32, player.landing_speed)
 		fx.audio.play("land", -22 + force * 12, &"Movement", 1.12 - force * .32)
 	if player.roll_started:

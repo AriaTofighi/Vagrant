@@ -151,7 +151,7 @@ func blend(id: String, amount: float, dt: float) -> void:
 	if not bed.playing:
 		bed.play()
 
-func motion(speed: float, taut: bool, thrust: float, diving: bool, sliding: bool, dt: float) -> void:
+func motion(speed: float, taut: bool, thrust: float, pump: float, diving: bool, sliding: bool, dt: float) -> void:
 	blend("slide", smoothstep(1, 29, speed) if sliding else 0.0, dt)
 	var wind := smoothstep(12, 47, speed)
 	if diving:
@@ -160,7 +160,8 @@ func motion(speed: float, taut: bool, thrust: float, diving: bool, sliding: bool
 	blend("wind", wind, dt)
 	# Keep the wind on a coast. Raise the air hiss with actual suit thrust.
 	blend("air", 0.45 * smoothstep(27, 56, speed) + 0.85 * thrust, dt)
-	blend("strain", .22 + .78 * smoothstep(5, 41, speed) if taut else 0.0, dt)
+	var strain := .22 + .78 * smoothstep(5, 41, speed) + .42 * pump
+	blend("strain", strain if taut else 0.0, dt)
 	_flyby_delay -= dt
 	_combat -= dt
 	if music.playing:

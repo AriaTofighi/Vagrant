@@ -56,6 +56,7 @@ var _last_wall := Plane()
 var _jump_buffer := 0.0
 var hop_count := 0
 var slide_gain := 0.0
+var pump_strength := 0.0
 var _ground_time := 0.0
 var _mantle_ready := false
 var _mantle_target := Vector3.ZERO
@@ -97,6 +98,7 @@ func reset() -> void:
 	hop_count = 0
 	_ground_time = 0.0
 	slide_gain = 0.0
+	pump_strength = 0.0
 	mode = Mode.AIR
 	_mantle_ready = false
 	_mantle_hold = false
@@ -116,6 +118,8 @@ func reset() -> void:
 	reset_physics_interpolation()
 
 func movement_label() -> String:
+	if pump_strength > 0.0:
+		return "Swing pump"
 	match mode:
 		Mode.MANTLE: return "Mantle"
 		Mode.DASH: return "Air dash"
@@ -235,6 +239,16 @@ func ground_velocity(flat: Vector3, wish: Vector3, speed: float, motion: Motion,
 	# Normal running and deliberate reversals still use ground acceleration.
 	var target := maxf(speed, flat.dot(wish) - motion.brake * dt)
 	return flat.move_toward(wish * target, motion.acceleration * dt)
+
+func _apply_dive(mount: Vector3, motion: Motion, dt: float) -> void:
+	var down := Vector3.DOWN
+	if hook.taut:
+		# On an overhead swing only the part along the arc does work. It
+		# speeds up the descent and brakes the climb if Dive stays held.
+		var inward := mount.direction_to(hook.point)
+		if inward.y > 0.0:
+			down = down.slide(inward)
+	velocity += down * motion.dive_acceleration * dt
 
 func _land_slide(approach: Vector3, wish: Vector3, motion: Motion) -> void:
 	_start_slide()
@@ -370,6 +384,7 @@ func advance_mantle(dt: float) -> void:
 func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	var grounded := is_on_floor()
 	slide_gain = 0.0
+	pump_strength = 0.0
 	dash_started = false
 	jump_number = Jump.NONE
 	landing_speed = 0.0
@@ -495,7 +510,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		var gravity := motion.fall_gravity if velocity.y < 0.0 else motion.gravity
 		velocity.y -= gravity * dt
 		if diving:
-			velocity.y -= motion.dive_acceleration * dt
+			_apply_dive(mount, motion, dt)
 	elif velocity.y < 0:
 		velocity.y = 0.0
 	var excess := velocity.length() - tune.swing_drag_threshold
@@ -520,6 +535,11 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	if _mantle_ready and not low and (cmd.jump_held or _jump_buffer > 0.0) and is_on_wall_only():
 		try_mantle(get_wall_normal(), approach)
 	hook.correct(self, cable_mount())
+	if diving and hook.taut and not is_on_floor():
+		# Use the actual descent along the cable arc, excluding radial motion.
+		var axis := cable_mount().direction_to(hook.point)
+		if not axis.is_zero_approx():
+			pump_strength = smoothstep(0.0, 18.0, -velocity.slide(axis).y)
 	if not is_on_floor() and hook.take_dash_charge():
 		dash_ready = true
 	if hook.active or mantling:

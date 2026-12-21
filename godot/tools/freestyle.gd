@@ -256,6 +256,8 @@ func _physics_process(dt: float) -> bool:
 		sample.inward = v.dot(inward)
 		sample.tangential = v.slide(inward).length()
 		sample.pull_left = hook.pull_left
+		sample.pump_strength = body.pump_strength
+		sample.release_quality = hook.release_quality
 		sample.release_bonus = hook.launch_gain
 		if hook.taut:
 			taut_ticks += 1
@@ -263,6 +265,7 @@ func _physics_process(dt: float) -> bool:
 			jet_ticks += 1
 	if hook.released:
 		sample.release = [hook.speed_before, hook.speed_after]
+		sample.timed_release = hook.timed_release
 		released_after_shot = released_after_shot or shot_back
 		if not catches.is_empty():
 			catches.back().exit_speed = hook.speed_after

@@ -68,6 +68,10 @@ Aim assist favors unused arches. Aim directly at a wall or pylon within 30 m to 
 
 To swing around a pylon, catch its side and steer along your path. A fast, tight turn increases jet thrust and the available release bonus even when the cable is horizontal.
 
+To pump a swing, press and hold Ctrl as you descend on a taut cable. Watch for bright bands on the cable and listen for the rising cable sound. Let go of Ctrl at the bottom. Holding it on the way up slows the climb.
+
+For a long launch, release the grapple at the bottom or during the first 40° of the climb. A two-note chime and gold sparks confirm a well-timed release on a fast, loaded swing. Near the speed limit you can still hear the chime even when the gold bars show little extra speed.
+
 The hook preserves motion across the cable. The first pull builds over 0.15 seconds. The next new anchor in the air gives up to 40% of a full pull. A fast pass needs less assistance. A wall jump restores one dash and keeps your current pull strength. Landing restores the full pull.
 
 - The open corners mark the next anchor. A cyan dot indicates an unused anchor. A smaller dot indicates a partial pull.
@@ -78,7 +82,9 @@ The hook preserves motion across the cable. The first pull builds over 0.15 seco
 
 Try the marked beam to the right of the starting path. Slide under it, let go of Ctrl and fire at the plate beyond it. The character stays low until there is room to stand. Sliding off an edge with Ctrl held gives a normal fall.
 
-Steer across a slide to turn, or pull back to brake. Slopes change your speed. To dive after leaving an edge, release Ctrl and press it again in the air. Hold it through touchdown to transfer some downward speed into the slide. Steer at impact to turn up to 45° into the slide, even if you are already above the speed limit for the boost. A shallow landing gives no boost.
+Steer across a slide to turn, or pull back to brake. Slopes change your speed. To dive after leaving an edge, release Ctrl and press it again in the air. Hold it through touchdown to transfer some downward speed into the slide. A low impact sound and a fan of dust indicate a speed gain.
+
+Steer at impact to turn up to 45° into the slide, even if you are already above the speed limit for the boost. A shallow landing gives no boost.
 
 Jump as you land from a swing or dash to carry your speed. Repeated jumps gradually reduce excess speed. The same rule applies to manual jumps and automatic hopping.
 

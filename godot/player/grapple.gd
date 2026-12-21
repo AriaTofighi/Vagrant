@@ -9,6 +9,7 @@ const SELECTION_HOLD := 0.10
 const ARCH_AIM_PRIORITY := deg_to_rad(18.0)
 const DIRECT_WALL_REACH := 30.0
 const USED_ARCH_PENALTY := 0.20
+const FULL_RELEASE_ANGLE := deg_to_rad(40.0)
 enum Phase { ARMED, FLYING, SLACK, TAUT, DISARMED }
 
 # A socket and a direct hit on its arch have the same identity. Flat surfaces
@@ -44,6 +45,7 @@ var launched := false
 var missed := false
 var attached := false
 var released := false
+var timed_release := false
 var snapped_taut := false
 var preview_acquired := false
 var tip: Vector3:
@@ -84,6 +86,7 @@ var pull_left := 0.0
 var launch_gain := 0.0
 var launch_ready := true
 var fresh_catch := false
+var release_quality := 0.0
 var release_strength := 0.0
 
 # Local checkpoints share immutable anchor records, never the mutable history.
@@ -114,6 +117,7 @@ class State:
 	var launch_gain: float
 	var launch_ready: bool
 	var fresh_catch: bool
+	var release_quality: float
 	var release_strength: float
 
 func capture(body: CharacterBody3D) -> State:
@@ -144,6 +148,7 @@ func capture(body: CharacterBody3D) -> State:
 	state.launch_gain = launch_gain
 	state.launch_ready = launch_ready
 	state.fresh_catch = fresh_catch
+	state.release_quality = release_quality
 	state.release_strength = release_strength
 	return state
 
@@ -175,6 +180,7 @@ func restore(body: CharacterBody3D, state: State) -> void:
 	launch_gain = state.launch_gain
 	launch_ready = state.launch_ready
 	fresh_catch = state.fresh_catch
+	release_quality = state.release_quality
 	release_strength = state.release_strength
 
 func clear_events() -> void:
@@ -182,6 +188,7 @@ func clear_events() -> void:
 	missed = false
 	attached = false
 	released = false
+	timed_release = false
 	snapped_taut = false
 	preview_acquired = false
 
@@ -222,6 +229,7 @@ func clear_pull() -> void:
 	pull_left = 0.0
 	pull_target = 0.0
 	launch_gain = 0.0
+	release_quality = 0.0
 	release_strength = 0.0
 	boost_power = 0.0
 
@@ -464,6 +472,8 @@ func detach(body: CharacterBody3D, manual := false) -> void:
 		_ignore_time = 0.18
 		_previous = _anchor
 		if manual and fresh_catch and taut and not body.is_on_floor():
+			# Save the timing result before clear_pull resets the live gauges.
+			timed_release = release_quality >= 0.90
 			body.velocity *= 1.0 + launch_gain
 		speed_after = body.velocity.length()
 		_scan_timer = 0.0
@@ -481,6 +491,14 @@ func wall_swing_factor(velocity: Vector3, outward: Vector3) -> float:
 	var around := velocity.dot(Vector3.UP.cross(outward))
 	var acceleration := around * around / maxf(length, 4.0)
 	return smoothstep(12.0, 48.0, acceleration)
+
+func release_timing(velocity: Vector3, outward: Vector3) -> float:
+	# Equal cable angles on the descent and ascent have opposite pitch.
+	# Reach full timing at the bottom and keep it for the first 40° up.
+	var pitch := velocity.slide(outward).normalized().y
+	var rising := smoothstep(-0.5, 0.0, pitch)
+	var arc := smoothstep(0.25, cos(FULL_RELEASE_ANGLE), -outward.y)
+	return maxf(arc * rising, wall_swing_factor(velocity, outward))
 
 # Project one camera-relative input onto the swing plane. Its length carries
 # the input strength, so looking along the cable cannot create full thrust.
@@ -530,6 +548,7 @@ func contact_time(dist: float, radius: float, radial: float, speed_squared: floa
 func constrain(body: CharacterBody3D, origin: Vector3, cmd: Command, tune: Setup, dt: float) -> Vector3:
 	boost_power = 0.0
 	launch_gain = 0.0
+	release_quality = 0.0
 	release_strength = 0.0
 	if not active:
 		return body.velocity
@@ -590,11 +609,13 @@ func constrain(body: CharacterBody3D, origin: Vector3, cmd: Command, tune: Setup
 		_load = 0.0
 		return exit_velocity
 	_load = minf(0.22, _load + loaded_time)
-	var timing := smoothstep(0.25, 0.90, -outward.y)
-	timing = maxf(timing, wall_swing_factor(exit_velocity, outward))
+	var timing := release_timing(exit_velocity, outward)
 	var momentum := smoothstep(5.0, 22.0, tangent.length())
+	var loaded := smoothstep(0.06, 0.22, _load) * momentum
+	# The cue rewards timing. The gold bars show the speed still available.
+	release_quality = loaded * timing
 	var ceiling := 1.0 - smoothstep(42.0, tune.swing_drag_threshold, exit_velocity.length())
-	release_strength = smoothstep(0.06, 0.22, _load) * momentum * ceiling * lerpf(0.25, 1.0, timing)
+	release_strength = loaded * ceiling * lerpf(0.25, 1.0, timing)
 	launch_gain = tune.release_bonus * release_strength
 	return exit_velocity
 

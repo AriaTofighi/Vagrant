@@ -93,6 +93,23 @@ func contact(body: CharacterBody3D, sole: Vector3, sliding: bool, step: bool, dt
 	_emit(lift, frame, drift, size, Color(.46, .51, .62, .46 * strength), .27 if sliding else .21)
 	_emit(lift, frame, drift * 1.6, size * .72, Color(1, .88, .68, .64 * strength), .22 if sliding else .17)
 
+func dive_slide(body: CharacterBody3D, strength: float) -> void:
+	# Fan dust behind the new slide direction, including a turn on landing.
+	var normal := body.get_floor_normal()
+	var forward := body.velocity.slide(normal).normalized()
+	if forward.is_zero_approx():
+		return
+	var across := forward.cross(normal)
+	var frame := Basis(across, forward, normal)
+	var point := body.global_position + normal * .08
+	var size := Vector2(.47, .31) * (.65 + strength)
+	for side: int in [-1, 1]:
+		for i in range(2 + roundi(3 * strength)):
+			var spread := across * side * _rng.randf_range(1.5, 3.8)
+			var drift := spread - forward * _rng.randf_range(1.0, 4.0) + normal * _rng.randf_range(.7, 2.0)
+			var tint := Color(.58, .61, .68, .52) if i % 2 else Color(1, .88, .68, .66)
+			_emit(point + across * side * .18, frame, drift * (.65 + strength), size, tint, .2 + .14 * strength)
+
 func _emit(at: Vector3, frame: Basis, drift: Vector3, size: Vector2, tint: Color, duration: float) -> void:
 	if _count == CAPACITY:
 		return

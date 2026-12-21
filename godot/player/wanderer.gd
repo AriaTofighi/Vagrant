@@ -1051,4 +1051,4 @@ func draw_cable(body: Walker, wrist: Vector3) -> void:
 		var distance := body.cable_mount().distance_to(hook.tip)
 		var slack := maxf(0.0, hook.length - distance)
 		sag = minf(.45 * sqrt(slack * (hook.length + distance)), .75 + slack * .5)
-	cable.place(wrist, hook.tip, hook.normal, flight, sag, _vibration if hook.taut else 0.0)
+	cable.place(wrist, hook.tip, hook.normal, flight, sag, _vibration if hook.taut else 0.0, body.pump_strength)

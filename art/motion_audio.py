@@ -217,8 +217,27 @@ def loops():
         save(name, x)
 
 
+def movement_rewards():
+    # The release latch already has a sharp attack. Let two harmonics ring
+    # out above its falling whistle, with a small delay between the notes.
+    c = Cue(.52)
+    for start, pitch, gain in [(.012, 784, .63), (.068, 1176, .78)]:
+        c.layer(start, .089, gain, lambda t: np.sin(tau * pitch * t), .003)
+        c.layer(start, .034, gain * .30, lambda t: np.sin(tau * pitch * 2.01 * t), .001)
+    c.render("slingshot")
+
+    # The boot hits first. A short descending tone leads into the slide bed.
+    c = Cue(.54)
+    c.thump(.003, 67, 1.22)
+    c.strike(.011, 246, .34, .031)
+    c.layer(.018, .094, .88, lambda t: np.sin(tau * (51*t - 1.8*np.exp(-t*52))), .009)
+    c.scuff(.028, .97, .078)
+    c.render("dive_slide")
+
+
 if __name__ == "__main__":
     boots()
     traversal()
     threats()
     loops()
+    movement_rewards()

@@ -107,7 +107,7 @@ func make_talons() -> void:
 		claw.position = -pivot
 
 func place(wrist: Vector3, tip: Vector3, normal: Vector3, flight: Vector3,
-		sag: float, vibration: float) -> void:
+		sag: float, vibration: float, pump: float) -> void:
 	show()
 	# A wall fixes the head. A free socket swivels with the load.
 	var axis := -normal if not normal.is_zero_approx() else flight.normalized()
@@ -140,4 +140,5 @@ func place(wrist: Vector3, tip: Vector3, normal: Vector3, flight: Vector3,
 	weave.set_shader_parameter(&"bow", bow)
 	weave.set_shader_parameter(&"ripple", ripple)
 	weave.set_shader_parameter(&"tension_wave", vibration)
+	weave.set_shader_parameter(&"pump", pump)
 	rope.custom_aabb = AABB(Vector3.ZERO, Vector3.UP * span).grow(.02 + sag + absf(ripple))
