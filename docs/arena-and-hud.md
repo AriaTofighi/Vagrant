@@ -57,3 +57,12 @@ Use `VALUE` (44) for health and ammunition, `TITLE` (24) for names and events, a
 - Use `words` for corner displays and `viewport_text` for labels near the sight or a projected target. Both draw at the final pixel size and round the baseline. Measure with `label_width` before placing adjacent text. Scaling text after it is drawn blurs it.
 - Keep aim and hit feedback in viewport coordinates. Calculate the shotgun spread from the camera and weapon, and keep gauges below that radius.
 - Use shapes as well as color. Armor hits have capped tips, a loaded hook closes into a smaller diamond, and the two release bars meet at maximum bonus.
+
+## Settings menu
+
+Build it in [pause.gd](../godot/ui/pause.gd) with the HUD's typeface and colors. Gold marks the main action, the selected tab and values the player has set. Give each setting one full-width row, with the name on the left and the control on the right. Group rows under a short section heading.
+
+- Name the setting in a few words. Put the explanation and any side effects in `HINTS`. It appears at the bottom for the row under the pointer or focus.
+- Show the unit with the value, not in the name.
+- Add sizes through `_fit` in 1440 × 810 layout units so text stays sharp at every window size.
+- Use `slider`, `choice` and `check` so a new row gets its hint, highlight and default value.

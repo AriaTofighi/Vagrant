@@ -1,0 +1,126 @@
+extends SceneTree
+
+# Headless checks for the settings menu: layout at several window sizes,
+# defaults, key binding and the values that rows write.
+const Practice = preload("res://practice.gd")
+const Pause = preload("res://ui/pause.gd")
+const Controls = preload("res://player/controls.gd")
+const SIZES: Array[Vector2i] = [Vector2i(900, 580), Vector2i(1280, 720), Vector2i(1920, 1200), Vector2i(2560, 1440), Vector2i(3440, 1440)]
+var game: Practice
+var menu: Pause
+var failures := 0
+var finished := false
+
+func _initialize() -> void:
+	call_deferred("begin")
+
+func expect(ok: bool, label: String) -> void:
+	if not ok:
+		failures += 1
+		print("  FAIL: ", label)
+
+func settle() -> void:
+	for i in 4:
+		await process_frame
+
+func begin() -> void:
+	game = Practice.new()
+	game.automated = true
+	game.load_saved_settings = false
+	root.add_child(game)
+	game.set_physics_process(false)
+	game.set_process_input(false)
+	menu = game.menu
+	await layout()
+	values()
+	keys()
+	finished = true
+	game.fx.audio.clear()
+	print("SETTINGS_CHECK ", "PASS" if failures == 0 and finished else "FAIL")
+	quit(0 if failures == 0 and finished else 1)
+
+func layout() -> void:
+	for window in SIZES:
+		root.size = window
+		for from_home: bool in [true, false]:
+			menu.open(from_home)
+			for mode in Pause.MODE_NAMES.size():
+				menu.select_mode(mode)
+				for tab in menu.tabs.get_tab_count():
+					menu.tabs.current_tab = tab
+					await settle()
+					measure("%s mode %d tab %d" % [window, mode, tab], window)
+
+func measure(tag: String, window: Vector2i) -> void:
+	var screen := Rect2(Vector2.ZERO, window)
+	expect(menu.size == Vector2(window), tag + " fills the window")
+	for part: Control in [menu.heading, menu.close_button, menu.tabs, menu.defaults_button]:
+		expect(screen.encloses(part.get_global_rect()), "%s keeps %s on screen %s" % [tag, part.get_class(), part.get_global_rect()])
+	var view := menu.tabs.get_current_tab_control()
+	for line in menu._rows:
+		if not line.is_visible_in_tree():
+			continue
+		var bounds := line.get_global_rect()
+		expect(bounds.position.x >= view.global_position.x - 1 and bounds.end.x <= view.get_global_rect().end.x + 1,
+			"%s row fits across: %s" % [tag, bounds])
+		var edge := bounds.position.x
+		for part: Control in line.get_child(0).get_children():
+			if not part.visible:
+				continue
+			expect(part.global_position.x >= edge - 1 and part.get_global_rect().end.x <= bounds.end.x + 1, tag + " parts sit side by side")
+			if part is Label:
+				expect(part.size.x >= part.get_minimum_size().x, tag + " label is not cut: " + part.text)
+			edge = part.get_global_rect().end.x
+		menu._describe(line)
+		expect(menu.hint.get_line_count() <= 2, tag + " hint fits: " + menu.hint.text)
+		for text: String in [menu.hint.text]:
+			for letter in text:
+				expect(Pause.TEXT.has_char(letter.unicode_at(0)), "font has " + letter)
+
+func values() -> void:
+	menu.tune.fov = 85.0
+	for tab in menu.tabs.get_tab_count():
+		menu.restore_defaults(tab)
+	var sliders := menu.find_children("*", "HSlider", true, false)
+	var toggles := menu.find_children("*", "CheckButton", true, false)
+	expect(sliders.size() == 16 and toggles.size() == 14, "every setting has a row (%d sliders, %d switches)" % [sliders.size(), toggles.size()])
+	var before := [menu.tune.fov, menu.tune.sensitivity, menu.master, menu.render_scale, menu.motion.steering, menu.vsync, menu.controls.auto_hop, menu.tune.invert]
+	for track: HSlider in sliders:
+		expect(not track.scrollable, "the wheel cannot change a slider")
+		track.value = track.min_value
+	for toggle: CheckButton in toggles:
+		toggle.button_pressed = not toggle.button_pressed
+	expect(menu.tune.fov == 65.0 and menu.master == 0.0 and menu.controls.auto_hop, "rows write their settings")
+	expect(AudioServer.is_bus_mute(AudioServer.get_bus_index("Master")), "volume is heard while dragging")
+	for tab in menu.tabs.get_tab_count():
+		menu.restore_defaults(tab)
+	var after := [menu.tune.fov, menu.tune.sensitivity, menu.master, menu.render_scale, menu.motion.steering, menu.vsync, menu.controls.auto_hop, menu.tune.invert]
+	expect(str(before) == str(after), "defaults come back: %s %s" % [before, after])
+
+func press(code: Key) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	event.pressed = true
+	menu.rebind(event)
+
+func keys() -> void:
+	var listed: Array = []
+	for group: String in Pause.KEY_GROUPS:
+		listed.append_array(Pause.KEY_GROUPS[group])
+	listed.sort()
+	var actions: Array = Controls.DEFAULTS.keys()
+	actions.sort()
+	expect(str(listed) == str(actions), "every control is listed once")
+	menu.begin_binding("Jump")
+	menu.begin_binding("Reload")
+	expect(menu.key_buttons["Jump"].text == menu.controls.label("Jump"), "a second prompt closes the first")
+	press(KEY_G)
+	expect(menu.controls.bindings["Reload"] == KEY_G and menu.binding == "", "binds a key")
+	menu.begin_binding("Reload")
+	press(KEY_SPACE)
+	expect(menu.controls.bindings["Jump"] == KEY_G, "a key in use swaps")
+	menu.begin_binding("Fire")
+	press(KEY_ESCAPE)
+	expect(menu.binding == "" and menu.controls.bindings["Fire"] == Controls.DEFAULTS["Fire"], "Esc cancels")
+	menu.restore_defaults(2)
+	expect(menu.controls.bindings == Controls.DEFAULTS, "default keys come back")

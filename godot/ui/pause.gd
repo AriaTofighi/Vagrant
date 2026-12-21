@@ -5,8 +5,57 @@ const Kit = preload("res://art/kit.gd")
 const Motion = preload("res://tuning/motion.gd")
 const Setup = preload("res://tuning/setup.gd")
 const DifficultyProfile = preload("res://tuning/difficulty.gd")
-const DISPLAY = preload("res://art/fonts/ChakraPetch-Bold.ttf")
-const TEXT = preload("res://art/fonts/ChakraPetch-SemiBold.ttf")
+const DISPLAY = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
+const TEXT = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
+const MUTED := Color("bdc3cc")
+const PANEL := Color("121c2d")
+const RAISED := Color("26344b")
+const HOVER := Color("1d2a40")
+# Shown at the bottom of the panel for the setting under the cursor or focus.
+const HINTS := {
+	"practice_mode": "Changing modes restarts the course when you resume.",
+	"steering": "How sharply you can turn in the air. Higher turns faster.",
+	"show_speed": "Shows current and peak horizontal speed above your weapon.",
+	"show_ghost": "Race a recording of your best Traversal Trial.",
+	"enemy_attacks": "Turn off to practice on passive targets.",
+	"immortal": "Take no damage. Wave Arena runs will not be saved.",
+	"unlimited": "Never reload. Wave Arena runs will not be saved.",
+	"unlimited_hover": "Hover as long as you like. Wave Arena runs will not be saved.",
+	"instant_respawn": "Defeated targets return at once.",
+	"taunts": "Let the Landlord comment on your run.",
+	"practice_encounter": "The squad on the combat deck. Changing it restores all targets.",
+	"practice_tier": "Higher tiers attack faster and hit harder. Changing it restarts the fight.",
+	"sensitivity": "Degrees turned for each pixel of mouse movement.",
+	"invert": "Move the mouse up to look down.",
+	"fov": "Measured across a 16:9 screen.",
+	"speed_fov": "Widens the view as you go faster.",
+	"bank": "How far the camera leans on swings and wall skims.",
+	"distance": "How far the camera sits behind you.",
+	"shoulder": "Moves the camera left or right of center.",
+	"toggle_hook": "Press once to grapple and again to release.",
+	"toggle_hover": "Press once to hover and again to stop.",
+	"toggle_zoom": "Press once to zoom and again to stop.",
+	"auto_hop": "Hold Jump to keep hopping as you land.",
+	"display_mode": "Applies when you close settings.",
+	"resolution": "Used in windowed mode. Applies when you close settings.",
+	"frame_limit": "Lower limits reduce heat and fan noise.",
+	"quality": "Low removes shadows, glow and fog.",
+	"render_scale": "Lower values run faster. Text stays sharp.",
+	"vsync": "Prevents tearing and can add a little input delay.",
+	"hitmarkers": "The sound that confirms a hit.",
+	"impacts": "Bullets striking armor and walls.",
+}
+const KEY_HINT := "Select a control, then press a key or mouse button. A key already in use swaps places."
+const KEY_GROUPS := {
+	"Movement": ["Forward", "Back", "Left", "Right", "Jump", "Dodge", "Slide", "Hover", "Hook", "Walk"],
+	"Weapons": ["Fire", "Zoom", "Reload", "Carbine", "Shotgun", "Previous", "Cycle up", "Cycle down"],
+	"General": ["Reset", "Diagnostics"],
+}
+const KEY_NAMES := {
+	"Jump": "Jump / mantle", "Walk": "Precision walk", "Dodge": "Dash",
+	"Slide": "Slide / dive", "Hook": "Grapple", "Previous": "Swap weapons",
+	"Cycle up": "Previous weapon", "Cycle down": "Next weapon", "Reset": "Restart"
+}
 const PATH := "user://practice.cfg"
 const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080),
 	Vector2i(1920, 1200), Vector2i(2560, 1440)]
@@ -26,6 +75,7 @@ var taunts := true
 const OPTIONS := ["show_ghost", "show_speed", "enemy_attacks", "taunts", "immortal", "unlimited", "unlimited_hover", "instant_respawn", "practice_encounter",
 	"practice_tier", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale"]
 const AUDIO := ["Master", "Hitmarkers", "Weapons", "Impacts", "Movement", "Enemies", "Ambience", "Music"]
+const AUDIO_KEYS := ["master", "hitmarkers", "weapons", "impacts", "movement", "enemies", "ambience", "music"]
 const SETTINGS := ["distance", "shoulder",
 	"sensitivity", "invert", "fov", "speed_fov", "bank"]
 signal resume
@@ -79,7 +129,21 @@ var instant_respawn_row: Control
 var squad_row: Control
 var taunts_row: Control
 var restart := Button.new()
-var mode_hint: Label
+var tabs := TabContainer.new()
+var hint := Label.new()
+var defaults_button := Button.new()
+var _unit := 1.0
+# Everything measured in layout units, reapplied when the window changes size.
+var _sized: Array[Callable] = []
+var _rows: Array[PanelContainer] = []
+var _active: PanelContainer
+var _pointer := Vector2.INF
+var _seen_focus: Control
+# Values before saved settings load, by owner and key.
+var _fallback := {}
+# Widgets that "Reset to defaults" restores, by page.
+var _restores := {}
+var _page_index := 0
 
 func build(settings: Setup, movement_settings: Motion, keys: Controls, load_saved := true) -> void:
 	tune = settings
@@ -90,14 +154,18 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	color = Color(0.02, 0.036, 0.065, 0.94)
 	theme = Theme.new()
 	theme.default_font = TEXT
-	theme.default_font_size = 19
-	theme.set_font("font", "Button", DISPLAY)
-	theme.set_font("font", "TabBar", DISPLAY)
-	theme.set_color("font_selected_color", "TabBar", Kit.GOLD)
-	theme.set_icon("unchecked", "CheckButton", switch_icon("93a6ba", 11))
-	theme.set_icon("checked", "CheckButton", switch_icon(Kit.GOLD.to_html(false), 31))
-	inset_dropdowns()
+	for type in ["Button", "TabContainer", "TabBar"]:
+		theme.set_font("font", type, DISPLAY)
 	hide()
+	for key: String in SETTINGS:
+		remember(tune, key)
+	for key: String in OPTIONS:
+		remember(self, key)
+	for bus: String in AUDIO:
+		remember(self, bus.to_lower())
+	for key: String in Controls.OPTIONS:
+		remember(controls, key)
+	remember(motion, "steering")
 	if load_saved:
 		config.load(PATH)
 	controls.restore_bindings(config)
@@ -113,141 +181,168 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	practice_mode = maxi(0, saved_mode) as PracticeMode
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	column.custom_minimum_size.x = 794
-	column.add_theme_constant_override("separation", 18)
+	_fit(func() -> void:
+		column.custom_minimum_size.x = _px(880)
+		column.add_theme_constant_override("separation", _px(14)))
 	center.add_child(column)
+	_build_header()
+	column.add_child(tabs)
+	_fit(func() -> void: tabs.custom_minimum_size.y = _px(500))
+	_build_game(page("Game"))
+	_build_camera(page("Camera"))
+	_build_controls(page("Controls"))
+	_build_display(page("Display"))
+	_build_audio(page("Audio"))
+	_build_footer()
+	tabs.tab_changed.connect(func(_index: int) -> void: _describe(null))
+	resized.connect(_layout)
+	select_mode(practice_mode)
+	_layout()
+
+func remember(object: Object, key: String) -> void:
+	_fallback[[object, key]] = object.get(key)
+
+func _build_header() -> void:
 	var header := HBoxContainer.new()
 	column.add_child(header)
-	heading = label(header, "PRACTICE PAUSED")
+	heading = label(header, "PAUSED")
 	heading.add_theme_font_override("font", DISPLAY)
-	heading.add_theme_font_size_override("font_size", 37)
-	header.add_theme_constant_override("separation", 14)
-	main_button.text = "Main Menu"
+	heading.add_theme_color_override("font_color", Kit.WHITE)
+	_fit(func() -> void:
+		header.add_theme_constant_override("separation", _px(12))
+		heading.add_theme_font_size_override("font_size", _px(44)))
+	main_button.text = "MAIN MENU"
 	main_button.pressed.connect(func() -> void: main_menu_requested.emit())
+	main_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(main_button)
+	close_button.theme_type_variation = "Primary"
 	close_button.pressed.connect(func() -> void: resume.emit())
+	close_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(close_button)
-	var tabs := TabContainer.new()
-	tabs.custom_minimum_size.y = 455
-	column.add_child(tabs)
-	var practice := page(tabs, "Practice")
-	practice.add_theme_constant_override("separation", 8)
-	mode_choice = choice(practice, "Mode", MODE_NAMES, practice_mode)
-	slider(practice, "Air steering (m/s²)", motion, "steering", 10, 65, 1)
-	check(practice, "Show horizontal speed and peak", self, "show_speed")
-	practice.add_child(circuit)
-	label(circuit, "Move to start. Cross the gold gates in order. Reset to retry.")
-	check(circuit, "Race personal best ghost", self, "show_ghost")
-	options.add_theme_constant_override("separation", 8)
-	practice.add_child(options)
-	var combat := HBoxContainer.new()
-	combat.add_theme_constant_override("separation", 28)
-	options.add_child(combat)
-	enemy_attacks_row = check(combat, "Enemy attacks", self, "enemy_attacks")
-	check(combat, "Invulnerable", self, "immortal")
-	check(combat, "Unlimited hover", self, "unlimited_hover")
-	var equipment := HBoxContainer.new()
-	equipment.add_theme_constant_override("separation", 28)
-	options.add_child(equipment)
-	check(equipment, "Unlimited ammunition", self, "unlimited")
-	instant_respawn_row = check(equipment, "Respawn enemies immediately", self, "instant_respawn")
-	taunts_row = check(equipment, "Landlord taunts", self, "taunts")
+
+func _build_footer() -> void:
+	var footer := HBoxContainer.new()
+	column.add_child(footer)
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_color_override("font_color", MUTED)
+	footer.add_child(hint)
+	defaults_button.text = "RESET TO DEFAULTS"
+	defaults_button.pressed.connect(func() -> void: restore_defaults(tabs.current_tab))
+	footer.add_child(defaults_button)
+	_fit(func() -> void:
+		footer.custom_minimum_size.y = _px(48)
+		footer.add_theme_constant_override("separation", _px(24)))
+
+func _build_game(game: VBoxContainer) -> void:
+	section(game, "Mode")
+	mode_choice = choice(game, "Practice mode", MODE_NAMES, practice_mode, "practice_mode")
+	mode_choice.item_selected.connect(select_mode)
+	check(game, "Speed display", self, "show_speed")
+	slider(game, "Air steering", motion, "steering", 10, 65, 1, "%d m/s²")
+	game.add_child(circuit)
+	check(circuit, "Race your best ghost", self, "show_ghost")
+	game.add_child(options)
+	section(options, "Fight")
 	var tiers: Array[String] = []
 	for level in DifficultyProfile.MAX_TIER + 1:
 		tiers.append(DifficultyProfile.label(level))
 	# A new squad or tier rebuilds the combat deck when play resumes.
-	var squad := choice(options, "Encounter", ENCOUNTER_NAMES, practice_encounter)
-	squad_row = squad.get_parent() as Control
+	var squad := choice(options, "Encounter", ENCOUNTER_NAMES, practice_encounter, "practice_encounter")
+	squad_row = squad.get_meta("row")
 	squad.item_selected.connect(func(index: int) -> void:
 		practice_encounter = index as Encounter
 		reset_targets = true
 	)
-	var clearance := choice(options, "Clearance Tier", tiers, practice_tier)
-	clearance.item_selected.connect(func(index: int) -> void:
+	choice(options, "Clearance Tier", tiers, practice_tier, "practice_tier").item_selected.connect(func(index: int) -> void:
 		practice_tier = index
 		reset_targets = true
 	)
-	# Line both lists up at the width of the longest tier name.
-	squad.custom_minimum_size.x = clearance.get_combined_minimum_size().x
-	restart.text = "Reset targets and resume"
+	enemy_attacks_row = check(options, "Enemy attacks", self, "enemy_attacks")
+	instant_respawn_row = check(options, "Instant respawns", self, "instant_respawn")
+	taunts_row = check(options, "Landlord taunts", self, "taunts")
+	section(options, "Practice aids")
+	check(options, "Invulnerable", self, "immortal")
+	check(options, "Unlimited ammunition", self, "unlimited")
+	check(options, "Unlimited hover", self, "unlimited_hover")
+	for list: Container in [circuit, options]:
+		_fit(func() -> void: list.add_theme_constant_override("separation", _px(4)))
+	restart.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_fit(func() -> void: restart.custom_minimum_size.y = _px(40))
 	options.add_child(restart)
 	restart.pressed.connect(func() -> void:
 		reset_targets = true
 		resume.emit()
 	)
-	mode_hint = label(practice, "")
-	mode_choice.item_selected.connect(select_mode)
-	select_mode(practice_mode)
-	var camera := page(tabs, "Camera & weapons")
-	slider(camera, "Sensitivity (°/px)", tune, "sensitivity", 0.015, 0.35, 0.005)
-	check(camera, "Invert Y", tune, "invert")
-	slider(camera, "Field of view (° at 16:9)", tune, "fov", 65, 110, 1)
-	slider(camera, "Extra field of view at speed (°)", tune, "speed_fov", 0, 12, 1)
-	slider(camera, "Swing / skim bank (°)", tune, "bank", 0, 4, 0.5)
-	slider(camera, "Camera distance (m)", tune, "distance", 2.5, 7, 0.1)
-	slider(camera, "Shoulder offset (m)", tune, "shoulder", -1.5, 1.5, 0.05)
-	var keys_page := page(tabs, "Controls")
-	var options_row := HBoxContainer.new()
-	keys_page.add_child(options_row)
-	check(options_row, "Toggle grapple", controls, "toggle_hook")
-	check(options_row, "Toggle hover", controls, "toggle_hover")
-	check(options_row, "Toggle zoom", controls, "toggle_zoom")
-	check(options_row, "Auto-hop", controls, "auto_hop")
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	keys_page.add_child(scroll)
-	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 14)
-	grid.add_theme_constant_override("v_separation", 10)
-	scroll.add_child(grid)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for action: String in controls.bindings:
-		var action_label: String = {
-			"Jump": "Jump / mantle", "Walk": "Precision walk", "Dodge": "Dash",
-			"Slide": "Slide / dive", "Hook": "Grapple", "Previous": "Swap weapons",
-			"Reset": "Restart course"
-		}.get(action, action)
-		label(grid, action_label)
-		var button := Button.new()
-		button.custom_minimum_size.x = 144
-		button.text = controls.label(action)
-		button.pressed.connect(begin_binding.bind(action))
-		key_buttons[action] = button
-		grid.add_child(button)
-	var display := page(tabs, "Display")
-	var mode_picker := choice(display, "Display mode", ["Borderless windowed", "Windowed"], display_mode)
+
+func _build_camera(camera: VBoxContainer) -> void:
+	section(camera, "Aim")
+	slider(camera, "Mouse sensitivity", tune, "sensitivity", 0.015, 0.35, 0.005, "%.3f")
+	check(camera, "Invert vertical look", tune, "invert")
+	section(camera, "View")
+	slider(camera, "Field of view", tune, "fov", 65, 110, 1, "%d°")
+	slider(camera, "Speed effect", tune, "speed_fov", 0, 12, 1, "+%d°")
+	slider(camera, "Camera lean", tune, "bank", 0, 4, 0.5, "%.1f°")
+	slider(camera, "Camera distance", tune, "distance", 2.5, 7, 0.1, "%.1f m")
+	slider(camera, "Shoulder offset", tune, "shoulder", -1.5, 1.5, 0.05, "%.2f m")
+
+func _build_controls(keys: VBoxContainer) -> void:
+	section(keys, "Hold or toggle")
+	check(keys, "Toggle grapple", controls, "toggle_hook")
+	check(keys, "Toggle hover", controls, "toggle_hover")
+	check(keys, "Toggle zoom", controls, "toggle_zoom")
+	check(keys, "Automatic hopping", controls, "auto_hop")
+	for group: String in KEY_GROUPS:
+		section(keys, group)
+		for action: String in KEY_GROUPS[group]:
+			var line := row(keys, KEY_NAMES.get(action, action), KEY_HINT)
+			var button := Button.new()
+			button.text = controls.label(action)
+			button.pressed.connect(begin_binding.bind(action))
+			_fit(func() -> void: button.custom_minimum_size = Vector2(_px(200), _px(34)))
+			key_buttons[action] = button
+			line.add_child(button)
+	_restores[_page_index].append(func() -> void:
+		binding = ""
+		controls.bindings = Controls.DEFAULTS.duplicate()
+		controls.clear()
+		refresh_keys())
+
+func _build_display(display: VBoxContainer) -> void:
+	section(display, "Window")
+	var mode_picker := choice(display, "Display mode", ["Borderless", "Windowed"], display_mode, "display_mode")
 	var resolutions: Array[String] = []
 	for value: Vector2i in RESOLUTIONS:
 		resolutions.append("%d × %d" % [value.x, value.y])
-	var size_picker := choice(display, "Window size", resolutions, resolution)
+	var size_picker := choice(display, "Window size", resolutions, resolution, "resolution")
 	size_picker.disabled = display_mode == DisplayMode.BORDERLESS
 	size_picker.item_selected.connect(change_option.bind("resolution"))
 	mode_picker.item_selected.connect(func(index: int) -> void:
 		display_mode = index as DisplayMode
 		size_picker.disabled = display_mode == DisplayMode.BORDERLESS
 	)
-	choice(display, "Frame limit", ["Off", "30", "60", "120", "144", "240"], frame_limit).item_selected.connect(change_option.bind("frame_limit"))
-	choice(display, "Quality", QUALITY_NAMES, quality).item_selected.connect(change_option.bind("quality"))
-	slider(display, "3D render scale", self, "render_scale", 0.5, 1.0, 0.05)
+	section(display, "Performance")
+	choice(display, "Quality", QUALITY_NAMES, quality, "quality").item_selected.connect(change_option.bind("quality"))
+	slider(display, "3D resolution", self, "render_scale", 0.5, 1.0, 0.05, "%d%%", 100.0)
+	choice(display, "Frame limit", ["Off", "30", "60", "120", "144", "240"], frame_limit, "frame_limit").item_selected.connect(change_option.bind("frame_limit"))
 	check(display, "Vertical sync", self, "vsync")
-	var actions := HBoxContainer.new()
-	display.add_child(actions)
-	actions.add_theme_constant_override("separation", 12)
-	run_button.text = "Run benchmark"
-	run_button.custom_minimum_size = Vector2(220, 40)
-	run_button.tooltip_text = "6 s warm-up, then 20 s at your selected quality. VSync and the frame limit are temporarily disabled."
-	run_button.pressed.connect(func() -> void: benchmark_requested.emit())
-	actions.add_child(run_button)
-	last_results.text = "Last results"
+	section(display, "Benchmark")
+	var line := row(display, "Measure performance", "A 6-second warm-up and a 20-second test. VSync and the frame limit are off while it runs.")
+	last_results.text = "LAST RESULTS"
 	last_results.hide()
 	last_results.pressed.connect(show_results)
-	actions.add_child(last_results)
-	var audio := page(tabs, "Audio")
+	line.add_child(last_results)
+	run_button.text = "RUN BENCHMARK"
+	run_button.pressed.connect(func() -> void: benchmark_requested.emit())
+	line.add_child(run_button)
+
+func _build_audio(audio: VBoxContainer) -> void:
+	section(audio, "Volume")
 	for bus: String in AUDIO:
 		var key := bus.to_lower()
 		restore(self, "audio", key)
-		slider(audio, bus + " (%)", self, key, 0, 100, 1)
+		slider(audio, bus, self, key, 0, 100, 1, "%d%%")
 
 func select_mode(index: int) -> void:
 	practice_mode = index as PracticeMode
@@ -264,15 +359,15 @@ func select_mode(index: int) -> void:
 		squad_row.visible = is_free
 	if taunts_row:
 		taunts_row.visible = is_arena
-	restart.text = "Restart Wave Arena" if is_arena else "Reset targets and resume"
+	restart.text = "RESTART RUN" if is_arena else "RESET TARGETS"
 
 func open(from_home: bool) -> void:
-	heading.text = "SETTINGS" if from_home else "PRACTICE PAUSED"
-	close_button.text = "Back    Esc" if from_home else "Resume    Esc"
+	heading.text = "SETTINGS" if from_home else "PAUSED"
+	close_button.text = "BACK    ESC" if from_home else "RESUME    ESC"
 	main_button.visible = not from_home
 	restart.visible = not from_home
-	mode_hint.text = "Choose which mode is selected when you open Practice." if from_home else "Changing modes restarts the course."
 	show()
+	_describe(null)
 	close_button.grab_focus()
 
 func apply_audio() -> void:
@@ -325,8 +420,11 @@ func change_option(index: int, key: String) -> void:
 	set(key, index)
 
 func begin_binding(action: String) -> void:
+	# Leave any earlier prompt before starting another.
+	refresh_keys()
 	binding = action
-	key_buttons[action].text = "Press a key…"
+	key_buttons[action].text = "PRESS A KEY"
+	key_buttons[action].theme_type_variation = "Primary"
 
 func rebind(event: InputEvent) -> void:
 	if not event.is_pressed() or event.is_echo():
@@ -335,22 +433,203 @@ func rebind(event: InputEvent) -> void:
 	if code == 0 or -code in [MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]:
 		return
 	if code != KEY_ESCAPE and not controls.bind(binding, code):
-		key_buttons[binding].text = "Use a key…"
+		key_buttons[binding].text = "USE A KEY"
 		return
 	binding = ""
+	refresh_keys()
+
+func refresh_keys() -> void:
 	for action: String in key_buttons:
 		key_buttons[action].text = controls.label(action)
+		key_buttons[action].theme_type_variation = ""
 
-func page(parent: TabContainer, title: String) -> VBoxContainer:
+func restore_defaults(index: int) -> void:
+	for action: Callable in _restores[index]:
+		action.call()
+
+# --- Layout ---------------------------------------------------------------
+
+func _px(points: float) -> int:
+	return roundi(points * _unit)
+
+func _fit(apply: Callable) -> void:
+	_sized.append(apply)
+
+func _layout() -> void:
+	_unit = clampf(minf(size.x / 1440.0, size.y / 810.0), .72, 3.0)
+	_restyle()
+	for apply in _sized:
+		apply.call()
+
+func _box(tint: Color, across := 0.0, down := 0.0) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = tint
+	box.content_margin_left = _px(across)
+	box.content_margin_right = _px(across)
+	box.content_margin_top = _px(down)
+	box.content_margin_bottom = _px(down)
+	return box
+
+func _restyle() -> void:
+	theme.default_font_size = maxi(14, _px(20))
+	theme.set_color("font_color", "Label", Kit.WHITE)
+	var focus := _box(Color.TRANSPARENT)
+	focus.draw_center = false
+	focus.border_color = Kit.GOLD
+	focus.set_border_width_all(maxi(1, _px(2)))
+	theme.set_type_variation("Primary", "Button")
+	for type in ["Button", "Primary"]:
+		var base := Kit.GOLD if type == "Primary" else RAISED
+		theme.set_stylebox("normal", type, _box(base, 18, 7))
+		theme.set_stylebox("hover", type, _box(base.lightened(.14), 18, 7))
+		theme.set_stylebox("pressed", type, _box(base.darkened(.16), 18, 7))
+		theme.set_stylebox("disabled", type, _box(Color(base, .4), 18, 7))
+		theme.set_stylebox("focus", type, focus)
+		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+			theme.set_color(state, type, Kit.INK if type == "Primary" else Kit.WHITE)
+		theme.set_color("font_disabled_color", type, Color(MUTED, .5))
+	# On gold, a gold outline would vanish.
+	var bright := focus.duplicate() as StyleBoxFlat
+	bright.border_color = Kit.WHITE
+	theme.set_stylebox("focus", "Primary", bright)
+	_restyle_tabs(focus)
+	_restyle_inputs(focus)
+	_restyle_scrollbar()
+
+func _restyle_tabs(focus: StyleBox) -> void:
+	var idle := _box(Color.TRANSPARENT, 20, 9)
+	var over := _box(HOVER, 20, 9)
+	var chosen := _box(PANEL, 20, 9)
+	chosen.border_color = Kit.GOLD
+	chosen.border_width_top = _px(4)
+	for type in ["TabContainer", "TabBar"]:
+		theme.set_stylebox("tab_unselected", type, idle)
+		theme.set_stylebox("tab_hovered", type, over)
+		theme.set_stylebox("tab_selected", type, chosen)
+		theme.set_stylebox("tab_focus", type, focus)
+		theme.set_color("font_selected_color", type, Kit.WHITE)
+		theme.set_color("font_unselected_color", type, MUTED)
+		theme.set_color("font_hovered_color", type, Kit.WHITE)
+		theme.set_font_size("font_size", type, maxi(14, _px(22)))
+	theme.set_constant("side_margin", "TabContainer", 0)
+	theme.set_stylebox("tabbar_background", "TabContainer", StyleBoxEmpty.new())
+	theme.set_stylebox("panel", "TabContainer", _box(PANEL))
+
+func _restyle_inputs(focus: StyleBox) -> void:
+	# Inset the dropdown chevron as far from the right edge as the text sits
+	# from the left, and keep the text clear of it.
+	theme.set_constant("arrow_margin", "OptionButton", _px(14))
+	theme.set_icon("arrow", "OptionButton", _icon("""<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8">
+		<path d="M1.5 1.5 6 6l4.5-4.5" fill="none" stroke="#bdc3cc" stroke-width="2"/></svg>"""))
+	theme.set_font("font", "OptionButton", TEXT)
+	for state: String in ["normal", "hover", "pressed", "disabled"]:
+		var box := _box({"normal": RAISED, "hover": RAISED.lightened(.14), "pressed": RAISED.darkened(.16), "disabled": Color(RAISED, .4)}[state], 14, 6)
+		box.content_margin_right = _px(36)
+		theme.set_stylebox(state, "OptionButton", box)
+	theme.set_stylebox("focus", "OptionButton", focus)
+	var popup := _box(RAISED, 4, 4)
+	popup.border_color = Color("465a7a")
+	popup.set_border_width_all(1)
+	theme.set_stylebox("panel", "PopupMenu", popup)
+	theme.set_stylebox("hover", "PopupMenu", _box(Color("3a4d6c")))
+	theme.set_constant("item_start_padding", "PopupMenu", _px(10))
+	theme.set_constant("item_end_padding", "PopupMenu", _px(14))
+	theme.set_constant("v_separation", "PopupMenu", _px(8))
+	theme.set_font_size("font_size", "PopupMenu", theme.default_font_size)
+	theme.set_icon("unchecked", "CheckButton", switch_icon("4b5c75", 12))
+	theme.set_icon("checked", "CheckButton", switch_icon(Kit.GOLD.to_html(false), 32))
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		theme.set_stylebox(state, "CheckButton", StyleBoxEmpty.new())
+	theme.set_stylebox("focus", "CheckButton", focus)
+	var track := _box(Color("35445c"), 0, 2)
+	var filled := _box(Kit.GOLD, 0, 2)
+	theme.set_stylebox("slider", "HSlider", track)
+	theme.set_stylebox("grabber_area", "HSlider", filled)
+	theme.set_stylebox("grabber_area_highlight", "HSlider", filled)
+	var knob := """<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18"><circle cx="9" cy="9" r="%s" fill="#fff4d6"/></svg>"""
+	theme.set_icon("grabber", "HSlider", _icon(knob % "7"))
+	theme.set_icon("grabber_highlight", "HSlider", _icon(knob % "9"))
+
+func _restyle_scrollbar() -> void:
+	theme.set_stylebox("scroll", "VScrollBar", _box(Color("1a263a"), 3, 0))
+	theme.set_stylebox("scroll_focus", "VScrollBar", _box(Color("1a263a"), 3, 0))
+	theme.set_stylebox("grabber", "VScrollBar", _box(Color("465a7a")))
+	theme.set_stylebox("grabber_highlight", "VScrollBar", _box(Color("6079a0")))
+	theme.set_stylebox("grabber_pressed", "VScrollBar", _box(Kit.GOLD))
+
+func _icon(svg: String) -> Texture2D:
+	var icon := Image.new()
+	icon.load_svg_from_string(svg, _unit)
+	return ImageTexture.create_from_image(icon)
+
+func switch_icon(track_color: String, knob_x: int) -> Texture2D:
+	return _icon("""<svg xmlns="http://www.w3.org/2000/svg" width="44" height="24">
+		<rect width="44" height="24" rx="12" fill="#%s"/>
+		<circle cx="%d" cy="12" r="8.5" fill="#101b29"/>
+	</svg>""" % [track_color, knob_x])
+
+# Light the row under a moving pointer, otherwise the row holding focus.
+func _process(_dt: float) -> void:
+	if not visible or not column.visible:
+		return
+	var at := get_global_mouse_position()
+	var focus := get_viewport().gui_get_focus_owner()
+	if at != _pointer:
+		_pointer = at
+		var over: PanelContainer
+		var view := tabs.get_current_tab_control()
+		if view and view.get_global_rect().has_point(at):
+			for line in _rows:
+				if line.is_visible_in_tree() and line.get_global_rect().has_point(at):
+					over = line
+		_describe(over)
+	elif focus != _seen_focus:
+		for line in _rows:
+			if focus and line.is_ancestor_of(focus):
+				_describe(line)
+	_seen_focus = focus
+
+func _describe(line: PanelContainer) -> void:
+	if line != _active:
+		if _active:
+			_active.add_theme_stylebox_override("panel", _box(Color.TRANSPARENT, 14, 3))
+		_active = line
+		if _active:
+			_active.add_theme_stylebox_override("panel", _box(HOVER, 14, 3))
+	hint.text = line.get_meta("hint") if line else ""
+
+# --- Rows -----------------------------------------------------------------
+
+func page(title: String) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.name = title.to_upper()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	tabs.add_child(scroll)
 	var margin := MarginContainer.new()
-	margin.name = title.to_upper()
-	for side: String in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 22)
-	parent.add_child(margin)
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(margin)
 	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override("separation", 12)
 	margin.add_child(rows)
+	_fit(func() -> void:
+		for side: String in ["left", "right", "top", "bottom"]:
+			margin.add_theme_constant_override("margin_" + side, _px(18))
+		rows.add_theme_constant_override("separation", _px(4)))
+	_page_index = tabs.get_child_count() - 1
+	_restores[_page_index] = []
 	return rows
+
+func section(parent: Control, title: String) -> void:
+	var margin := MarginContainer.new()
+	parent.add_child(margin)
+	var text := label(margin, title.to_upper())
+	text.add_theme_font_override("font", DISPLAY)
+	text.add_theme_color_override("font_color", Kit.GOLD)
+	var first := margin.get_index() == 0 and parent != options
+	_fit(func() -> void:
+		margin.add_theme_constant_override("margin_left", _px(14))
+		margin.add_theme_constant_override("margin_top", 0 if first else _px(16))
+		text.add_theme_font_size_override("font_size", maxi(14, _px(18))))
 
 func label(parent: Control, title: String) -> Label:
 	var text := Label.new()
@@ -359,69 +638,82 @@ func label(parent: Control, title: String) -> Label:
 	parent.add_child(text)
 	return text
 
-func row(parent: Control, title: String) -> HBoxContainer:
+func row(parent: Control, title: String, detail := "") -> HBoxContainer:
+	var panel := PanelContainer.new()
+	panel.set_meta("hint", detail)
+	parent.add_child(panel)
+	_rows.append(panel)
 	var line := HBoxContainer.new()
-	line.custom_minimum_size.y = 33
-	parent.add_child(line)
+	panel.add_child(line)
 	label(line, title)
+	_fit(func() -> void:
+		panel.custom_minimum_size.y = _px(42)
+		panel.add_theme_stylebox_override("panel", _box(HOVER if panel == _active else Color.TRANSPARENT, 14, 3))
+		line.add_theme_constant_override("separation", _px(12)))
 	return line
 
-func slider(parent: Control, title: String, object: Object, key: String, low: float, high: float, increment: float) -> void:
-	var line := row(parent, title)
+func slider(parent: Control, title: String, object: Object, key: String, low: float, high: float,
+		increment: float, format: String, shown_scale := 1.0) -> void:
+	var line := row(parent, title, HINTS.get(key, ""))
 	var track := HSlider.new()
-	track.custom_minimum_size.x = 276
 	track.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# The wheel scrolls the page. It must not nudge a value on the way past.
+	track.scrollable = false
 	track.min_value = low
 	track.max_value = high
 	track.step = increment
 	track.value = object.get(key)
 	line.add_child(track)
-	var readout := label(line, str(track.value))
+	var show_value := func(value: float) -> String:
+		var amount := snappedf(value, increment) * shown_scale
+		return format % (amount if format.contains("f") else roundi(amount))
+	var readout := label(line, show_value.call(track.value))
 	readout.size_flags_horizontal = Control.SIZE_SHRINK_END
-	readout.custom_minimum_size.x = 64
 	readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_fit(func() -> void:
+		track.custom_minimum_size.x = _px(280)
+		readout.custom_minimum_size.x = _px(84))
 	track.value_changed.connect(func(value: float) -> void:
 		object.set(key, value)
-		readout.text = str(snappedf(value, increment))
+		readout.text = show_value.call(value)
+		if object == self and key in AUDIO_KEYS:
+			apply_audio()
 	)
+	var original: Variant = _fallback[[object, key]]
+	_restores[_page_index].append(func() -> void: track.value = original)
 
-func choice(parent: Control, title: String, items: Array, index: int) -> OptionButton:
+func choice(parent: Control, title: String, items: Array, index: int, key: String) -> OptionButton:
+	var line := row(parent, title, HINTS.get(key, ""))
 	var list := OptionButton.new()
-	list.custom_minimum_size.x = 220
 	for item: String in items:
 		list.add_item(item)
 	list.select(index)
-	row(parent, title).add_child(list)
+	line.add_child(list)
+	list.set_meta("row", line.get_parent())
+	_fit(func() -> void: list.custom_minimum_size = Vector2(_px(320), _px(34)))
+	# Resetting the page keeps the current mode. It is a choice, not a setting.
+	if _fallback.has([self, key]):
+		var original: int = _fallback[[self, key]]
+		_restores[_page_index].append(func() -> void:
+			if list.selected != original:
+				list.select(original)
+				list.item_selected.emit(original))
 	return list
 
-# Inset the dropdown chevron as far from the right edge as the text sits
-# from the left, and keep the text clear of it.
-func inset_dropdowns() -> void:
-	const PADDING := 12
-	var defaults := ThemeDB.get_default_theme()
-	theme.set_constant("arrow_margin", "OptionButton", PADDING)
-	for state: StringName in defaults.get_stylebox_list("OptionButton"):
-		var box := defaults.get_stylebox(state, "OptionButton").duplicate() as StyleBox
-		var mirrored := String(state).ends_with("_mirrored")
-		box.content_margin_left = PADDING + 8 if mirrored else PADDING
-		box.content_margin_right = PADDING if mirrored else PADDING + 8
-		theme.set_stylebox(state, "OptionButton", box)
-	theme.set_constant("item_start_padding", "PopupMenu", PADDING)
-	theme.set_constant("item_end_padding", "PopupMenu", PADDING)
-
-func switch_icon(track_color: String, knob_x: int) -> Texture2D:
-	var svg := """<svg xmlns="http://www.w3.org/2000/svg" width="42" height="22">
-		<rect width="42" height="22" rx="11" fill="#%s"/>
-		<circle cx="%d" cy="11" r="8" fill="#101b29"/>
-	</svg>""" % [track_color, knob_x]
-	var icon := Image.new()
-	icon.load_svg_from_string(svg)
-	return ImageTexture.create_from_image(icon)
-
-func check(parent: Control, title: String, object: Object, key: String) -> HBoxContainer:
+func check(parent: Control, title: String, object: Object, key: String) -> Control:
+	var line := row(parent, title, HINTS.get(key, ""))
 	var toggle := CheckButton.new()
 	toggle.button_pressed = object.get(key)
 	toggle.toggled.connect(func(value: bool) -> void: object.set(key, value))
-	var line := row(parent, title)
 	line.add_child(toggle)
-	return line
+	var panel := line.get_parent() as PanelContainer
+	# The whole row is the target, not just the switch.
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	panel.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			toggle.button_pressed = not toggle.button_pressed
+			toggle.grab_focus())
+	var original: bool = _fallback[[object, key]]
+	_restores[_page_index].append(func() -> void: toggle.button_pressed = original)
+	return panel

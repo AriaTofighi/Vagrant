@@ -2,6 +2,8 @@ extends Control
 
 const Kit = preload("res://art/kit.gd")
 const Pause = preload("res://ui/pause.gd")
+const DISPLAY = preload("res://art/fonts/ChakraPetch-Bold.ttf")
+const TEXT = preload("res://art/fonts/ChakraPetch-SemiBold.ttf")
 const DESCRIPTIONS := [
 	"Explore the arena and set up your own drills.",
 	"Race through ten gates to beat your best time.",
@@ -25,7 +27,7 @@ var _left := 0.0
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = Theme.new()
-	theme.default_font = Pause.DISPLAY
+	theme.default_font = DISPLAY
 	theme.set_type_variation("SelectedChoice", "Button")
 	_highlight.bg_color = Kit.GOLD
 	_highlight.skew = Vector2(-.14, 0)
@@ -58,7 +60,7 @@ func _ready() -> void:
 	back.pressed.connect(show_main)
 	back.focus_entered.connect(_detail.hide)
 	_modes.append(back)
-	_detail.add_theme_font_override("font", Pause.TEXT)
+	_detail.add_theme_font_override("font", TEXT)
 	_detail.add_theme_color_override("font_color", Kit.WHITE)
 	_detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_detail)
@@ -133,5 +135,5 @@ func _draw() -> void:
 		Vector2(end, size.y), Vector2(start, size.y)]), PackedColorArray([ink, edge, edge, ink]))
 	var origin := Vector2(_left, size.y * .5 - 143 * _unit)
 	draw_set_transform_matrix(Transform2D(Vector2.RIGHT, Vector2(-.14, 1), origin))
-	draw_string(Pause.DISPLAY, Vector2.ZERO, "PRACTICE" if choosing_mode else "VAGRANT",
+	draw_string(DISPLAY, Vector2.ZERO, "PRACTICE" if choosing_mode else "VAGRANT",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(112 * _unit), Kit.WHITE)

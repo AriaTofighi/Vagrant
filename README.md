@@ -14,21 +14,21 @@ Vagrant is a movement shooter set on floating islands. Swing through the arches,
 
 Select **Practice** from the main menu. Choose **Wave Arena**, **Free Practice** or **Traversal Trial**. Use the mouse or the arrow keys and Enter. The menu remembers your last choice. Solo and Multiplayer are not available yet.
 
-Open **Settings** to adjust controls, camera, display, audio, or practice options. During a run, press **Esc** to pause. Select **Resume** to continue or **Main Menu** to leave the run. You can also change modes under **Practice → Mode** while paused. This restarts the course when you resume.
+Open **Settings** to adjust controls, camera, display, audio, or practice options. During a run, press **Esc** to pause. Select **Resume** to continue or **Main Menu** to leave the run. You can also change modes under **Game → Practice mode** while paused. This restarts the course when you resume.
 
 **Wave Arena** is a ten-wave run in a grounded bowl with a 148 m span. Choose one of three upgrades at the start and after Waves 2, 4, 6 and 8. Enemies marked with a gold label carry salvage, a smaller boost you take as soon as you kill them. Clearing a wave restores up to 30 HP and refills hover. In Wave 10, bring down **The Constable**. The results show your time, rank and build. Finished runs save your best time and rank unless a practice aid is on.
 
-Skitterers leap at low flyers and Striders charge into the air, so keep changing direction. Hover refills slowly here. Slingshots, wall skims and dive slides load 30% of your magazine and cancel a reload. Chain different tricks within 2.5 seconds to load up to 60%. Turn off **Landlord taunts** in Practice settings if you prefer quiet.
+Skitterers leap at low flyers and Striders charge into the air, so keep changing direction. Hover refills slowly here. Slingshots, wall skims and dive slides load 30% of your magazine and cancel a reload. Chain different tricks within 2.5 seconds to load up to 60%. Turn off **Landlord taunts** in Game settings if you prefer quiet.
 
 Watch the AI clear ten waves in one life with **Watch Wave Arena.cmd** on Windows or `sh tools/watch_arena.sh` on Linux and macOS. The [Wave Arena pilot and replay guide](docs/arena-pilot.md) explains how to record new attempts and render highlights in Godot 4.8. The bundled recording predates the ten-wave run, so it needs a new take before it plays again.
 
-**Free Practice** has no timer. Enemy attacks start over the far combat deck. Turn off **Enemy attacks** to practice across the entire arena with passive targets. You can also enable invulnerability, unlimited ammunition, unlimited hover and immediate enemy respawns. Choose the squad under **Encounter**: **Full Triad** (default), **Strider (Solo)**, **Kestrel (Solo)**, **Warden (Solo)** or **Crossfire Squad** (one Strider, two Kestrels and one Warden). **Clearance Tier** runs from **Tier 0 · Standard** to **Tier 5 · Vagrant Protocol**. Higher tiers shorten windups and recoveries, track faster, shorten your hit protection and add one upgrade per enemy. Changing either list rebuilds the squad when you resume. After the last enemy falls, the squad returns after 1.2 seconds, or on the next tick with immediate respawns. Select **Reset targets and resume** to restore all targets without moving your character.
+**Free Practice** has no timer. Enemy attacks start over the far combat deck. Turn off **Enemy attacks** to practice across the entire arena with passive targets. You can also enable invulnerability, unlimited ammunition, unlimited hover and immediate enemy respawns. Choose the squad under **Encounter**: **Full Triad** (default), **Strider (Solo)**, **Kestrel (Solo)**, **Warden (Solo)** or **Crossfire Squad** (one Strider, two Kestrels and one Warden). **Clearance Tier** runs from **Tier 0 · Standard** to **Tier 5 · Vagrant Protocol**. Higher tiers shorten windups and recoveries, track faster, shorten your hit protection and add one upgrade per enemy. Changing either list rebuilds the squad when you resume. After the last enemy falls, the squad returns after 1.2 seconds, or on the next tick with immediate respawns. Select **Reset targets** to restore all targets without moving your character.
 
 In Free Practice, turn right at spawn for four distance lanes and a fifth bay for shooting over low cover. The gold weapon pad gives you the shotgun. The cyan pad gives you the carbine. For movement drills, take the right turn closer to the launch edge. This path stays clear of the firing lanes.
 
 **Traversal Trial** is a separate circuit without enemy attacks. Move, jump, slide, dash or grapple to start the clock. Cross the ten gates in order. Gold marks the current gate and cyan marks the next one. Choose your own route between them. Press T to restart. A fall below the circuit also restarts the run. Pauses do not count.
 
-Each split shows elapsed time and the difference from your best run at that gate. Negative values mean you are ahead. The finish panel lists all ten splits. The game saves your fastest time and splits locally in `user://traversal-v1.dat`. Runs under five minutes also save a ghost with 30 poses per second. Toggle **Race personal best ghost** in Practice settings. The ghost has no collision and does not affect grapple selection.
+Each split shows elapsed time and the difference from your best run at that gate. Negative values mean you are ahead. The finish panel lists all ten splits. The game saves your fastest time and splits locally in `user://traversal-v1.dat`. Runs under five minutes also save a ghost with 30 poses per second. Toggle **Race your best ghost** in Game settings. The ghost has no collision and does not affect grapple selection.
 
 ### Arena route
 
@@ -54,7 +54,7 @@ Press **T** to restart from spawn in either mode. You can change the restart key
 
 After a fall in the arena, you return to the last exercise deck you stood on. A flyover does not set a retry point. The outer islands retain the deeper fall limit. To travel back without a reset, turn around at either **RETURN** marking and follow the gold sockets.
 
-Speed is hidden by default. Enable **Settings → Practice → Show horizontal speed and peak** to see current and peak speed above the weapon display. The peak survives a fall and clears when the course restarts.
+Speed is hidden by default. Enable **Settings → Game → Speed display** to see current and peak speed above the weapon display. The peak survives a fall and clears when the course restarts.
 
 ### Combat deck
 
@@ -195,6 +195,10 @@ Run `godot --headless --path godot --script res://tools/momentum_check.gd` to co
 ## Wave Arena checks
 
 Run `godot --headless --path godot --script res://tools/arena_run_check.gd` to check a run from the first upgrade to the results. It covers air attacks, trick reloads, every upgrade and piece of salvage, The Constable, winning, losing and restoring Free Practice afterwards. `wave_arena_check.gd` covers the arena itself and the first two waves.
+
+## Settings check
+
+Run `godot --headless --path godot --script res://tools/settings_check.gd` to check the settings menu. It measures every tab at five window sizes, then checks saved values, defaults and key binding.
 
 ## Weapon range check
 
