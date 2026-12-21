@@ -10,11 +10,13 @@ extends Resource
 @export var dive_acceleration := 48.0
 @export var dive_transfer := 0.15
 @export var dive_bonus_limit := 6.0
+@export_range(0.0, 90.0, 1.0) var dive_turn_degrees := 45.0
 # Keep the original 0.15 s run and 0.225 s sprint acceleration times.
 @export var acceleration := 13.3 / 0.15
 @export var brake := 100.0
 @export var dash_speed := 33.75
 @export var dash_carry_speed := 28.5
+@export_range(0.0, 1.0, 0.01) var dash_side_carry := 0.88
 @export var dash_duration := 0.17
 @export var dash_lift := 2.4
 @export var steering := 26.0

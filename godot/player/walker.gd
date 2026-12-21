@@ -219,6 +219,23 @@ func slide_velocity(flat: Vector3, wish: Vector3, motion: Motion, dt: float) -> 
 	var brake := maxf(0.0, -wish.dot(heading)) * motion.slide_steering * dt
 	return (flat + turn).limit_length(maxf(0.0, speed - brake))
 
+func _turn_heading(heading: Vector3, wish: Vector3, max_angle: float) -> Vector3:
+	var angle := heading.signed_angle_to(wish, Vector3.UP)
+	return heading.rotated(Vector3.UP, clampf(angle, -max_angle, max_angle))
+
+func ground_velocity(flat: Vector3, wish: Vector3, speed: float, motion: Motion, dt: float) -> Vector3:
+	if wish.is_zero_approx():
+		return flat.move_toward(Vector3.ZERO, motion.brake * dt)
+	var carried := flat.length()
+	if carried > motion.sprint_speed + 0.01 and flat.dot(wish) >= -0.0001:
+		# Use the acceleration budget to turn. Only landing drag slows the run.
+		var turn := motion.acceleration * dt / carried
+		var heading := _turn_heading(flat / carried, wish, turn)
+		return heading * maxf(speed, carried - motion.landing_drag * dt)
+	# Normal running and deliberate reversals still use ground acceleration.
+	var target := maxf(speed, flat.dot(wish) - motion.brake * dt)
+	return flat.move_toward(wish * target, motion.acceleration * dt)
+
 func _land_slide(approach: Vector3, wish: Vector3, motion: Motion) -> void:
 	_start_slide()
 	# Only convert descent into the surface. Skimming down a slope is not a drop.
@@ -226,13 +243,25 @@ func _land_slide(approach: Vector3, wish: Vector3, motion: Motion) -> void:
 	if impact <= 6.0 or is_on_wall():
 		return
 	var travel := velocity.slide(Vector3.UP)
-	var direction := travel.normalized() if travel.length() > 0.1 else wish
+	var carried := travel.length()
+	var direction := travel / carried if carried > 0.1 else wish.normalized()
 	if direction.is_zero_approx():
 		return
+	# Steer even above the transfer ceiling. Fade the turn behind the player
+	# so a slight change in aim near a reversal cannot flip the slide sideways.
+	if not wish.is_zero_approx():
+		var steering := smoothstep(-1.0, 0.0, direction.dot(wish))
+		direction = _turn_heading(direction, wish, deg_to_rad(motion.dive_turn_degrees) * steering)
 	# Limit the added speed, never the momentum carried in from a swing.
-	var room := maxf(0.0, motion.dash_speed - travel.length())
+	var room := maxf(0.0, motion.dash_speed - carried)
 	slide_gain = minf(room, minf(motion.dive_bonus_limit, (impact - 6.0) * motion.dive_transfer))
-	velocity += direction * slide_gain
+	velocity = direction * (carried + slide_gain) + Vector3.UP * velocity.y
+
+func _dash_carry(flat: Vector3, direction: Vector3, motion: Motion) -> float:
+	# Keep the full speed forward, a fraction sideways and none on reversal.
+	var alignment := clampf(flat.normalized().dot(direction), -1.0, 1.0)
+	var fraction := lerpf(motion.dash_side_carry, 1.0, maxf(0.0, alignment))
+	return flat.length() * fraction * smoothstep(-1.0, 0.0, alignment)
 
 func _track_hops(grounded: bool, dt: float) -> void:
 	# A few late ticks at touchdown must not bypass the repeat-jump friction.
@@ -427,13 +456,9 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			flat = flat.limit_length(maxf(speed, flat.length() - deceleration * dt))
 		elif sliding or low:
 			flat = slide_velocity(flat, wish, motion, dt)
-		elif wish.is_zero_approx():
-			flat = flat.move_toward(Vector3.ZERO, motion.brake * dt)
 		else:
-			var drag := motion.landing_drag if flat.length() > motion.sprint_speed + 0.01 else motion.brake
-			var target := maxf(speed, flat.dot(wish) - drag * dt)
-			flat = flat.move_toward(wish * target, motion.acceleration * dt)
-	elif jump_number != Jump.WALL and not hook.taut:
+			flat = ground_velocity(flat, wish, speed, motion, dt)
+	elif not dash_started and jump_number != Jump.WALL and not hook.taut:
 		var incoming_speed := flat.length()
 		flat = steer(flat, wish, motion.steering, speed, dt)
 		if hop_count > 1 and not hook.active:
@@ -452,10 +477,10 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			if was_attached and flat.length() > 0.1:
 				dash_direction = flat.normalized()
 		dash_time = motion.dash_duration
-		# Carry actual speed through landing. Never restore speed lost to a collision.
-		var incoming := flat.dot(dash_direction)
-		var entry := maxf(motion.dash_speed, incoming)
-		_dash_excess = maxf(0.0, entry - maxf(dash_exit, incoming))
+		# The dash can spend only its own burst during recovery.
+		var carried := _dash_carry(flat, dash_direction, motion)
+		var entry := maxf(motion.dash_speed, carried)
+		_dash_excess = maxf(0.0, entry - maxf(dash_exit, carried))
 		flat = dash_direction * entry
 	elif dash_time > 0:
 		# Bleed off only the speed added by the dash, even after a wall glance.

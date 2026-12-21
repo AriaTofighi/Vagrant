@@ -472,6 +472,16 @@ func detach(body: CharacterBody3D, manual := false) -> void:
 	_anchor = null
 	phase = Phase.ARMED if manual else Phase.DISARMED
 
+# A tight turn around a vertical face can load the cable as much as a pass
+# under an arch. Count only motion around the anchor's vertical axis. The
+# unnormalized cross product fades the assist as the cable goes vertical.
+func wall_swing_factor(velocity: Vector3, outward: Vector3) -> float:
+	if _anchor.arch != 0 or absf(_anchor.normal.y) >= 0.7071:
+		return 0.0
+	var around := velocity.dot(Vector3.UP.cross(outward))
+	var acceleration := around * around / maxf(length, 4.0)
+	return smoothstep(12.0, 48.0, acceleration)
+
 # Project one camera-relative input onto the swing plane. Its length carries
 # the input strength, so looking along the cable cannot create full thrust.
 func swing(tangent: Vector3, outward: Vector3, radial: float, cmd: Command,
@@ -496,8 +506,9 @@ func swing(tangent: Vector3, outward: Vector3, radial: float, cmd: Command,
 		speed = move_toward(speed, 0.0, -effort * tune.swing_brake * dt)
 	elif effort > 0.0 and tune.swing_acceleration > 0.0:
 		var bottom := smoothstep(0.0, 0.96, -outward.y)
+		var support := maxf(bottom, wall_swing_factor(heading * speed, outward))
 		var power := 1.0 - smoothstep(32.0, tune.swing_drag_threshold, speed)
-		var acceleration := tune.swing_acceleration * effort * power * lerpf(0.35, 1.0, bottom)
+		var acceleration := tune.swing_acceleration * effort * power * lerpf(0.35, 1.0, support)
 		speed += acceleration * dt
 		boost_power = clampf(acceleration / tune.swing_acceleration, 0.0, 1.0)
 	var turn := outward.dot(heading.cross(steering)) * tune.swing_turn_rate * dt
@@ -580,6 +591,7 @@ func constrain(body: CharacterBody3D, origin: Vector3, cmd: Command, tune: Setup
 		return exit_velocity
 	_load = minf(0.22, _load + loaded_time)
 	var timing := smoothstep(0.25, 0.90, -outward.y)
+	timing = maxf(timing, wall_swing_factor(exit_velocity, outward))
 	var momentum := smoothstep(5.0, 22.0, tangent.length())
 	var ceiling := 1.0 - smoothstep(42.0, tune.swing_drag_threshold, exit_velocity.length())
 	release_strength = smoothstep(0.06, 0.22, _load) * momentum * ceiling * lerpf(0.25, 1.0, timing)
