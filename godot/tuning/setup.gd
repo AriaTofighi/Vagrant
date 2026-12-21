@@ -35,7 +35,7 @@ extends Resource
 @export var pursuer_health := 1200
 @export var front_multiplier := 0.55
 @export var warning := 0.9
-@export var recovery := 1.1
+@export var recovery := 1.35
 @export var dash_speed := 35.0
 @export var dash_range := 19.0
 @export var drone_health := 60

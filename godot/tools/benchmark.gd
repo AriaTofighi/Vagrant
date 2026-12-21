@@ -59,6 +59,7 @@ func _init(arena: Practice) -> void:
 	game = arena
 	game.set_physics_process(false)
 	game.set_process_input(false)
+	game.menu.practice_mode = Practice.Pause.PracticeMode.TRIAL
 	game.menu.immortal = true
 	game.menu.vsync = false
 	game.menu.frame_limit = 0

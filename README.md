@@ -12,11 +12,23 @@ Vagrant is a movement shooter set on floating islands. Swing through the arches,
 
 ## Practice
 
-Defeat the Pursuer to stop the timer. Take the center path to the arena or turn right to practice on the firing range. The gold platform gives you the shotgun. The cyan platform gives you the carbine.
+Open **Esc → Practice → Mode** to choose a mode. Changing modes restarts the course when you resume.
+
+**Combat Trial** starts the course timer at spawn. The fight timer starts when the Pursuer detects you or takes damage. Defeat it to stop both timers. Pauses do not count.
+
+**Free Practice** has no timer. You can enable invulnerability, unlimited ammunition and immediate enemy respawns. Adjust the Pursuer and drone HP independently. Changing either HP value resets the targets. Select **Reset targets and resume** to restore all targets without moving your character. These options do not change Combat Trial.
+
+Turn right at spawn for the firing range. The gold platform gives you the shotgun. The cyan platform gives you the carbine.
+
+### Arena route
+
+Take the center lane or slide through the left gate at the bottom of the slope. Jump from the edge and grapple the first arch. Pass either side of the central barrier to reach the Pursuer. The barrier blocks shots from spawn.
+
+When **DASH** appears, move across the marked path. The Pursuer locks its direction during the warning. Use the **FLANK** cue during its 1.35-second recovery to shoot the gold core. Kick off the marked wall on the right or grapple the arch beyond the Pursuer to change direction.
 
 ### Weapons and armor
 
-The Pursuer has 1,200 HP. Cyan hit markers indicate front armor, white indicates a body hit and gold indicates a core hit. A mixed shot shows gold if any pellet hits the core. Each pellet uses the multiplier for the face it hits. The game adds the damage for each target before rounding.
+The Combat Trial Pursuer has 1,200 HP. Cyan hit markers indicate front armor, white indicates a body hit and gold indicates a core hit. A mixed shot shows gold if any pellet hits the core. Each pellet uses the multiplier for the face it hits. The game adds the damage for each target before rounding.
 
 | Hit location | Multiplier | Carbine | All 13 shotgun pellets at full damage |
 | --- | ---: | ---: | ---: |

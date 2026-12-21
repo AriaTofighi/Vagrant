@@ -61,6 +61,15 @@ var kind := Kind.CARBINE
 var action := Action.READY
 var cues: Array[Cue] = []
 var _magazines: Array[int] = CAPACITY.duplicate()
+var unlimited := false:
+	set(enabled):
+		unlimited = enabled
+		if enabled:
+			_magazines = CAPACITY.duplicate()
+			if reloading:
+				_end_reload()
+			_needs_chamber = false
+			_chamber_elapsed = 0.0
 var ammo: int:
 	get: return _magazines[kind]
 var capacity: int:
@@ -349,7 +358,8 @@ func tick(dt: float, cmd: Command, shooter_id: int, eye: Vector3, view: Transfor
 		return null
 	_pending_shot = false
 	_cooldowns[kind] += CYCLE if kind == Kind.SHOTGUN else 1.0 / tune.rate
-	_magazines[kind] -= 1
+	if not unlimited:
+		_magazines[kind] -= 1
 	if kind == Kind.SHOTGUN:
 		action = Action.CYCLING
 		_needs_chamber = ammo == 0

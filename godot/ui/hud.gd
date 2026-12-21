@@ -16,6 +16,8 @@ var camera: Camera3D
 var weapon: Weapon
 var controls: Controls
 var time := 0.0
+var combat_time := 0.0
+var free_practice := false
 var victory := false
 var invulnerable := false
 var diagnostics := false
@@ -36,11 +38,11 @@ func words(at: Vector2, title: String, points: int, color := Color.WHITE, center
 		at.x -= font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x * 0.5
 	draw_string(font, at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, points, color)
 
-func warning_text(at: Vector2, title: String) -> void:
+func warning_text(at: Vector2, title: String, color := Color("ff7960")) -> void:
 	var w := DISPLAY.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
 	at.x = clampf(at.x, w / 2 + 16, size.x - w / 2 - 16)
 	draw_rect(Rect2(at.x - w / 2 - 10, at.y - 25, w + 20, 33), SHADOW)
-	words(at, title, 24, Color("ff7960"), true)
+	words(at, title, 24, color, true)
 
 func stroke(a: Vector2, b: Vector2, color: Color, width := 2.0) -> void:
 	draw_line(a, b, SHADOW, width + 2.5, true)
@@ -63,21 +65,24 @@ func _draw() -> void:
 	var margin := 34.0
 	if hurt > 0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(1, 0.13, 0.08, hurt * 0.65), false, 32)
-	if not victory:
-		backing(20, 18, 393, 81)
-		words(Vector2(margin, 46), "PRACTICE", 21, LABEL)
-		words(Vector2(margin + 126, 46), clock(time), 21, TYPE)
+	if free_practice:
+		backing(20, 18, 310, 65)
+		words(Vector2(margin, 46), "FREE PRACTICE", 24, TYPE)
+		words(Vector2(margin, 70), "Esc    Practice settings", 18, LABEL)
+	elif not victory:
+		backing(20, 18, 415, 81)
+		words(Vector2(margin, 46), "TRIAL   " + clock(time), 20, LABEL)
+		if combat_time > 0.0:
+			words(Vector2(margin + 198, 46), "FIGHT   " + clock(combat_time), 20, TYPE)
 		words(Vector2(margin, 85), "DEFEAT THE PURSUER", 34, TYPE)
-		mark_agent()
 	else:
-		var result := clock(time)
-		var prompt := controls.label("Reset") + "    Reset course"
-		var prompt_x := margin + maxf(161, DISPLAY.get_string_size(result, HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x + 18)
-		var right := prompt_x + TEXT.get_string_size(prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x
-		backing(20, 18, maxf(371, right + 4), 81)
+		backing(20, 18, 415, 109)
 		words(Vector2(margin, 46), "PURSUER DEFEATED", 29, LABEL)
-		words(Vector2(margin, 87), result, 32, TYPE)
-		words(Vector2(prompt_x, 85), prompt, 21, TYPE)
+		words(Vector2(margin, 79), "TRIAL   " + clock(time), 20, TYPE)
+		words(Vector2(margin + 198, 79), "FIGHT   " + clock(combat_time), 20, TYPE)
+		words(Vector2(margin, 113), controls.label("Reset") + "    Reset course", 21, TYPE)
+	if pursuer.visible:
+		mark_agent()
 	var health := player.health
 	var bottom := size.y - 42
 	backing(20, bottom-44, 257 if invulnerable else (209 if player.is_on_floor() else 250), 65)
@@ -89,6 +94,8 @@ func _draw() -> void:
 	var left := size.x - 276
 	words(Vector2(left, bottom - 28), "LEVER SHOTGUN" if shotgun else "CARBINE", 20, TYPE)
 	var rounds := "%d / %d" % [weapon.ammo, weapon.capacity]
+	if weapon.unlimited:
+		rounds = "FREE"
 	words(Vector2(size.x - 78, bottom - 28), rounds, 23, LABEL if weapon.ammo <= weapon.capacity / 4 else TYPE, true)
 	var progress := float(weapon.ammo) / weapon.capacity
 	if weapon.switching:
@@ -201,3 +208,5 @@ func mark_agent() -> void:
 		stroke(pos + Vector2(s * 12, -7), pos, color, 4.0)
 	if warning:
 		warning_text(pos + Vector2(0, -17), "DASH")
+	elif pursuer.phase == Target.Phase.RECOVER:
+		warning_text(pos + Vector2(0, -17), "FLANK", Kit.GOLD)

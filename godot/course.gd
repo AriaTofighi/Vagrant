@@ -11,6 +11,8 @@ const DAWN_FOG := Color("ecc0ce")
 const ARENA_WIDTH := 76.0
 const ARENA_DEPTH := 86.0
 const ARENA_FRONT := -52.0
+const SPAWN_COVER := Vector3(0, 2.2, -68)
+const SPAWN_COVER_SIZE := Vector3(6, 4.4, 2)
 const RUNWAY_WIDTH := 28.0
 const FIRING_LINE := 16.0
 const RANGE_END := 62.0
@@ -32,6 +34,12 @@ var _arch_id := 0
 var motes := GPUParticles3D.new()
 
 var slide_sign: Label3D
+# Horizontal clearance for the Pursuer's shoulder plates, including turns.
+var chase_obstacles: Array[AABB] = []
+
+func register_obstacle(at: Vector3, size: Vector3) -> void:
+	var extent := Vector3(size.x * .5 + 1.55, 1, size.z * .5 + 1.55)
+	chase_obstacles.append(AABB(at.slide(Vector3.UP) - extent, extent * 2.0))
 
 func _ready() -> void:
 	var sky := Sky.new()
@@ -95,13 +103,19 @@ func _ready() -> void:
 	deck(Vector3(0, 0, -36), 32, 16)
 	deck(Vector3(0, 0, ARENA_FRONT - ARENA_DEPTH / 2), ARENA_WIDTH, ARENA_DEPTH)
 	firing_range()
-	slide_gate()
+	# The first gate looks through to the practice plate at (6, 4, -10).
+	slide_sign = slide_gate(Vector3(6, 4, -3.5), "SLIDE")
+	# Line up with the left plate, clear of the low arch on the right.
+	slide_gate(Vector3(-7.4, 0, -34), "SLIDE   /   JUMP")
 	cover(Vector3(-5, 4.7, -4), Vector3(6, 1.4, 0.75))
-	cover(Vector3(17, 1.3, -82), Vector3(5, 2.6, 3))
+	# Behind the drone, screen the Pursuer from the raised starting deck.
+	cover(SPAWN_COVER, SPAWN_COVER_SIZE)
+	kick_wall()
 	cover(Vector3(-17, 1.3, -92), Vector3(5, 2.6, 3))
 	# The cable reaches its lowest point before the far lip.
 	arch(Vector3(0, 4, -47), 12.0, 2.4)
 	arch(Vector3(13, 2, -43), 6.0, 1.35)
+	# The return kick carries the player left toward this crown.
 	arch(Vector3(-7, 5, -106), 14.0, 2.15)
 	arch(Vector3(15, 3, -126), 10.0, 1.8)
 	traversal_course()
@@ -176,11 +190,10 @@ func contacts(feet: Vector3, hunter: Vector3, left_sole: Vector3, right_sole: Ve
 	paving.set_shader_parameter("left_sole", left_sole)
 	paving.set_shader_parameter("right_sole", right_sole)
 
-func slide_gate() -> void:
-	# The right-hand practice plate at (6, 4, -10) is visible below this beam.
-	var base := Vector3(6, 4, -3.5)
+func slide_gate(base: Vector3, title: String) -> Label3D:
 	var clearance := 1.32
 	var size := Vector3(5.6, 0.76, 2.6)
+	register_obstacle(base, size)
 	var beam := solid(base + Vector3.UP * (clearance + size.y * 0.5), size)
 	Kit.box(beam, Vector3.ZERO, size, Kit.INK)
 	for side: int in [-1, 1]:
@@ -191,9 +204,17 @@ func slide_gate() -> void:
 		bake_footprint(at, Vector2(post_size.x, post_size.z))
 		Kit.box(beam, Vector3(0, -0.31, side * 1.31), Vector3(5.5, 0.065, 0.03), Kit.CYAN, 1.3)
 		Kit.box(self, base + Vector3(side * 1.8, 0.012, 3.2), Vector3(0.08, 0.02, 3.5), Kit.GOLD, 0.8)
-	slide_sign = sign_text(beam.position + Vector3(0, 0.04, 1.32), "SLIDE", 0.0045, 0)
+	return sign_text(beam.position + Vector3(0, 0.04, 1.32), title, 0.0045, 0)
+
+func kick_wall() -> void:
+	# One continuous face for wall jumps alongside and past the Pursuer.
+	cover(Vector3(11.25, 3, -86), Vector3(2.5, 6, 12))
+	for height: float in [1.0, 4.0]:
+		Kit.box(self, Vector3(9.98, height, -86), Vector3(.05, .11, 11.5), Kit.CYAN, 1.1)
+	sign_text(Vector3(9.96, 2.5, -86), "WALL KICK", .011, -PI / 2)
 
 func cover(at: Vector3, size: Vector3) -> void:
+	register_obstacle(at, size)
 	bake_footprint(at,Vector2(size.x,size.z))
 	architecture.cover(solid(at, size), size)
 

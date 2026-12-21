@@ -38,6 +38,9 @@ var hud := Hud.new()
 var menu := Pause.new()
 var targets: Array[Target] = []
 var pursuer: Target
+var drone: Target
+var free_practice := false
+var combat_elapsed := 0.0
 var elapsed := 0.0
 var run_state := RunState.RUNNING
 # IDs belong to this world and survive a course reset or benchmark detour.
@@ -68,8 +71,9 @@ func _ready() -> void:
 	add_target(Target.Kind.PLATE, Vector3(-5, 4, -9))
 	add_target(Target.Kind.PLATE, Vector3(6, 4, -10))
 	add_target(Target.Kind.PLATE, Vector3(-8, 0, -37))
-	add_target(Target.Kind.DRONE, Vector3(0, 5.2, -58))
+	drone = add_target(Target.Kind.DRONE, Vector3(0, 5.2, -58))
 	pursuer = add_target(Target.Kind.PURSUER, Vector3(0, 0.01, -84))
+	pursuer.obstacles = course.chase_obstacles
 	pursuer.defeated.connect(finish)
 	for i in Course.DISTANCES.size():
 		var distance := Course.DISTANCES[i]
@@ -158,7 +162,6 @@ func apply_settings() -> void:
 	course.slide_sign.text = controls.label("Slide") + "    /    SLIDE"
 	if not automated:
 		menu.apply_audio()
-	hud.invulnerable = menu.immortal
 	Engine.max_fps = menu.LIMITS[menu.frame_limit]
 	apply_window_mode()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if menu.vsync else DisplayServer.VSYNC_DISABLED)
@@ -192,6 +195,30 @@ func set_paused(paused: bool) -> void:
 	if not paused:
 		menu.save()
 		apply_settings()
+		if free_practice != (menu.practice_mode == Pause.PracticeMode.FREE):
+			reset()
+		elif free_practice:
+			configure_practice()
+
+func configure_practice(restart := false) -> void:
+	hud.free_practice = free_practice
+	hud.invulnerable = free_practice and menu.immortal
+	weapon.unlimited = free_practice and menu.unlimited
+	var hp := menu.practice_hp if free_practice else tune.pursuer_health
+	var drone_hp := menu.drone_hp if free_practice else tune.drone_health
+	restart = restart or menu.reset_targets or hp != pursuer.maximum or drone_hp != drone.maximum
+	menu.reset_targets = false
+	pursuer.maximum = hp
+	drone.maximum = drone_hp
+	if restart:
+		reset_targets()
+
+func reset_targets() -> void:
+	projectiles.clear()
+	fx.audio.warning.stop()
+	for enemy in targets:
+		enemy.reset()
+		enemy.reset_physics_interpolation()
 
 func _input(event: InputEvent) -> void:
 	if menu.visible and menu.binding != "":
@@ -216,6 +243,7 @@ func _input(event: InputEvent) -> void:
 
 func reset() -> void:
 	reset_requested = false
+	free_practice = menu.practice_mode == Pause.PracticeMode.FREE
 	_snap_delay = 0.0
 	_preview_delay = 0.0
 	controls.clear()
@@ -229,10 +257,9 @@ func reset() -> void:
 	model.stride = 0.0
 	pose_local(0.0, false)
 	fx.clear()
-	projectiles.clear()
-	for enemy in targets:
-		enemy.reset()
+	configure_practice(true)
 	elapsed = 0.0
+	combat_elapsed = 0.0
 	run_state = RunState.RUNNING
 	player.health = 100
 	player.protection = 0.5
@@ -240,7 +267,7 @@ func reset() -> void:
 	update_clock()
 
 func hurt(victim: Walker, amount: int) -> void:
-	if run_state == RunState.VICTORY or (victim == player and menu.immortal):
+	if run_state == RunState.VICTORY or (victim == player and (free_practice or automated) and menu.immortal):
 		return
 	if not victim.take_damage(amount) or victim != player:
 		return
@@ -252,9 +279,12 @@ func hurt(victim: Walker, amount: int) -> void:
 
 func update_clock() -> void:
 	hud.time = elapsed
+	hud.combat_time = combat_elapsed
 	hud.victory = run_state == RunState.VICTORY
 
 func finish() -> void:
+	if free_practice:
+		return
 	run_state = RunState.VICTORY
 	projectiles.clear()
 
@@ -278,7 +308,13 @@ func step_local(cmd: Command, dt: float) -> void:
 	if player.low != was_low:
 		cam.fit_posture(player, tune, 0.0)
 	cmd.view = Transform3D(cam.aim, cam.global_position)
-	if run_state == RunState.RUNNING:
+	if free_practice and menu.instant_respawn:
+		for enemy: Target in [drone, pursuer]:
+			if enemy.hp == 0:
+				enemy.reset()
+				enemy.reset_physics_interpolation()
+	var timed := not free_practice and run_state == RunState.RUNNING
+	if timed:
 		elapsed += dt
 	hud.hurt = maxf(0.0, hud.hurt - dt)
 	for body in players:
@@ -314,6 +350,8 @@ func step_local(cmd: Command, dt: float) -> void:
 		if enemy.kind == Target.Kind.PLATE:
 			enemy.fade_plate(cam, player.chest())
 	projectiles.tick(dt)
+	if timed and pursuer.awake:
+		combat_elapsed += dt
 	for bolt in projectiles.bolts:
 		if bolt.ttl <= 0:
 			continue

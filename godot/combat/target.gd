@@ -43,6 +43,7 @@ var _stuck := 0.0
 var _last := Vector3.ZERO
 var _safe := Vector3.ZERO
 var _dash_length := 0.0
+var obstacles: Array[AABB] = []
 var _torso: CollisionShape3D
 
 func build(role: Kind, at: Vector3, tune: Setup) -> void:
@@ -216,6 +217,59 @@ func stance(height: float) -> void:
 	_torso.position.y = 1.42 * height
 	(_torso.shape as BoxShape3D).size.y = 2.84 * height
 
+# Route around the first obstruction. The expanded corners let the machine
+# turn without catching its outside shoulder on the wall.
+func chase_point(start: Vector3, goal: Vector3) -> Vector3:
+	var nearest := INF
+	var block := AABB()
+	for obstacle in obstacles:
+		# A player can hug cover more closely than the machine. Approach
+		# the player's side instead of walking straight into the opposite face.
+		if obstacle.has_point(goal):
+			var entry: Variant = obstacle.intersects_segment(start, goal)
+			if entry != null and goal.distance_to(entry) < 1.5:
+				continue
+			var delta := goal - obstacle.get_center()
+			var clearance := obstacle.size * .5 - delta.abs()
+			var axis := Vector3.AXIS_X if clearance.x < clearance.z else Vector3.AXIS_Z
+			goal[axis] += (clearance[axis] + .1) * (1.0 if delta[axis] >= 0 else -1.0)
+		var hit: Variant = obstacle.intersects_segment(start, goal)
+		if hit == null or obstacle.has_point(start):
+			continue
+		var distance := start.distance_squared_to(hit)
+		if distance < nearest:
+			nearest = distance
+			block = obstacle
+	if nearest == INF:
+		return goal
+	var center := block.get_center()
+	var half := block.size * .5 + Vector3(.45, 0, .45)
+	var best := INF
+	var waypoint := goal
+	for x: float in [-half.x, half.x]:
+		for z: float in [-half.z, half.z]:
+			var corner := center + Vector3(x, 0, z)
+			if block.intersects_segment(start, corner) != null:
+				continue
+			var length := start.distance_to(corner)
+			if block.intersects_segment(corner, goal) == null:
+				length += corner.distance_to(goal)
+			else:
+				# A full crossing needs a second corner on the same side.
+				var via_x := center + Vector3(-x, 0, z)
+				var via_z := center + Vector3(x, 0, -z)
+				var remaining := INF
+				if block.intersects_segment(via_x, goal) == null:
+					remaining = 2.0 * half.x + via_x.distance_to(goal)
+				if block.intersects_segment(via_z, goal) == null:
+					remaining = minf(remaining, 2.0 * half.z + via_z.distance_to(goal))
+				# Prefer a visible exit corner as soon as the near corner clears.
+				length += remaining + .25
+			if length < best:
+				best = length
+				waypoint = corner
+	return waypoint
+
 func dash_length(limit: float) -> float:
 	# End the charge on the current deck so the exposed back stays reachable.
 	var arena := position.z <= Course.ARENA_FRONT
@@ -230,6 +284,11 @@ func dash_length(limit: float) -> float:
 		limit = minf(limit, ((right if facing.x > 0 else left) - position.x) / facing.x)
 	if absf(facing.z) > 0.001:
 		limit = minf(limit, ((front if facing.z > 0 else back) - position.z) / facing.z)
+	var start := position.slide(Vector3.UP)
+	for obstacle in obstacles:
+		var hit: Variant = obstacle.intersects_segment(start, start + facing * limit)
+		if hit != null:
+			limit = minf(limit, start.distance_to(hit))
 	return maxf(0.0, limit)
 
 func pursue(dt: float, victim: Walker, tune: Setup, fx: Effects) -> void:
@@ -248,26 +307,33 @@ func pursue(dt: float, victim: Walker, tune: Setup, fx: Effects) -> void:
 			if is_on_floor():
 				_crossing = false
 			if not _crossing:
-				var direction := offset.normalized()
+				var start := position.slide(Vector3.UP)
+				var goal := start + offset
 				if detour:
-					direction = Vector3(5.5 - position.x, 0, -6.5 - position.z).normalized()
+					goal = Vector3(5.5, 0, -6.5)
 				elif across:
 					var sign_z := signf(offset.z)
 					var edge := -52.0 if sign_z > 0 else -44.0
-					var waypoint := Vector3(clampf(position.x, -8, 8), 0, edge - sign_z * 0.85)
-					var to_edge := waypoint - Vector3(position.x, 0, position.z)
-					direction = to_edge.normalized()
-					if to_edge.length() < 0.55 and is_on_floor():
+					goal = Vector3(clampf(position.x, -2.5, 2.5), 0, edge - sign_z * 0.85)
+					if start.distance_to(goal) < 0.55 and is_on_floor():
 						_crossing = true
-						direction = Vector3(0, 0, sign_z)
 						velocity.y = 13.5
+				var waypoint := chase_point(start, goal)
+				detour = detour or waypoint != goal
+				var direction := Vector3(0, 0, signf(offset.z)) if _crossing else start.direction_to(waypoint)
 				if not direction.is_zero_approx():
 					facing = direction
 			speed = 12.0 if _crossing else 7.8
-			if not across and not detour and not _crossing and offset.length() < 16.0 and timer <= 0 and is_on_floor() and dash_length(tune.dash_range) > 2.0:
+			_dash_length = 0.0
+			if not across and not detour and not _crossing and offset.length() < 16.0 and timer <= 0 and is_on_floor():
+				# Leave the core within shotgun range after a successful sidestep.
+				_dash_length = dash_length(minf(tune.dash_range, offset.length() + 7.0))
+				# The contact radius reaches players standing against a wall.
+				if _dash_length < maxf(.5, offset.length() - 1.5):
+					_dash_length = 0.0
+			if _dash_length > 0.0:
 				phase = Phase.WINDUP
 				timer = tune.warning
-				_dash_length = dash_length(tune.dash_range)
 				stance(0.77)
 				speed = 0.0
 				_tagged = false
