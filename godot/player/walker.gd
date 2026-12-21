@@ -253,9 +253,7 @@ func usable_wall(normal: Vector3) -> bool:
 	# A second kick requires another wall or a landing. Ignore seams in one face.
 	return _last_wall.normal.dot(normal) < 0.95 or absf(_last_wall.distance_to(global_position)) > 1.0
 
-func try_wall_jump(motion: Motion) -> bool:
-	if hook.active or motion.wall_push <= 0.0:
-		return false
+func jump_wall_normal() -> Vector3:
 	var normal := _wall_normal if _wall_grace > 0.0 else Vector3.ZERO
 	if normal.is_zero_approx():
 		# Each contact pair gives a point on the probe and one on the wall.
@@ -273,25 +271,25 @@ func try_wall_jump(motion: Motion) -> bool:
 			if depth > deepest and usable_wall(separation.normalized()):
 				normal = separation.normalized()
 				deepest = depth
-	if normal.is_zero_approx():
-		return false
-	normal = normal.slide(Vector3.UP).normalized()
+	return normal.slide(Vector3.UP).normalized()
+
+func wall_jump(normal: Vector3, motion: Motion) -> void:
 	_last_wall = Plane(normal, global_position)
 	_wall_grace = 0.0
 	# Only replace inward speed. Keep travel along the wall and faster exits.
 	velocity += normal * maxf(0.0, motion.wall_push - velocity.dot(normal))
 	velocity.y = maxf(velocity.y, motion.jump)
-	return true
 
-func try_mantle(approach: Vector3) -> void:
-	# Use the face we actually hit, even for a sideways or backward dash.
-	var normal := get_wall_normal()
+func try_mantle(normal: Vector3, approach: Vector3, wish := Vector3.ZERO) -> void:
 	if normal.y < -0.2:
 		return
 	var inward := -normal.slide(Vector3.UP).normalized()
-	var direction := approach.normalized()
+	var horizontal := approach.slide(Vector3.UP)
+	# Contact can already have removed the inward velocity. Use input to
+	# choose the lip, but carry only the actual horizontal speed.
+	var direction := horizontal.normalized() if wish.is_zero_approx() else wish.normalized()
 	var alignment := inward.dot(direction)
-	if alignment < 0.35:
+	if alignment < 0.35 or horizontal.dot(inward) < -0.01:
 		return
 	# Cross the same distance into the deck even on a diagonal approach.
 	var across := direction * ((_capsule.radius + 0.32) / alignment)
@@ -306,15 +304,20 @@ func try_mantle(approach: Vector3) -> void:
 	if test_move(global_transform, lift) or test_move(global_transform.translated(lift), across):
 		return
 	_mantle_target = end + lift
-	_mantle_velocity = approach
+	_mantle_velocity = horizontal
 	mode = Mode.MANTLE
 	_mantle_ready = false
 	_mantle_hold = true
 	hop_count = 0
 	_ground_time = 0.0
 	_grace = 0.0
+	_wall_grace = 0.0
 	_jump_buffer = 0.0
 	dash_time = 0.0
+	# A valid climb takes over without a timed release bonus.
+	if hook.deployed:
+		velocity = approach
+		hook.detach(self)
 
 func advance_mantle(dt: float) -> void:
 	var remaining := _mantle_target - global_position
@@ -359,6 +362,12 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		_mantle_ready = true
 	if not cmd.jump_held or cmd.jump:
 		_mantle_hold = false
+	var wish := cmd.wish()
+	var wall := Vector3.ZERO
+	if not grounded and not mantling and not low and not hook.active and _grace <= 0.0 and _jump_buffer > 0.0:
+		wall = jump_wall_normal()
+		if _mantle_ready and not wall.is_zero_approx():
+			try_mantle(wall, velocity, wish)
 	if mantling:
 		advance_mantle(dt)
 		if is_on_floor():
@@ -375,10 +384,10 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			jump_number = Jump.GROUND
 			velocity.y = maxf(velocity.y, motion.jump)
 			takeoff = true
-		elif try_wall_jump(motion):
+		elif not wall.is_zero_approx() and motion.wall_push > 0.0:
+			wall_jump(wall, motion)
 			jump_number = Jump.WALL
 			dash_ready = true
-			hook.wall_jump()
 			takeoff = true
 		elif motion.air_jump > 0.0 and dash_ready and cmd.jump:
 			# Preserve the original vertical jump on the scripted benchmark route.
@@ -398,7 +407,6 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		_mantle_ready = true
 		_grace = 0.0
 		_jump_buffer = 0.0
-	var wish := cmd.wish()
 	sprinting = grounded and cmd.sprint and not low and not cmd.walk and not cmd.zoom and not wish.is_zero_approx()
 	var speed := motion.sprint_speed if sprinting else motion.run_speed
 	if cmd.walk or low:
@@ -468,11 +476,13 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	var excess := velocity.length() - tune.swing_drag_threshold
 	if excess > 0:
 		velocity -= velocity.normalized() * excess * 2.5 * dt
-	hook.constrain(self, mount, cmd, tune, dt)
-	var downward := -velocity.y
-	# Keep the velocity after the rope constraint, before the wall removes it.
+	var exit_velocity := hook.constrain(self, mount, cmd, tune, dt)
 	var approach := velocity
+	var downward := -approach.y
 	move_and_slide()
+	# Never restore catch momentum lost to a wall or landing.
+	if approach != exit_velocity and get_slide_collision_count() == 0 and not is_on_floor():
+		velocity = exit_velocity
 	if grounded and not is_on_floor():
 		mode = Mode.AIR
 		roll_time = 0.0
@@ -482,12 +492,8 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	elif grounded and takeoff:
 		# A ceiling can block the jump on its first step.
 		mode = Mode.GROUND
-	if _mantle_ready and not low and cmd.jump_held and is_on_wall_only():
-		try_mantle(approach.slide(Vector3.UP))
-		if mantling and hook.deployed:
-			# A valid climb takes over before rope correction. No timed release bonus.
-			velocity = approach
-			hook.detach(self)
+	if _mantle_ready and not low and (cmd.jump_held or _jump_buffer > 0.0) and is_on_wall_only():
+		try_mantle(get_wall_normal(), approach)
 	hook.correct(self, cable_mount())
 	if not is_on_floor() and hook.take_dash_charge():
 		dash_ready = true
@@ -513,5 +519,8 @@ func land() -> void:
 	dash_time = 0.0
 
 func steer(flat: Vector3, wish: Vector3, strength: float, speed: float, dt: float) -> Vector3:
-	var available := maxf(0.0, speed - flat.dot(wish))
-	return flat + wish * minf(strength * dt, available)
+	if wish.is_zero_approx():
+		return flat
+	# Limit speed after steering so a forward diagonal can still turn a fast
+	# jump. At high speed only braking can reduce the carried momentum.
+	return (flat + wish * (strength * dt)).limit_length(maxf(speed, flat.length()))

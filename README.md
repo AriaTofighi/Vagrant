@@ -56,11 +56,15 @@ The six-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern
 
 During a swing, use W to accelerate when facing forward. Turn to look back and use S to continue in the same direction. Space stays available for a mantle. A dash from a swing requires a fresh grapple input to catch again.
 
+After release, use W+A or W+D to turn in the air at high speed. Pull back to brake. At a ledge, move toward the lip and press Space to climb. If the ledge is too high or the path is blocked, you can still kick off the wall.
+
 ### Grappling
 
 The hook flies to the point selected when you fire. A 30 m shot takes about 0.09 seconds. You can look away during flight. Release the grapple to cancel. The cable only pulls after the hook arrives.
 
-The hook preserves motion across the cable. The first pull builds over 0.15 seconds. The next new anchor in the air gives up to 40% of a full pull. A fast pass needs less assistance. A wall jump restores one dash and prepares a partial pull. Landing restores the full pull.
+Aim assist favors unused arches. Aim directly at a wall or pylon within 30 m to select it when the assisted arch is more than 18° from the crosshair.
+
+The hook preserves motion across the cable. The first pull builds over 0.15 seconds. The next new anchor in the air gives up to 40% of a full pull. A fast pass needs less assistance. A wall jump restores one dash and keeps your current pull strength. Landing restores the full pull.
 
 - The open corners mark the next anchor. A cyan dot indicates an unused anchor. A smaller dot indicates a partial pull.
 - The closed diamond marks the attached hook. When the cable takes the load, the diamond turns cyan and the two marks below the sight appear. A new anchor restores a spent air dash at this point.

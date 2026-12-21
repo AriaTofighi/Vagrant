@@ -6,6 +6,9 @@ const Command = preload("res://player/command.gd")
 const FLOOR_AIM := 0.342 # Sine of 20 degrees below horizontal.
 const FAST_CATCH := 24.0
 const SELECTION_HOLD := 0.10
+const ARCH_AIM_PRIORITY := deg_to_rad(18.0)
+const DIRECT_WALL_REACH := 30.0
+const USED_ARCH_PENALTY := 0.20
 enum Phase { ARMED, FLYING, SLACK, TAUT, DISARMED }
 
 # A socket and a direct hit on its arch have the same identity. Flat surfaces
@@ -205,10 +208,6 @@ func land() -> void:
 	launch_ready = true
 	clear_pull()
 
-func wall_jump() -> void:
-	# A kick permits a partial pull and keeps the airborne anchor history.
-	launch_ready = false
-
 func move_mount(before: Vector3, after: Vector3) -> void:
 	# A change in posture must preserve slack on an attached cable.
 	if active:
@@ -244,16 +243,16 @@ func excluded(at: Vector3, arch: int, face := Vector3.ZERO) -> bool:
 		return true
 	return _ignore_time > 0.0 and _previous != null and _previous.matches(at, arch, face)
 
-func select_anchor(at: Vector3, arch: int, face := Vector3.ZERO) -> void:
-	if not _next or not _next.matches(at, arch, face):
+func select_anchor(anchor: Anchor) -> void:
+	if not _next or not _next.matches(anchor.at, anchor.arch, anchor.normal):
 		_hold = SELECTION_HOLD
-	_next = Anchor.new(at, arch, face)
+	_next = anchor
 
 func arch_candidate(space: PhysicsDirectSpaceState3D, view: Transform3D, origin: Vector3,
-		reach: float, lead: Vector3) -> bool:
+		reach: float, lead: Vector3) -> Anchor:
 	var best := INF
 	var world_to_view := view.inverse()
-	var chosen := Vector3.ZERO
+	var chosen: Anchor
 	for socket in swing_points:
 		var delta := socket - origin
 		if delta.y < 1.0 or delta.length() > reach or excluded(socket, swing_points[socket]):
@@ -271,6 +270,9 @@ func arch_candidate(space: PhysicsDirectSpaceState3D, view: Transform3D, origin:
 			continue
 		var score := lateral * 0.05 if overhead else horizontal + absf(elevation) * 0.22
 		score -= 0.19 * lead.dot(delta.normalized())
+		var anchor := Anchor.new(socket, swing_points[socket])
+		if used(anchor):
+			score += USED_ARCH_PENALTY
 		if _next and _next.arch == swing_points[socket]:
 			# A deliberate turn can still select another arch immediately.
 			score -= 0.09 * _hold / SELECTION_HOLD
@@ -278,21 +280,51 @@ func arch_candidate(space: PhysicsDirectSpaceState3D, view: Transform3D, origin:
 				score -= 0.045
 		if score < best and visible_from(space, origin, socket) and visible_from(space, view.origin, socket):
 			best = score
-			chosen = socket
-	if best == INF:
-		return false
-	select_anchor(chosen, swing_points[chosen])
-	return true
+			chosen = anchor
+	return chosen
+
+func ray_anchor(space: PhysicsDirectSpaceState3D, eye: Vector3, origin: Vector3,
+		direction: Vector3, reach: float, center: bool) -> Anchor:
+	var hit := Kit.ray(space, eye, eye + direction * (reach + 10.0), 1)
+	if hit.is_empty():
+		return null
+	var at: Vector3 = hit.position
+	var face: Vector3 = hit.normal
+	# A ray starting inside a collider has no surface to attach to.
+	if face.is_zero_approx():
+		return null
+	if face.y >= 0.7071 and at.y <= origin.y and (not center or direction.y > -FLOOR_AIM):
+		return null
+	var group: int = hit.collider.get_meta("arch_id", 0)
+	if group != 0 and origin.y < at.y:
+		face = Vector3.ZERO
+		at = hit.collider.get_meta("socket")
+		if not visible_from(space, eye, at):
+			return null
+	else:
+		at += face * 0.06
+	var distance := origin.distance_to(at)
+	if distance > reach or distance < 2.0 or excluded(at, group, face) or not visible_from(space, origin, at):
+		return null
+	return Anchor.new(at, group, face)
 
 func acquire(space: PhysicsDirectSpaceState3D, view: Transform3D, origin: Vector3,
 		velocity: Vector3, tune: Setup) -> void:
 	var reach := tune.swing_reach
 	var grace := tune.aim_grace
 	var lead := velocity.normalized() * smoothstep(12.0, 42.0, velocity.length())
-	if arch_candidate(space, view, origin, reach, lead):
+	var forward := -view.basis.z
+	var chosen := arch_candidate(space, view, origin, reach, lead)
+	if chosen:
+		# Keep overhead assistance when looking through open space. A close
+		# vertical face under the crosshair beats an off-axis socket.
+		if forward.angle_to(view.origin.direction_to(chosen.at)) > ARCH_AIM_PRIORITY:
+			var direct := ray_anchor(space, view.origin, origin, forward, minf(reach, DIRECT_WALL_REACH), true)
+			if direct and direct.arch == 0 and absf(direct.normal.y) < 0.7071:
+				chosen = direct
+		select_anchor(chosen)
 		_grace = grace
 		return
-	var forward := -view.basis.z
 	var cone := deg_to_rad(tune.cone + 5.0 * lead.length())
 	var best := cone + 0.001
 	var distance := origin.distance_to(candidate)
@@ -322,29 +354,13 @@ func acquire(space: PhysicsDirectSpaceState3D, view: Transform3D, origin: Vector
 		for i in range(samples):
 			var offset := Vector3.UP.rotated(Vector3.BACK, TAU * i / samples) * tan(angle)
 			var direction := (forward + view.basis * offset).normalized()
-			var hit := Kit.ray(space, view.origin, view.origin + direction * (reach + 10.0), 1)
-			if hit.is_empty():
+			var anchor := ray_anchor(space, view.origin, origin, direction, reach, ring == 0)
+			if not anchor:
 				continue
-			var anchor: Vector3 = hit.position
-			var floor_hit: bool = hit.normal.y >= 0.7071
-			if floor_hit and anchor.y <= origin.y and (ring != 0 or forward.y > -FLOOR_AIM):
+			var score := angle - cone * 0.4 * lead.dot(origin.direction_to(anchor.at))
+			if score >= best:
 				continue
-			var group: int = hit.collider.get_meta("arch_id", 0)
-			var face: Vector3 = hit.normal
-			if group != 0 and origin.y < anchor.y:
-				face = Vector3.ZERO
-				anchor = hit.collider.get_meta("socket")
-				if not visible_from(space, view.origin, anchor):
-					continue
-			else:
-				anchor += hit.normal * 0.06
-			var delta := anchor - origin
-			if delta.length() > reach or delta.length() < 2.0 or excluded(anchor, group, face):
-				continue
-			var score := angle - cone * 0.4 * lead.dot(delta.normalized())
-			if score >= best or not visible_from(space, origin, anchor):
-				continue
-			select_anchor(anchor, group, face)
+			select_anchor(anchor)
 			_grace = grace
 			if ring == 0 or lead.is_zero_approx():
 				return
@@ -471,8 +487,8 @@ func swing(tangent: Vector3, outward: Vector3, radial: float, cmd: Command,
 		heading = _drive.slide(outward).normalized()
 	if heading.is_zero_approx():
 		return Vector3.ZERO
-	# Convert only the part of the outward motion removed by the constraint.
-	if fresh_catch and not taut and radial > 0.0:
+	# At first contact the cable removes all outward motion at once.
+	if radial > 0.0:
 		var catch_speed := radial * tune.catch_fraction
 		speed = sqrt(speed * speed + catch_speed * catch_speed)
 	var effort := heading.dot(steering)
@@ -488,18 +504,30 @@ func swing(tangent: Vector3, outward: Vector3, radial: float, cmd: Command,
 	_drive = heading.rotated(outward, turn)
 	return _drive * speed
 
-func constrain(body: CharacterBody3D, origin: Vector3, cmd: Command, tune: Setup, dt: float) -> void:
+# Solve |offset + velocity * t| = radius for the outward crossing. A grazing
+# pass can start with inward motion and cross on the other side of the arc.
+func contact_time(dist: float, radius: float, radial: float, speed_squared: float, dt: float) -> float:
+	var along := dist * radial
+	var gap := radius * radius - dist * dist
+	var root := sqrt(along * along + speed_squared * gap)
+	if along > 0.0:
+		return minf(dt, gap / (along + root))
+	return minf(dt, (root - along) / speed_squared) if speed_squared > 0.0 else 0.0
+
+# Set body.velocity for move_and_slide and return the velocity to keep if
+# the sweep is clear. They differ only on the step that catches the cable.
+func constrain(body: CharacterBody3D, origin: Vector3, cmd: Command, tune: Setup, dt: float) -> Vector3:
 	boost_power = 0.0
 	launch_gain = 0.0
 	release_strength = 0.0
 	if not active:
-		return
+		return body.velocity
 	var offset := origin - point
 	var dist := offset.length()
 	if dist < 0.001:
 		phase = Phase.SLACK
 		_load = 0.0
-		return
+		return body.velocity
 	var outward := offset / dist
 	var airborne := not body.is_on_floor()
 	var hold_length := _hold_length and pull_left > 0.0
@@ -512,27 +540,51 @@ func constrain(body: CharacterBody3D, origin: Vector3, cmd: Command, tune: Setup
 	var socket := _anchor.arch != 0 and _anchor.normal == Vector3.ZERO
 	if not hold_length and (socket or airborne or outward.y <= 0.0):
 		length = minf(length, maxf(tune.swing_minimum, dist))
-	var catching := (offset + body.velocity * dt).length_squared() >= length * length
-	if airborne and catching:
-		var lost_speed := minf(radial_speed, (dist + radial_speed * dt - length) / dt)
-		tangent = swing(tangent, outward, lost_speed, cmd, tune, dt)
 	# If contact prevented shortening, never build up stored correction.
 	var radius := maxf(length, dist)
-	var allowed := sqrt(maxf(0.0, radius * radius - tangent.length_squared() * dt * dt))
-	var limit := (allowed - dist) / dt
-	var under_load := catching and radial_speed >= limit - 0.001
+	var end_squared := (offset + body.velocity * dt).length_squared()
+	var catching := end_squared >= length * length
+	var exit_velocity: Vector3
+	var under_load: bool
+	var loaded_time := dt
+	if airborne and fresh_catch and not taut and end_squared >= radius * radius:
+		var flight := contact_time(dist, radius, radial_speed, body.velocity.length_squared(), dt)
+		loaded_time = dt - flight
+		var free_move := body.velocity * flight
+		outward = (offset + free_move).normalized()
+		radial_speed = body.velocity.dot(outward)
+		tangent = swing(body.velocity.slide(outward), outward, radial_speed, cmd, tune, loaded_time)
+		# Sweep the chord, then leave the arc along its tangent. This keeps
+		# the transfer independent of the fraction of the tick left to move.
+		var angle := tangent.length() * loaded_time / radius
+		var heading := tangent.normalized()
+		var sine := sin(angle)
+		var cosine := cos(angle)
+		var arc_move := radius * (outward * (cosine - 1.0) + heading * sine)
+		body.velocity = (free_move + arc_move) / dt
+		exit_velocity = tangent * cosine - outward * (tangent.length() * sine)
+		outward = outward * cosine + heading * sine
+		under_load = true
+	else:
+		if airborne and catching:
+			tangent = swing(tangent, outward, 0.0, cmd, tune, dt)
+		var allowed := sqrt(maxf(0.0, radius * radius - tangent.length_squared() * dt * dt))
+		var limit := (allowed - dist) / dt
+		under_load = catching and radial_speed >= limit - 0.001
+		body.velocity = tangent + outward * minf(radial_speed, limit)
+		exit_velocity = body.velocity
 	snapped_taut = under_load and not taut
 	phase = Phase.TAUT if under_load else Phase.SLACK
-	body.velocity = tangent + outward * minf(radial_speed, limit)
 	if not (airborne and taut and fresh_catch):
 		_load = 0.0
-		return
-	_load = minf(0.22, _load + dt)
+		return exit_velocity
+	_load = minf(0.22, _load + loaded_time)
 	var timing := smoothstep(0.25, 0.90, -outward.y)
 	var momentum := smoothstep(5.0, 22.0, tangent.length())
-	var ceiling := 1.0 - smoothstep(42.0, tune.swing_drag_threshold, body.velocity.length())
+	var ceiling := 1.0 - smoothstep(42.0, tune.swing_drag_threshold, exit_velocity.length())
 	release_strength = smoothstep(0.06, 0.22, _load) * momentum * ceiling * lerpf(0.25, 1.0, timing)
 	launch_gain = tune.release_bonus * release_strength
+	return exit_velocity
 
 func correct(body: CharacterBody3D, origin: Vector3) -> void:
 	if not active:
