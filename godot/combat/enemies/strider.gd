@@ -21,6 +21,8 @@ const COOLDOWN := 1.45
 const CROUCH := 0.80
 const HIT_RADIUS := 1.75
 const HIT_HEIGHT := 1.55
+# Highest target an airborne lunge can reach. Only used when it hunts flyers.
+const AIR_RISE := 11.0
 const LEAP_UP := 14.5
 const LEAP_FLAT := 15.0
 const LEAP_RANGE := 18.0
@@ -40,6 +42,16 @@ var state := State.CHASE
 var lunge_dir := Vector3.FORWARD
 var lunge_dist := 0.0
 var lunge_locked := false
+var airborne_lunge := false
+# Larger relatives such as The Constable override these.
+var lunge_speed := LUNGE_SPEED
+var lunge_damage := LUNGE_DAMAGE
+var lunge_range := LUNGE_RANGE
+var lunge_reach := 19.0
+var lunge_windup := WINDUP
+var lunge_recovery := RECOVER_TIME
+var lunge_cooldown := COOLDOWN
+var air_rise := AIR_RISE
 var cooldown := 0.0
 var leap_cooldown := 0.0
 var _windup_total := 0.0
@@ -95,6 +107,7 @@ func _reset_state() -> void:
 	lunge_dir = Vector3.FORWARD
 	lunge_dist = 0.0
 	lunge_locked = false
+	airborne_lunge = false
 	cooldown = 0.8
 	leap_cooldown = 0.0
 	_air_time = 0.0
@@ -158,7 +171,7 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 			elif not lunge_locked:
 				lunge_locked = true
 				_rod_glow(3.2)
-			facing = lunge_dir
+			facing = _flat(lunge_dir)
 			var a := position + Vector3.UP * 0.14
 			var pulse := 0.17 if lunge_locked else 0.13 + sin(timer * 32.0) * 0.045
 			Kit.span(_rod, a, a + lunge_dir * lunge_dist, pulse)
@@ -166,7 +179,7 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 				_release(fx)
 		State.LUNGE:
 			timer -= dt
-			speed = LUNGE_SPEED
+			speed = lunge_speed
 		State.RECOVER:
 			timer -= dt
 	if state != State.LEAP:
@@ -179,6 +192,8 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 			velocity.x = facing.x * speed
 			velocity.z = facing.z * speed
 	velocity.y -= GRAVITY * dt
+	if state == State.LUNGE and airborne_lunge:
+		velocity = lunge_dir * lunge_speed
 	move_and_slide()
 	_keep_inside()
 	match state:
@@ -189,22 +204,33 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 		State.LUNGE:
 			_check_hit()
 			if timer <= 0 or is_on_wall():
+				if _chain_lunge(victim, fx):
+					return
 				state = State.RECOVER
-				timer = RECOVER_TIME * difficulty.recovery_scale
+				timer = lunge_recovery * difficulty.recovery_scale
 				threat_label = ""
 				threat_urgent = false
 		State.RECOVER:
 			if timer <= 0:
 				state = State.CHASE
-				cooldown = COOLDOWN * difficulty.cooldown_scale * _rng.randf_range(0.94, 1.06)
+				cooldown = lunge_cooldown * difficulty.cooldown_scale * _rng.randf_range(0.94, 1.06)
 	_face(dt, fx)
 	_animate(dt)
 
+func _flat(direction: Vector3) -> Vector3:
+	var level := direction.slide(Vector3.UP)
+	return level.normalized() if level.length_squared() > 0.0001 else facing
+
+# An elite can start another lunge here instead of recovering.
+func _chain_lunge(_victim: Walker, _fx: Effects) -> bool:
+	return false
+
 func _chase(victim: Walker, flat: Vector3, distance: float, rise: float, fx: Effects) -> float:
-	if is_on_floor() and difficulty.strider_cover_leap and leap_cooldown <= 0 \
+	var cover_leap := difficulty.strider_cover_leap or (hunts_air and victim.is_on_floor())
+	if is_on_floor() and cover_leap and leap_cooldown <= 0 \
 			and rise >= LEAP_LOW and rise <= LEAP_HIGH and distance < LEAP_RANGE and _leap(victim, rise, fx):
 		return 0.0
-	if cooldown <= 0 and is_on_floor() and distance < LUNGE_RANGE and absf(rise) < LUNGE_RISE \
+	if cooldown <= 0 and is_on_floor() and distance < lunge_range and _in_reach(victim, rise) \
 			and _windup(victim, distance, fx):
 		return 0.0
 	var start := position.slide(Vector3.UP)
@@ -238,22 +264,32 @@ func _leap(victim: Walker, rise: float, fx: Effects) -> bool:
 	_audio(fx, "servo", -12)
 	return true
 
+func _in_reach(victim: Walker, rise: float) -> bool:
+	if absf(rise) < LUNGE_RISE:
+		return true
+	return hunts_air and not victim.is_on_floor() and rise > 0.0 and rise < air_rise
+
 func _windup(victim: Walker, distance: float, fx: Effects) -> bool:
+	airborne_lunge = victim.position.y - position.y >= LUNGE_RISE
 	if not cover_line_clear(position + Vector3.UP * 1.6, victim.chest()):
 		return false
 	var direction := (victim.position - position).slide(Vector3.UP).normalized()
-	var run := _lunge_run(direction, clampf(distance + 5.0, 8.0, 19.0))
+	var run := _lunge_run(direction, clampf(distance + 5.0, 8.0, lunge_reach))
 	# A wall or the deck edge would stop the lunge before contact.
-	if run < maxf(0.5, distance - 1.5):
+	if run < maxf(0.5, distance - 1.5) and not airborne_lunge:
 		return false
 	if director and not director.request_token(self, "STRIDER_LUNGE"):
 		return false
-	state = State.WINDUP
-	_windup_total = maxf(WINDUP_MIN, WINDUP * difficulty.windup_scale)
-	timer = _windup_total
-	lunge_locked = false
 	lunge_dir = direction
 	lunge_dist = run
+	_begin_windup(victim, fx, maxf(WINDUP_MIN, lunge_windup * difficulty.windup_scale))
+	return true
+
+func _begin_windup(victim: Walker, fx: Effects, length: float) -> void:
+	state = State.WINDUP
+	_windup_total = length
+	timer = length
+	lunge_locked = false
 	_tagged = false
 	_aim(victim)
 	stance(CROUCH)
@@ -262,25 +298,36 @@ func _windup(victim: Walker, distance: float, fx: Effects) -> bool:
 	threat_label = "LUNGE"
 	threat_urgent = true
 	_audio(fx, "lock", -7, 1.18)
-	return true
 
 # Lead the player's flat velocity so straight-line strafing gets caught.
 func _aim(victim: Walker) -> void:
 	var offset := (victim.position - position).slide(Vector3.UP)
-	var lead := clampf(offset.length() / LUNGE_SPEED, 0.10, 0.42)
+	if airborne_lunge:
+		_aim_up(victim)
+		return
+	var lead := clampf(offset.length() / lunge_speed, 0.10, 0.42)
 	var predicted := offset + victim.velocity.slide(Vector3.UP) * lead
 	if predicted.length() < 0.05:
 		return
 	lunge_dir = predicted.normalized()
-	lunge_dist = _lunge_run(lunge_dir, clampf(predicted.length() + 5.0, 8.0, 19.0))
+	lunge_dist = _lunge_run(lunge_dir, clampf(predicted.length() + 5.0, 8.0, lunge_reach))
+
+# Lead a flyer in all three dimensions. The line drawn is the path it takes.
+func _aim_up(victim: Walker) -> void:
+	var offset := victim.position - position
+	var lead := clampf(offset.length() / lunge_speed, 0.10, 0.50)
+	var predicted := offset + victim.velocity * lead
+	predicted.y = clampf(predicted.y, 1.0, air_rise + 2.0)
+	lunge_dir = predicted.normalized()
+	lunge_dist = clampf(predicted.length() + 3.0, 8.0, lunge_reach + 5.0)
 
 func _release(fx: Effects) -> void:
 	if director:
 		director.release_token(self)
 	state = State.LUNGE
 	lunge_locked = false
-	facing = lunge_dir
-	timer = lunge_dist / LUNGE_SPEED
+	facing = _flat(lunge_dir)
+	timer = lunge_dist / lunge_speed
 	stance(1.0)
 	_rod.hide()
 	_set_edges(5.0)
@@ -295,7 +342,7 @@ func _check_hit() -> void:
 		var reach := (candidate.position - position).slide(Vector3.UP).length()
 		if reach < HIT_RADIUS and absf(candidate.chest().y - (position.y + BODY_CENTER)) < HIT_HEIGHT:
 			_tagged = true
-			incoming.emit(candidate, scaled_damage(LUNGE_DAMAGE))
+			incoming.emit(candidate, scaled_damage(lunge_damage))
 			return
 
 # Like clear_run(), but ignores cover the Strider is already standing on.

@@ -6,6 +6,10 @@ const MAX_TIER := 5
 const RANKS := ["C", "B", "A", "S"]
 const PAR_TIME := 75.0
 var path := SAVE
+# What a perfect score asks for. Longer modes set their own before recording.
+var par_time := PAR_TIME
+var damage_limit := 100.0
+var chain_goal := 8.0
 var highest_unlocked_tier := 0
 var selected_tier := 0
 var tier_stats := {}
@@ -27,11 +31,12 @@ static func blank() -> Dictionary:
 # Out of 100: damage avoided 40 (none taken = 40, a full 100 HP bar or more = 0),
 # core accuracy 30 (share of hits on Gold cores), pace 20 (full at PAR_TIME,
 # none at 2.5x par) and tech chains 10 (full at 8). S >= 85, A >= 70, B >= 50, else C.
-static func rank_for(elapsed: float, damage_taken: int, core_ratio: float, tech_chains: int) -> String:
-	var score := 40.0 * clampf(1.0 - damage_taken / 100.0, 0.0, 1.0)
+static func rank_for(elapsed: float, damage_taken: int, core_ratio: float, tech_chains: int,
+		par := PAR_TIME, damage_cap := 100.0, chains := 8.0) -> String:
+	var score := 40.0 * clampf(1.0 - damage_taken / damage_cap, 0.0, 1.0)
 	score += 30.0 * clampf(core_ratio, 0.0, 1.0)
-	score += 20.0 * clampf((2.5 * PAR_TIME - elapsed) / (1.5 * PAR_TIME), 0.0, 1.0)
-	score += 10.0 * clampf(tech_chains / 8.0, 0.0, 1.0)
+	score += 20.0 * clampf((2.5 * par - elapsed) / (1.5 * par), 0.0, 1.0)
+	score += 10.0 * clampf(tech_chains / chains, 0.0, 1.0)
 	if score >= 85.0:
 		return "S"
 	if score >= 70.0:
@@ -46,7 +51,7 @@ func select_tier(tier: int) -> void:
 func record_run_clear(tier: int, elapsed: float, damage_taken: int, core_ratio: float,
 		tech_chains: int) -> Dictionary:
 	tier = clampi(tier, 0, MAX_TIER)
-	var rank := rank_for(elapsed, damage_taken, core_ratio, tech_chains)
+	var rank := rank_for(elapsed, damage_taken, core_ratio, tech_chains, par_time, damage_limit, chain_goal)
 	var stats: Dictionary = tier_stats[tier]
 	var first: bool = stats.clears == 0
 	var best_time: bool = first or elapsed < stats.best_time

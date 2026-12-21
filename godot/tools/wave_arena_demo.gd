@@ -9,7 +9,7 @@ const Tape = preload("res://tools/arena_tape.gd")
 const Command = preload("res://player/command.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const HZ := 120
-const OUTRO := 204
+const OUTRO := 420
 var game: Practice
 var pilot: Pilot
 var tape := Tape.new()
@@ -68,7 +68,7 @@ func configure(args: PackedStringArray) -> bool:
 	tape.variation = int(args[2]) if args.size() > 2 else 5
 	goal = int(args[3]) if args.size() > 3 else 10
 	tape.tier = int(args[4]) if args.size() > 4 else 0
-	if goal < 1 or tape.tier < 0 or tape.tier > 5:
+	if goal < 1 or goal > 10 or tape.tier < 0 or tape.tier > 5:
 		return false
 	if FileAccess.file_exists(path + ".bin") or FileAccess.file_exists(path + ".csv"):
 		printerr("Use a fresh output name. This recording already exists.")
@@ -107,6 +107,7 @@ func begin() -> void:
 	game.set_process_input(false)
 	game.menu.select_mode(Pause.PracticeMode.ARENA)
 	game.menu.practice_tier = tape.tier
+	game.run_seed = tape.variation
 	game.menu.vsync = false
 	game.menu.quality = 0
 	if DisplayServer.get_name() != "headless":
@@ -212,9 +213,11 @@ func _physics_process(dt: float) -> bool:
 			tape.file.store_32(mark)
 	if ticks % 1200 == 0:
 		status()
-	if s.wave >= goal and s.breather_left > 0:
+	if game.run.state == game.run.State.CHOOSING:
+		last_kill = ticks
+	if (s.wave >= goal and s.breather_left > 0) or game.run.state == game.run.State.WON:
 		finished += 1
-	if finished >= OUTRO or game.reset_requested or ticks - last_kill > HZ * 60 or (replay and ticks == tape.ticks):
+	if finished >= OUTRO or game.run.state == game.run.State.LOST or ticks - last_kill > HZ * 60 or (replay and ticks == tape.ticks):
 		pending_exit = 0 if finished >= OUTRO else 1
 		if not frames:
 			finish(pending_exit)

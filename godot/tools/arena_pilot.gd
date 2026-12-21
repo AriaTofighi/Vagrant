@@ -41,6 +41,7 @@ var look_until := 0
 var lock_until := 0
 var aim_bias := Vector2.ZERO
 var blocked := false
+var reading := 0
 
 func _init(world: Practice, variation: int) -> void:
 	game = world
@@ -51,7 +52,7 @@ func _init(world: Practice, variation: int) -> void:
 func spot(e: Enemy) -> Vector3:
 	match e.archetype:
 		"SKITTERER": return e.position + UP * 0.94
-		"STRIDER": return e.position + UP * e.core.position.y
+		"STRIDER", "CONSTABLE": return e.position + UP * e.core.position.y
 		"WARDEN": return e.position + UP * (e as Warden).crown_height
 	return e.position
 
@@ -196,7 +197,7 @@ func check_danger(pos: Vector3, v: Vector3, radius: float, radial: Vector3, evas
 			danger = true
 			heading = gap.cross(UP).normalized() * orbit
 			dodge = true
-		if gap.length() < 11 and gap.y > -3.0 and e.archetype in ["STRIDER", "SKITTERER"]:
+		if gap.length() < 11 and gap.y > -3.0 and e.archetype in ["STRIDER", "SKITTERER", "CONSTABLE"]:
 			dodge = true
 
 func pick_anchor() -> void:
@@ -308,6 +309,8 @@ func look(at: Vector3, relative: Vector3, tracking: bool) -> float:
 # Plan at 12 Hz, reacquire at ~17 Hz, steer the camera and time input
 # edges at physics frequency. A confirmed kill frees attention immediately.
 func act() -> Command:
+	if game.run.halted():
+		return choose()
 	tick += 1
 	if tick % 7 == 1 or (focus and focus.hp <= 0):
 		scan()
@@ -351,4 +354,14 @@ func act() -> Command:
 		cmd.fire = false
 	cmd.fire_pressed = cmd.fire and not trigger
 	trigger = cmd.fire
+	return cmd
+
+# Read the cards for a moment, then take one at random.
+func choose() -> Command:
+	var cmd := Command.new()
+	mouse = Vector2.ZERO
+	reading += 1
+	if reading > 150 and not game.run.offer.is_empty():
+		cmd.choice = rng.randi_range(1, game.run.offer.size())
+		reading = 0
 	return cmd

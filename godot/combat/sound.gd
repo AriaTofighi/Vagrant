@@ -187,16 +187,20 @@ func motion(speed: float, taut: bool, thrust: float, pump: float, diving: bool, 
 			spatial("metal", machine.global_position, -21, &"Ambience")
 			_metal_delay = rng.randf_range(9, 21)
 
+# Settle the movement loops while the world stands still. Music keeps playing.
+func rest() -> void:
+	stop_warnings()
+	for bed: AudioStreamPlayer in beds.values():
+		bed.stop()
+		bed.volume_db = -80
+
 func clear() -> void:
 	_combat = 0
 	_flyby_delay = 0
 	for marker: AudioStreamPlayer in markers.values():
 		marker.stop()
-	stop_warnings()
 	for voice in local:
 		voice.stop()
 	for source in world:
 		source.stop()
-	for bed: AudioStreamPlayer in beds.values():
-		bed.stop()
-		bed.volume_db = -80
+	rest()

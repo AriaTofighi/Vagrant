@@ -22,15 +22,38 @@ Use the helpers in [course.gd](../godot/course.gd). Give each new drill a ground
 
 ## HUD
 
-Draw uppercase text directly over the scene with a single offset shadow in [hud.gd](../godot/ui/hud.gd). Use Barlow Semi Condensed ExtraBold Italic for all HUD text. Keep tabular digits on so the timer and counters stay aligned. Keep panel backgrounds transparent. Draw coloured bars without outlines or shadows.
+The HUD shows what the player needs for the next decision and hides everything else. Before adding a readout, check whether the world, a sound or an existing element already says it. Never show the same value twice.
 
-Use `words` for the corner displays and `viewport_text` for labels near the sight or a projected target. Both draw the font at its final pixel size and round the baseline to a whole pixel. Use `label_width` to measure the uppercase text at that same size before placing adjacent text. Scaling the canvas after Godot has drawn the letters can blur their edges, especially at fractional scales.
+Draw it in [hud.gd](../godot/ui/hud.gd) directly over the scene, without panels. Use Barlow Semi Condensed ExtraBold Italic, uppercase, with a single offset shadow and tabular digits. Full sentences, such as the Landlord's lines and upgrade descriptions, keep normal capitals. The upgrade and results screens in [run_screen.gd](../godot/ui/run_screen.gd) use the same typeface.
 
-- Use red for the health bar, warm white for current values, gold for available actions and personal bests, muted silver for secondary information, and coral for warnings. Keep cyan on physical route markers.
-- Group health, dash and hover at lower left. Keep ammunition and optional horizontal speed at lower right. Give current values larger type than labels and peaks.
-- Leave transparent gaps between segments, including in the empty track and damage trail. Each segment represents 10 HP or one round. Keep the magazine visible during a reload and use a separate strip for action progress.
-- Give the weapon silhouette a single offset shadow without an outline. If the reload key name needs more room, keep the silhouette and omit the weapon name.
-- Keep text shadows at 78% opacity. Place them directly below small labels and slightly to the right under large numbers.
-- Show movement results briefly above health. Keep the upper left clear in Free Practice. Reserve that space for timing and splits in Traversal Trial.
-- Keep aim and hit feedback in viewport coordinates. Calculate the shotgun spread radius from the camera and weapon. Place the grapple and hover indicators below that radius so the sight stays clear during zoom.
+### Color
+
+| Color | Meaning |
+| --- | --- |
+| Warm white | Information. Health, ammunition, names. |
+| Muted silver | Context for a nearby value, such as magazine size. |
+| Gold | Yours to use or take. Ready dashes, hover, salvage, tricks, exposed enemies. |
+| Coral | A threat or something critically low. Attacks, boss health, low health and ammunition. |
+
+Keep cyan on physical route markers.
+
+### Size
+
+Use `VALUE` (44) for health and ammunition, `TITLE` (24) for names and events, and `LABEL` (18) for support. Only a wave banner is larger. Enemy warnings use 20.
+
+### Placement
+
+- **Lower left:** health, shield and dash arrows. The last trick appears above them.
+- **Lower right:** weapon, rounds and magazine size. A thin strip appears only during a reload, swap or shotgun cycle. The reload key appears only when ammunition is low.
+- **Upper left:** wave number and enemies left. Traversal Trial uses this space for timing and splits.
+- **Top center:** boss health, then the Landlord.
+- **Under the sight:** release bars, then hover. The hover gauge is hidden at full charge, and it is the only one.
+
+### Rules
+
+- Draw every bar with `meter`. Bars lean with the italic type and show recent losses as a trail.
+- Mark larger enemies in view, and smaller ones only while they attack. Off-screen arrows are for attacks, salvage, a boss and the last four enemies.
+- Hide the HUD while the upgrade or results screen is open.
+- Use `words` for corner displays and `viewport_text` for labels near the sight or a projected target. Both draw at the final pixel size and round the baseline. Measure with `label_width` before placing adjacent text. Scaling text after it is drawn blurs it.
+- Keep aim and hit feedback in viewport coordinates. Calculate the shotgun spread from the camera and weapon, and keep gauges below that radius.
 - Use shapes as well as color. Armor hits have capped tips, a loaded hook closes into a smaller diamond, and the two release bars meet at maximum bonus.

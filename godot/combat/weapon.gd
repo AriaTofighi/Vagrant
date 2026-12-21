@@ -60,12 +60,17 @@ class Shot:
 var kind := Kind.CARBINE
 var action := Action.READY
 var cues: Array[Cue] = []
+# A run build can enlarge the magazines and speed up firing or handling.
+var capacities: Array[int] = CAPACITY.duplicate()
+var haste := 1.0
+var handling := 1.0
+var damage_scale := 1.0
 var _magazines: Array[int] = CAPACITY.duplicate()
 var unlimited := false:
 	set(enabled):
 		unlimited = enabled
 		if enabled:
-			_magazines = CAPACITY.duplicate()
+			_magazines = capacities.duplicate()
 			if reloading:
 				_end_reload()
 			_needs_chamber = false
@@ -75,7 +80,7 @@ var shells: int:
 var ammo: int:
 	get: return _magazines[kind]
 var capacity: int:
-	get: return CAPACITY[kind]
+	get: return capacities[kind]
 var _reload_queued := false
 var _pending_shot := false
 var _needs_chamber := false
@@ -122,6 +127,26 @@ func clear_requests() -> void:
 func wants_fire(cmd: Command) -> bool:
 	return cmd.fire or _pending_shot
 
+# Put rounds straight into the current gun. A trick cancels any reload in
+# progress and leaves the gun ready to fire. Returns the rounds added.
+func load_rounds(fraction: float) -> int:
+	var gained := mini(capacity - ammo, ceili(capacity * fraction))
+	if gained <= 0:
+		return 0
+	_magazines[kind] += gained
+	_reload_queued = false
+	if reloading:
+		_end_reload()
+	if kind == Kind.SHOTGUN:
+		_needs_chamber = false
+		_chamber_elapsed = 0.0
+	return gained
+
+func enlarge(sizes: Array[int]) -> void:
+	for slot in sizes.size():
+		_magazines[slot] = clampi(_magazines[slot] + sizes[slot] - capacities[slot], 0, sizes[slot])
+	capacities = sizes.duplicate()
+
 func _end_reload() -> void:
 	action = Action.READY
 	reload_time = 0.0
@@ -141,7 +166,7 @@ func _equip(next: Kind) -> void:
 
 func reset() -> void:
 	cues.clear()
-	_magazines = CAPACITY.duplicate()
+	_magazines = capacities.duplicate()
 	_equip(Kind.CARBINE)
 	switch_left = 0.0
 	_cooldowns.fill(0.0)
@@ -165,7 +190,7 @@ func _select_weapon(cmd: Command, entered_pad: int, dt: float) -> void:
 		switch_left = SWITCH_TIME
 		cues.append(Cue.EQUIP)
 	elif switching:
-		switch_left = maxf(0.0, switch_left - dt)
+		switch_left = maxf(0.0, switch_left - dt * handling)
 		if switch_left <= .000001:
 			switch_left = 0.0
 			action = Action.CYCLING if kind == Kind.SHOTGUN and cooldown > .000001 else Action.READY
@@ -182,13 +207,13 @@ func advance_action(cmd: Command, entered_pad: int, dt: float) -> void:
 	if action == Action.READY and cooldown <= .000001 and (_reload_queued or resume_chamber):
 		_begin_reload(resume_chamber)
 	if reloading:
-		_advance_reload(cmd, dt)
+		_advance_reload(cmd, dt * handling)
 	# A lever cycle can still be in progress when switching back to the shotgun.
 	if kind == Kind.SHOTGUN:
 		if action == Action.CHAMBERING:
-			_lever_cues(reload_time - (reload_duration - FINISH_TIME), FINISH_TIME, dt)
+			_lever_cues(reload_time - (reload_duration - FINISH_TIME), FINISH_TIME, dt * handling)
 		elif cooldown > 0.0:
-			_lever_cues(CYCLE - cooldown, CYCLE, dt)
+			_lever_cues(CYCLE - cooldown, CYCLE, dt * haste)
 
 func _begin_reload(resume_chamber: bool) -> void:
 	_reload_queued = false
@@ -295,6 +320,7 @@ func record(shot: Shot, impact: Impact, eye: Vector3, tune: Setup) -> void:
 	if kind == Kind.SHOTGUN:
 		var falloff := smoothstep(FULL_RANGE, FAR_RANGE, eye.distance_to(impact.point))
 		impact.damage = PELLET_DAMAGE * lerpf(1.0, FAR_SCALE, falloff)
+	impact.damage *= damage_scale
 	match impact.zone:
 		Zone.CORE:
 			impact.damage *= tune.weak_multiplier
@@ -336,7 +362,7 @@ func tick(dt: float, cmd: Command, shooter_id: int, eye: Vector3, view: Transfor
 	# Fire on the leading edge of a tick. Preserve sub-tick overshoot on bursts.
 	var ready_to_fire := action == Action.READY and cooldown <= 0.000001
 	for slot in _cooldowns.size():
-		_cooldowns[slot] -= dt
+		_cooldowns[slot] -= dt * haste
 		if slot != kind:
 			_cooldowns[slot] = maxf(0.0, _cooldowns[slot])
 	if action == Action.CYCLING and cooldown <= .000001:

@@ -131,18 +131,19 @@ Each milestone ends with something playable. Move on when its question has a goo
 - [x] Wave Arena, Free Practice and Traversal Trial
 - [ ] Finish the open checks listed in the [README](README.md#open-work-for-milestone-1)
 
-### 2 · Wave Arena run — next
+### 2 · Wave Arena run — built, ready to playtest
 
 **Do upgrades make you want one more run?** Test this in the arena we already have, before building new levels.
 
-- [ ] Make the air dangerous. Reduce the hover refund on kills, and let Skitterers and Striders reach low flyers.
-- [ ] Make tricks pay. Slingshots, wall skims and dive slides load part of the magazine, and chains pay more.
-- [ ] Shorten waves to 60–90 seconds, give each a theme, and reduce Warden health.
-- [ ] Offer one of three upgrades at the start and between waves, using the ten above.
-- [ ] Test salvage. A marked enemy in some waves carries a visible piece that you take on the kill.
-- [ ] Add a first set of Landlord taunts as text.
-- [ ] End on a boss wave with the first Agent, The Constable.
-- [ ] Add a results screen with time, rank and build. Connect the existing rank and save code.
+- [x] Make the air dangerous. Reduce the hover refund on kills, and let Skitterers and Striders reach low flyers.
+- [x] Make tricks pay. Slingshots, wall skims and dive slides load part of the magazine, and chains pay more.
+- [x] Shorten waves to 60–90 seconds, give each a theme, and reduce Warden health.
+- [x] Offer one of three upgrades at the start and after Waves 2, 4, 6 and 8, using the ten above.
+- [x] Test salvage. Marked enemies carry twelve visible pieces across the first nine waves.
+- [x] Add a first set of Landlord taunts as text.
+- [x] End on a boss wave with the first Agent, The Constable.
+- [x] Add a results screen with time, rank and build. Connect the existing rank and save code.
+- [ ] Playtest it. Tune the waves, upgrades and boss from what you find.
 
 **Done when** players can say how an upgrade changed the way they moved, and start another run without being asked.
 

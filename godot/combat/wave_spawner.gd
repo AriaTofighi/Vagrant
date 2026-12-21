@@ -1,8 +1,8 @@
 extends Node3D
 
-# Escalating grounded wave spawner with telegraphed Coral drop beacons,
+# Ten themed waves with a boss finish. Grounded wave spawner with telegraphed Coral drop beacons,
 # sector-spread ring spawning, wave-clear breathers + healing, and automatic
-# cleanup of defeated enemies across endless waves.
+# cleanup of defeated enemies.
 const Kit = preload("res://art/kit.gd")
 const Walker = preload("res://player/walker.gd")
 const Enemy = preload("res://combat/enemy.gd")
@@ -17,6 +17,21 @@ const BEACON_POOL := 16
 const BREATHER_SECONDS := 2.5
 const WAVE_HEAL := 30
 const SECTOR_COUNT := 6
+# One idea per wave, sized for 60-90 seconds. "alive" caps how many can be
+# active or incoming together.
+const WAVES := [
+	{"name": "Welcome party", "alive": 9, "roster": {"SKITTERER": 20, "WEAVER": 7, "STRIDER": 2}},
+	{"name": "Infestation", "alive": 14, "roster": {"SKITTERER": 42, "WEAVER": 6}},
+	{"name": "Neighbourhood watch", "alive": 11, "roster": {"KESTREL": 6, "WEAVER": 6, "SKITTERER": 20}},
+	{"name": "Stampede", "alive": 12, "roster": {"STRIDER": 8, "SKITTERER": 24}},
+	{"name": "Heavy handed", "alive": 12, "roster": {"WARDEN": 5, "WEAVER": 10, "SKITTERER": 18}},
+	{"name": "Airspace", "alive": 13, "roster": {"WEAVER": 18, "KESTREL": 7, "SKITTERER": 14}},
+	{"name": "Fumigation", "alive": 18, "roster": {"SKITTERER": 56, "STRIDER": 5, "WEAVER": 5}},
+	{"name": "Siege", "alive": 13, "roster": {"WARDEN": 6, "KESTREL": 6, "SKITTERER": 22}},
+	{"name": "All hands", "alive": 16, "roster": {"STRIDER": 5, "KESTREL": 4, "WARDEN": 3, "WEAVER": 9, "SKITTERER": 28}},
+	{"name": "The Constable", "alive": 10, "roster": {"CONSTABLE": 1, "SKITTERER": 30, "WEAVER": 8}},
+]
+const FINAL_WAVE := 10
 
 class PendingSpawn:
 	var archetype := ""
@@ -31,6 +46,11 @@ class PendingSpawn:
 	var paint: StandardMaterial3D
 
 var wave := 0
+var theme := ""
+# Varies spawn order and placement between runs. Zero is the fixed test run.
+var run_seed := 0
+# Salvage IDs waiting for a carrier. The next larger enemies pick them up.
+var cargo: Array[String] = []
 var total_kills := 0
 var remaining_in_wave := 0
 var breather_left := 0.0
@@ -103,6 +123,7 @@ func stop() -> void:
 	active = false
 	breather_left = 0.0
 	_queue.clear()
+	cargo.clear()
 	_spawn_cd = 0.0
 	remaining_in_wave = 0
 	for slot in _pending:
@@ -123,60 +144,51 @@ func pending_count() -> int:
 
 func _begin_next_wave() -> void:
 	wave += 1
-	_rng.seed = hash([wave, 9187])
+	_rng.seed = hash([wave, 9187, run_seed])
 	_queue = _build_roster(wave)
 	_spawn_cd = 0.0
 	remaining_in_wave = _queue.size() + pending_count() + live_enemies.size()
 	wave_started.emit(wave)
 
 func _build_roster(number: int) -> Array[String]:
+	var plan: Dictionary = WAVES[mini(number, FINAL_WAVE) - 1]
+	theme = plan.name
+	max_alive = plan.alive
 	var list: Array[String] = []
-	match number:
-		1:
-			max_alive = 7
-			# Opening drop: 4 Skitterers + 2 Weavers -> instant Crab Champions flow.
-			list.assign([
-				"SKITTERER", "SKITTERER", "SKITTERER", "SKITTERER", "WEAVER", "WEAVER",
-				"SKITTERER", "SKITTERER", "STRIDER", "SKITTERER", "SKITTERER",
-				"WEAVER", "WEAVER", "STRIDER",
-			])
-		2:
-			max_alive = 9
-			list.assign([
-				"SKITTERER", "SKITTERER", "SKITTERER", "SKITTERER", "SKITTERER",
-				"WEAVER", "WEAVER", "STRIDER",
-				"KESTREL", "SKITTERER", "SKITTERER", "SKITTERER", "SKITTERER",
-				"WEAVER", "WEAVER", "WARDEN",
-				"SKITTERER", "SKITTERER", "SKITTERER", "STRIDER",
-			])
-		3:
-			max_alive = 11
-			list.assign([
-				"SKITTERER", "SKITTERER", "SKITTERER", "SKITTERER", "SKITTERER", "SKITTERER",
-				"WEAVER", "WEAVER", "WEAVER", "STRIDER", "KESTREL",
-				"WARDEN", "SKITTERER", "SKITTERER", "SKITTERER", "SKITTERER", "SKITTERER",
-				"WEAVER", "WEAVER", "STRIDER", "KESTREL", "WARDEN",
-				"SKITTERER", "SKITTERER", "SKITTERER", "WEAVER",
-			])
-		_:
-			# Endless credit-budget escalation: ~50% fodder, ~22% projectile casters, ~28% elites.
-			var total := 24 + number * 6
-			max_alive = mini(14, 8 + number)
-			var elites: Array[String] = ["STRIDER", "KESTREL", "WARDEN"]
-			for i in range(total):
-				var roll := _rng.randf()
-				if roll < 0.50:
-					list.append("SKITTERER")
-				elif roll < 0.72:
-					list.append("WEAVER")
-				else:
-					list.append(elites[_rng.randi_range(0, elites.size() - 1)])
+	for archetype: String in plan.roster:
+		for i in int(plan.roster[archetype]):
+			list.append(archetype)
+	# Shuffle the reinforcements. An Agent always leads its own wave.
+	for i in range(list.size() - 1, 0, -1):
+		var other := _rng.randi_range(0, i)
+		var held := list[i]
+		list[i] = list[other]
+		list[other] = held
+	if list.has("CONSTABLE"):
+		list.erase("CONSTABLE")
+		list.push_front("CONSTABLE")
 	return list
+
+# An Agent's death ends its wave. The remaining machines shut down.
+func dismiss(fx: Effects) -> void:
+	_queue.clear()
+	for slot in _pending:
+		_hide_slot(slot)
+	for enemy in live_enemies.duplicate():
+		if not is_instance_valid(enemy):
+			continue
+		if enemy.hp > 0 and fx:
+			fx.burst(enemy.position + Vector3.UP, Vector3.UP, Kit.STEEL, 12)
+		if prune_callback.is_valid():
+			prune_callback.call(enemy)
+	live_enemies.clear()
+	_prune_queue.clear()
 
 func _telegraph_time(archetype: String) -> float:
 	match archetype:
 		"SKITTERER": return 0.90
 		"WEAVER": return 1.25
+		"CONSTABLE": return 2.6
 		_: return 1.45
 
 func _is_air(archetype: String) -> bool:
@@ -207,7 +219,10 @@ func tick(dt: float, players: Array[Walker], fx: Effects) -> void:
 		breather_left = maxf(0.0, breather_left - dt)
 		remaining_in_wave = 0
 		if breather_left <= 0.0:
-			_begin_next_wave()
+			if wave >= FINAL_WAVE:
+				active = false
+			else:
+				_begin_next_wave()
 		return
 
 	# Advance active spawn beacons.
@@ -252,7 +267,7 @@ func tick(dt: float, players: Array[Walker], fx: Effects) -> void:
 		breather_left = BREATHER_SECONDS
 		for walker in players:
 			if is_instance_valid(walker) and walker.health > 0:
-				walker.health = mini(100, walker.health + WAVE_HEAL)
+				walker.health = mini(walker.max_health, walker.health + WAVE_HEAL)
 				walker.hover_charge = 1.0
 		if fx:
 			fx.audio.play("slingshot", -12, &"Movement", 1.05)
@@ -347,6 +362,8 @@ func _materialize(slot: PendingSpawn, fx: Effects) -> void:
 	var enemy: Enemy = spawn_callback.call(archetype, pos)
 	if enemy == null:
 		return
+	if not cargo.is_empty() and not enemy.is_fodder and archetype != "CONSTABLE":
+		enemy.cargo = cargo.pop_front()
 	live_enemies.append(enemy)
 	enemy_spawned.emit(enemy)
 	if fx:

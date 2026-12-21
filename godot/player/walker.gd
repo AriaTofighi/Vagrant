@@ -20,11 +20,18 @@ enum Mode { GROUND, AIR, SLIDE, DASH, DIVE, MANTLE, HOVER }
 var mode := Mode.AIR
 var entity_id := 0
 var health := 100
+var max_health := 100
 var protection := 0.0
+# Temporary health from a run build. It absorbs damage before health does.
+var shield := 0
+var shield_left := 0.0
 var hook := Grapple.new()
 var sprinting := false
 var dash_started := false
 var dash_ready := true
+# Air dashes a run build adds beyond dash_ready, and how many remain.
+var extra_dashes := 0
+var spare_dashes := 0
 var dash_time := 0.0
 var dash_direction := Vector3.ZERO
 var dash_climb := 0.0
@@ -98,9 +105,24 @@ func _ready() -> void:
 func take_damage(amount: int, protection_duration := 0.45) -> bool:
 	if protection > 0 or health <= 0:
 		return false
-	health = maxi(0, health - amount)
+	var absorbed := mini(shield, amount)
+	shield -= absorbed
+	health = maxi(0, health - (amount - absorbed))
 	protection = protection_duration
 	return true
+
+func spend_dash() -> void:
+	if spare_dashes > 0:
+		spare_dashes -= 1
+	else:
+		dash_ready = false
+
+# A wall kick or fresh anchor gives back one dash. Landing restores them all.
+func restore_dash() -> void:
+	if dash_ready:
+		spare_dashes = mini(extra_dashes, spare_dashes + 1)
+	else:
+		dash_ready = true
 
 # A fall resets movement only. A new run also restores health.
 func reset() -> void:
@@ -125,6 +147,9 @@ func reset() -> void:
 	slide_started = false
 	set_low(false)
 	dash_ready = true
+	spare_dashes = extra_dashes
+	shield = 0
+	shield_left = 0.0
 	dash_started = false
 	sprinting = false
 	dash_time = 0.0
@@ -539,7 +564,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		elif not wall.is_zero_approx() and motion.wall_push > 0.0:
 			wall_jump(wall, wish, motion)
 			jump_number = Jump.WALL
-			dash_ready = true
+			restore_dash()
 			takeoff = true
 		elif motion.air_jump > 0.0 and dash_ready and cmd.jump:
 			# Preserve the original vertical jump on the scripted benchmark route.
@@ -557,7 +582,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			set_low(false)
 		else:
 			hook.disarm()
-			dash_ready = false
+			spend_dash()
 			if not diving:
 				mode = Mode.DASH
 	elif takeoff:
@@ -674,7 +699,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		if not axis.is_zero_approx():
 			pump_strength = smoothstep(0.0, 18.0, -velocity.slide(axis).y)
 	if not is_on_floor() and hook.take_dash_charge():
-		dash_ready = true
+		restore_dash()
 	if hook.active or mantling:
 		_wall_grace = 0.0
 	elif not is_on_floor() and is_on_wall() and usable_wall(get_wall_normal()):
@@ -718,6 +743,7 @@ func land() -> void:
 	_mantle_ready = false
 	hook.land()
 	dash_ready = true
+	spare_dashes = extra_dashes
 	dash_time = 0.0
 	dash_climb = 0.0
 

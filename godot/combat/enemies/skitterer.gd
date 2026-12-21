@@ -19,12 +19,19 @@ const WINDUP_TIME := 0.38
 const WINDUP_MIN := 0.28
 const RECOVER_TIME := 0.55
 const COOLDOWN_TIME := 1.10
+# A leap at a low flyer. It leads the target but cannot turn in the air, so
+# any change of direction after takeoff beats it.
+const LEAP_RISE := 11.0
+const LEAP_WINDUP := 0.50
+const LEAP_SPEED := 33.0
+const LEAP_HIT := 1.95
 const FLANK_MAX_RAD := deg_to_rad(18.0)
 const TURN_RATE := 14.0
 
 var state := State.SWARM
 var pounce_dir := Vector3.FORWARD
 var cooldown := 0.0
+var leaping := false
 var _flank_angle := 0.0
 var _scuttle := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -85,6 +92,7 @@ func _reset_state() -> void:
 	_tagged = false
 	_set_mandible_glow(1.4, 0.26)
 	shell.scale = Vector3.ONE
+	leaping = false
 
 func _stand_down() -> void:
 	state = State.SWARM
@@ -100,6 +108,19 @@ func _run_speed() -> float:
 	var scale := minf(1.0 / difficulty.windup_scale, RUN_BOOST_CAP) if difficulty else 1.0
 	return RUN_SPEED * scale
 
+# Horizontal and vertical launch speed to meet the target near the top of the arc.
+func _leap_velocity(victim: Walker) -> Vector3:
+	var rise := maxf(POUNCE_RISE, victim.position.y - position.y + 0.4)
+	var up := sqrt(2.0 * GRAVITY * rise)
+	var flight := up / GRAVITY
+	var ahead := (victim.position - position + victim.velocity * flight).slide(Vector3.UP)
+	return ahead / flight + Vector3.UP * up
+
+func _can_leap(victim: Walker, rise: float) -> bool:
+	if not hunts_air or victim.is_on_floor() or rise < POUNCE_RISE or rise > LEAP_RISE:
+		return false
+	return _leap_velocity(victim).slide(Vector3.UP).length() < LEAP_SPEED
+
 func think(dt: float, victim: Walker, fx: Effects) -> void:
 	cooldown = maxf(0.0, cooldown - dt)
 	var flat := (victim.position - position).slide(Vector3.UP)
@@ -109,10 +130,12 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 
 	match state:
 		State.SWARM:
-			if cooldown <= 0.0 and is_on_floor() and distance < POUNCE_RANGE and absf(rise) < POUNCE_RISE \
+			var leap := _can_leap(victim, rise)
+			if cooldown <= 0.0 and is_on_floor() and (leap or (distance < POUNCE_RANGE and absf(rise) < POUNCE_RISE)) \
 					and cover_line_clear(position + Vector3.UP * 0.7, victim.chest()):
 				state = State.WINDUP
-				timer = maxf(WINDUP_TIME * difficulty.windup_scale, WINDUP_MIN)
+				leaping = leap
+				timer = maxf((LEAP_WINDUP if leaping else WINDUP_TIME) * difficulty.windup_scale, WINDUP_MIN)
 				pounce_dir = flat.normalized() if distance > 0.05 else facing
 				facing = pounce_dir
 				_tagged = false
@@ -143,13 +166,20 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 				velocity.x = pounce_dir.x * POUNCE_SPEED
 				velocity.z = pounce_dir.z * POUNCE_SPEED
 				velocity.y = POUNCE_HOP
+				if leaping:
+					velocity = _leap_velocity(victim)
+					var reach := velocity.slide(Vector3.UP).limit_length(LEAP_SPEED)
+					velocity = Vector3(reach.x, velocity.y, reach.z)
+					timer = velocity.y / GRAVITY + 0.12
+					if reach.length_squared() > 0.01:
+						facing = reach.normalized()
 				shell.scale = Vector3(0.92, 1.08, 1.18)
 				if fx:
 					fx.audio.spatial("jump", position, -16, &"Enemies", 1.35)
 		State.POUNCE:
 			timer -= dt
 			_check_hit(victim)
-			if timer <= 0.0 or (is_on_wall() and velocity.length() > 1.0):
+			if timer <= 0.0 or (is_on_wall() and velocity.length() > 1.0 and not leaping):
 				state = State.RECOVER
 				timer = RECOVER_TIME * difficulty.recovery_scale
 				threat_urgent = false
@@ -192,7 +222,8 @@ func _check_hit(victim: Walker) -> void:
 		return
 	var offset := victim.chest() - (position + Vector3.UP * 0.65)
 	var flat := Vector2(offset.x, offset.z).length()
-	if flat <= HIT_RADIUS and absf(offset.y) <= HIT_HEIGHT:
+	var reach := LEAP_HIT if leaping else HIT_RADIUS
+	if flat <= reach and absf(offset.y) <= maxf(HIT_HEIGHT, reach):
 		_tagged = true
 		incoming.emit(victim, scaled_damage(POUNCE_DAMAGE))
 

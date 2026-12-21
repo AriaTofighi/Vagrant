@@ -5,7 +5,7 @@ extends SceneTree
 # - Spawns telegraphed Wave 1 enemies (SKITTERER + WEAVER)
 # - Verifies Weaver launches readable projectiles into the shared Volley pool
 # - Verifies player can attach grapple to an overhead arena canopy anchor
-# - Verifies Wave 1 -> Wave 2 progression (with STRIDER/KESTREL/WARDEN + heal)
+# - Verifies Wave 1 -> Wave 2 progression (with its theme + heal)
 # - Verifies clean switch back to Free Practice
 const Practice = preload("res://practice.gd")
 const Pause = preload("res://ui/pause.gd")
@@ -43,6 +43,13 @@ func step(cmd := Command.new()) -> void:
 	game.step_local(cmd, DT)
 	await physics_frame
 
+# Take the first card whenever the run offers one.
+func choose() -> void:
+	if game.run and game.run.state == game.run.State.CHOOSING:
+		var cmd := Command.new()
+		cmd.choice = 1
+		await step(cmd)
+
 func run_checks() -> void:
 	# 1. Switch into Wave Arena mode.
 	game.menu.select_mode(Pause.PracticeMode.ARENA)
@@ -52,6 +59,11 @@ func run_checks() -> void:
 
 	expect(game.arena != null, "arena created in ARENA mode")
 	expect(not game.course.is_inside_tree(), "floating course detached in ARENA mode")
+	expect(game.run.state == game.run.State.CHOOSING and game.run.offer.size() == 3, "offers three upgrades before Wave 1")
+	await step()
+	expect(game.run.elapsed == 0.0, "the world waits during a choice")
+	await choose()
+	expect(game.run.build.upgrades.size() == 1 and not game.run.halted(), "taking an upgrade starts the fight")
 	expect(game.wave_spawner != null and game.wave_spawner.active, "wave spawner active on start")
 	expect(game.wave_spawner.wave == 1, "starts on Wave 1")
 	expect(game.arena.swing_points.size() >= 12, "at least 12 grapple canopy anchors (%d)" % game.arena.swing_points.size())
@@ -170,12 +182,13 @@ func run_checks() -> void:
 		for enemy in game.enemies:
 			w2_types[enemy.archetype] = true
 	print("Wave 2 seen=%s live=%d" % [str(w2_types.keys()), game.enemies.size()])
-	expect(w2_types.has("STRIDER"), "Wave 2 spawns STRIDER (%s)" % str(w2_types.keys()))
+	expect(w2_types.has("SKITTERER") and w2_types.has("WEAVER"), "Wave 2 spawns its swarm (%s)" % str(w2_types.keys()))
 
 	# 6. Switch cleanly back to Free Practice mode.
 	game.menu.select_mode(Pause.PracticeMode.FREE)
 	game.reset()
 	await physics_frame
+	expect(game.run == null and game.motion.hover_kill_bonus == 0.25, "run tuning removed when returning to FREE")
 	expect(game.arena == null, "arena released when returning to FREE")
 	expect(game.wave_spawner == null, "wave spawner released when returning to FREE")
 	expect(game.course.is_inside_tree(), "floating course re-attached when returning to FREE")

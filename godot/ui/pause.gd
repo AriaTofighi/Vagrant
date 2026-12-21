@@ -22,7 +22,8 @@ const ENCOUNTER_NAMES := ["Full Triad", "Strider (Solo)", "Kestrel (Solo)", "War
 var show_ghost := true
 var show_speed := false
 var enemy_attacks := true
-const OPTIONS := ["show_ghost", "show_speed", "enemy_attacks", "immortal", "unlimited", "unlimited_hover", "instant_respawn", "practice_encounter",
+var taunts := true
+const OPTIONS := ["show_ghost", "show_speed", "enemy_attacks", "taunts", "immortal", "unlimited", "unlimited_hover", "instant_respawn", "practice_encounter",
 	"practice_tier", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale"]
 const AUDIO := ["Master", "Hitmarkers", "Weapons", "Impacts", "Movement", "Enemies", "Ambience", "Music"]
 const SETTINGS := ["distance", "shoulder",
@@ -76,6 +77,7 @@ var options := VBoxContainer.new()
 var enemy_attacks_row: Control
 var instant_respawn_row: Control
 var squad_row: Control
+var taunts_row: Control
 var restart := Button.new()
 var mode_hint: Label
 
@@ -149,6 +151,7 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	options.add_child(equipment)
 	check(equipment, "Unlimited ammunition", self, "unlimited")
 	instant_respawn_row = check(equipment, "Respawn enemies immediately", self, "instant_respawn")
+	taunts_row = check(equipment, "Landlord taunts", self, "taunts")
 	var tiers: Array[String] = []
 	for level in DifficultyProfile.MAX_TIER + 1:
 		tiers.append(DifficultyProfile.label(level))
@@ -259,6 +262,8 @@ func select_mode(index: int) -> void:
 		instant_respawn_row.visible = is_free
 	if squad_row:
 		squad_row.visible = is_free
+	if taunts_row:
+		taunts_row.visible = is_arena
 	restart.text = "Restart Wave Arena" if is_arena else "Reset targets and resume"
 
 func open(from_home: bool) -> void:

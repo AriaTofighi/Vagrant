@@ -1,9 +1,10 @@
 extends RefCounted
 
-# Version 1. Little endian, 120 Hz. Header (24 bytes), then one record
+# Version 2. The weapon byte also holds an upgrade choice in its high bits.
+# Little endian, 120 Hz. Header (24 bytes), then one record
 # per tick (19 bytes) interleaved with a state fingerprint every second.
 const Command = preload("res://player/command.gd")
-const MAGIC := "VGR1"
+const MAGIC := "VGR2"
 const HEADER := 24
 const ACTIONS := [
 	"jump", "jump_held", "dash_pressed", "slide_pressed", "slide_held",
@@ -48,7 +49,7 @@ func write(cmd: Command, mouse: Vector2) -> void:
 	for i in ACTIONS.size():
 		mask |= int(cmd.get(ACTIONS[i])) << i
 	file.store_16(mask)
-	file.store_8(cmd.weapon_slot)
+	file.store_8(cmd.weapon_slot | cmd.choice << 4)
 
 func read(game) -> Command:
 	var cmd := Command.new()
@@ -57,7 +58,9 @@ func read(game) -> Command:
 	var mask := file.get_16()
 	for i in ACTIONS.size():
 		cmd.set(ACTIONS[i], bool(mask & (1 << i)))
-	cmd.weapon_slot = file.get_8()
+	var picks := file.get_8()
+	cmd.weapon_slot = picks & 15
+	cmd.choice = picks >> 4
 	return cmd
 
 func close(recorded: int) -> void:

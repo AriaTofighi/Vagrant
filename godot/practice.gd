@@ -30,15 +30,25 @@ const Skitterer = preload("res://combat/enemies/skitterer.gd")
 const Weaver = preload("res://combat/enemies/weaver.gd")
 const GroundedArena = preload("res://grounded_arena.gd")
 const WaveSpawner = preload("res://combat/wave_spawner.gd")
+const Constable = preload("res://combat/enemies/constable.gd")
+const ArenaRun = preload("res://run/arena_run.gd")
+const RunScreen = preload("res://ui/run_screen.gd")
 # Spawn points relative to course.combat_offset.
 const STRIDER_SPAWN := Vector3(-10, 0.01, -86)
 const WARDEN_SPAWN := Vector3(8, 0.01, -98)
 # Two metres behind the plan's point keeps the first Kestrel clear of the crown arch.
 const KESTREL_SPAWNS: Array[Vector3] = [Vector3(0, 16.0, -110), Vector3(-18, 18.0, -80)]
 const CLEAR_BEAT := 1.2
+# Wave Arena moves quickly, so its Wardens fall faster than in Free Practice.
+const ARENA_WARDEN_HP := 800
 var trial: Trial
 var arena: GroundedArena = null
 var wave_spawner: WaveSpawner = null
+var run: ArenaRun = null
+var screen := RunScreen.new()
+# Live runs draw a new seed. Tools set their own so a run can be repeated.
+var run_seed := 0
+var _choice := 0
 var range_root := Node3D.new()
 var _pad_homes: Array[Vector3] = []
 
@@ -106,7 +116,7 @@ func _ready() -> void:
 	add_child(hazards)
 	hazards.process_mode = Node.PROCESS_MODE_PAUSABLE
 	hazards.fx = fx
-	hazards.incoming.connect(hurt)
+	hazards.incoming.connect(hurt.bind("WARDEN"))
 	director.difficulty = active_difficulty
 	if course.benchmark_runway:
 		add_target(Target.Kind.PLATE, Vector3(-5, 4, -9), range_root)
@@ -131,7 +141,7 @@ func _ready() -> void:
 			range_plate(at, 1.7 if distance == 16 else 2.4)
 	for at in course.lane_plates:
 		add_target(Target.Kind.PLATE, at, range_root)
-	projectiles.incoming.connect(hurt)
+	projectiles.incoming.connect(hurt.bind("WEAVER"))
 	var overlay := CanvasLayer.new()
 	add_child(overlay)
 	hud.player = player
@@ -141,6 +151,10 @@ func _ready() -> void:
 	hud.controls = controls
 	hud.motion = motion
 	overlay.add_child(hud)
+	overlay.add_child(screen)
+	screen.picked.connect(func(index: int) -> void: _choice = index + 1)
+	screen.retry.connect(func() -> void: reset_requested = true)
+	screen.leave.connect(show_home)
 	overlay.add_child(menu)
 	menu.build(tune, motion, controls, load_saved_settings)
 	menu.resume.connect(close_settings)
@@ -199,7 +213,7 @@ func start_practice(index: int) -> void:
 	reset()
 	cam.update_fov(tune)
 	hud.show()
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	update_mouse()
 
 func register_player(body: Walker) -> void:
 	# A benchmark temporarily detaches and then restores this whole subtree.
@@ -261,6 +275,10 @@ func _attach_world(use_arena: bool) -> void:
 			wave_spawner.spawn_callback = _spawn_wave_enemy
 			wave_spawner.prune_callback = _prune_wave_enemy
 			add_child(wave_spawner)
+		if run == null:
+			run = ArenaRun.new(self)
+			run.attach()
+			hud.run = run
 		wave_spawner.ground_points = arena.ground_spawn_points
 		wave_spawner.air_points = arena.air_spawn_points
 		for i in pads.size():
@@ -272,6 +290,10 @@ func _attach_world(use_arena: bool) -> void:
 		encounter = -1
 		encounter_tier = -1
 	else:
+		if run != null:
+			run.release()
+			run = null
+			hud.run = null
 		if wave_spawner != null:
 			wave_spawner.stop()
 			remove_child(wave_spawner)
@@ -301,13 +323,18 @@ func _spawn_wave_enemy(archetype: String, at: Vector3) -> Enemy:
 		"STRIDER": enemy = Strider.new()
 		"KESTREL": enemy = Kestrel.new()
 		"WARDEN": enemy = Warden.new()
+		"CONSTABLE": enemy = Constable.new()
 		_: return null
 	enemy.entity_id = _next_entity_id
 	_next_entity_id += 1
 	enemy.volley_pool = projectiles
 	add_child(enemy)
+	enemy.hunts_air = true
 	enemy.spawn(at, active_difficulty, director, hazards, arena.combat_arena_bounds(), arena.chase_obstacles)
-	enemy.incoming.connect(hurt)
+	if archetype == "WARDEN":
+		enemy.base_hp = ARENA_WARDEN_HP
+		enemy.apply_difficulty(active_difficulty)
+	enemy.incoming.connect(hurt.bind(archetype))
 	enemy.reset_physics_interpolation()
 	targets.append(enemy)
 	enemies.append(enemy)
@@ -442,6 +469,7 @@ func open_settings() -> void:
 	if player.health > 0:
 		reset_requested = false
 	get_tree().paused = true
+	screen.hide()
 	if at_home:
 		home.hide()
 	hud.hide()
@@ -461,7 +489,8 @@ func close_settings(to_main := false) -> void:
 		home.show_main(true)
 		return
 	hud.show()
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	screen.visible = screen.is_open()
+	update_mouse()
 	var want_trial := menu.practice_mode == Pause.PracticeMode.TRAVERSAL
 	var want_arena := menu.practice_mode == Pause.PracticeMode.ARENA
 	if (trial != null) != want_trial or (arena != null) != want_arena:
@@ -470,6 +499,13 @@ func close_settings(to_main := false) -> void:
 		trial.show_ghost = menu.show_ghost
 	else:
 		configure_practice()
+
+# Free the cursor for a choice or the results. Capture it for play.
+func update_mouse() -> void:
+	if automated or at_home or menu.visible:
+		return
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if screen.is_open() else Input.MOUSE_MODE_CAPTURED
+	controls.clear()
 
 func configure_practice(restart := false) -> void:
 	hud.invulnerable = not trial and menu.immortal and not automated
@@ -481,11 +517,17 @@ func configure_practice(restart := false) -> void:
 		director.difficulty = active_difficulty
 		tune.front_multiplier = active_difficulty.armor_multiplier
 		tune.weak_multiplier = active_difficulty.weak_multiplier
-		restart = restart or menu.reset_targets
-		menu.reset_targets = false
-		if restart and wave_spawner != null:
+		if menu.reset_targets:
+			menu.reset_targets = false
+			if not restart:
+				reset()
+				return
+		if restart and run != null:
 			reset_targets()
-			wave_spawner.start()
+			if not automated:
+				run_seed = randi()
+			run.begin()
+		run.landlord.enabled = menu.taunts
 		update_combat()
 		return
 	if uses_legacy():
@@ -561,6 +603,12 @@ func _input(event: InputEvent) -> void:
 		return
 	if at_home or menu.visible:
 		return
+	if screen.is_open():
+		if event is InputEventKey:
+			screen.key(event)
+			if controls.event_code(event) == controls.bindings["Reset"] and event.pressed and not event.echo:
+				reset_requested = true
+		return
 	if event is InputEventMouseMotion:
 		cam.look(event.screen_relative, tune)
 		return
@@ -578,6 +626,7 @@ func close_trial() -> void:
 
 func reset() -> void:
 	reset_requested = false
+	_choice = 0
 	_retry = Transform3D.IDENTITY
 	hud.peak_speed = 0.0
 	_snap_delay = 0.0
@@ -621,9 +670,10 @@ func reset() -> void:
 	cam.reset_physics_interpolation()
 	fx.clear()
 	configure_practice(true)
-	player.health = 100
+	player.health = player.max_health
 	player.protection = 0.5
 	hud.hurt = 0.0
+	update_mouse()
 
 func reset_view() -> void:
 	cam.reset(player.position)
@@ -635,16 +685,19 @@ func reset_view() -> void:
 		cam.pitch = deg_to_rad(-1.0)
 		cam.place()
 
-func hurt(victim: Walker, amount: int) -> void:
+func hurt(victim: Walker, amount: int, source := "") -> void:
 	if victim == player and not trial and menu.immortal:
 		return
 	var protection := 0.45 if uses_legacy() else active_difficulty.player_protection
+	var before := victim.health
 	if not victim.take_damage(amount, protection) or victim != player:
 		return
 	hud.hurt = 0.24
 	model.flinch()
 	fx.audio.play("hurt", -10, &"Enemies")
-	if victim.health == 0:
+	if run:
+		run.on_hurt(before - victim.health, source)
+	elif victim.health == 0:
 		reset_requested = true
 
 func _physics_process(dt: float) -> void:
@@ -654,7 +707,10 @@ func _physics_process(dt: float) -> void:
 		reset()
 	if trial and trial.finished:
 		return
-	step_local(controls.snapshot(), dt)
+	var cmd := controls.snapshot()
+	cmd.choice = _choice
+	_choice = 0
+	step_local(cmd, dt)
 
 # Live input and the scripted practice routes use the same fixed-step driver.
 # Prepare the capsule and camera together before capturing the pre-move aim.
@@ -663,6 +719,9 @@ func step_local(cmd: Command, dt: float) -> void:
 	local_sequence += 1
 	cmd.tick = simulation_tick
 	cmd.sequence = local_sequence
+	if run and run.halted():
+		run.advance_halted(cmd)
+		return
 	cmd.yaw = cam.yaw
 	var was_low := player.low
 	player.prepare_posture(cmd, dt)
@@ -688,11 +747,16 @@ func step_local(cmd: Command, dt: float) -> void:
 		body.protection = maxf(0, body.protection - dt)
 	fx.tick(dt)
 	var before := player.velocity.slide(Vector3.UP).length()
+	var diving := player.diving
+	if run:
+		run.before_move()
 	player.step(cmd, motion, tune, dt)
 	if trial and player.position.y < Trial.Route.START.y - 28.0 and not player.hook.active:
 		reset()
 		return
 	hud.track_tech(before, dt)
+	if run:
+		run.after_move(diving, dt)
 	_preview_delay = maxf(0.0, _preview_delay - dt)
 	if player.hook.preview_acquired and _preview_delay <= 0.0:
 		fx.audio.play("anchor", -32, &"Movement", 1.35)
@@ -762,6 +826,8 @@ func step_local(cmd: Command, dt: float) -> void:
 	if _combat_active:
 		hazards.tick(dt, players)
 	projectiles.tick(dt, players)
+	if run:
+		run.after_combat(dt)
 	for bolt in projectiles.bolts:
 		if bolt.ttl <= 0:
 			continue
@@ -865,6 +931,8 @@ func update_equipment(cmd: Command, dt: float) -> void:
 
 func fire_weapon(cmd: Command, dt: float) -> void:
 	var view := Transform3D(cam.aim, cam.global_position)
+	if run:
+		run.before_shot()
 	var shot := weapon.tick(dt, cmd, player.entity_id, cam.eye, view, model.muzzle(),
 		get_world_3d().direct_space_state, tune)
 	if not shot:
@@ -880,6 +948,8 @@ func fire_weapon(cmd: Command, dt: float) -> void:
 				kills += 1
 		var refund := minf(motion.hover_damage_cap, dealt * motion.hover_damage_rate) + kills * motion.hover_kill_bonus
 		player.add_hover_charge(refund)
+		if run:
+			run.after_shot(shot)
 	shot_fired.emit(shot)
 	present_shot(shot)
 
