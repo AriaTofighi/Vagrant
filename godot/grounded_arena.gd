@@ -1,6 +1,6 @@
 extends Node3D
 
-# Grounded 120 x 120 m sculpted valley/bowl combat arena with no void pits.
+# Grounded 148 x 148 m sculpted valley/bowl combat arena with no void pits.
 # Keeps a wide paved central basin for fast kiting, four gentle downhill-slide
 # ramps up to elevated perimeter terraces, angled octagonal wall-kick rims,
 # tactical cover, and a dense overhead grapple canopy tethered to tall pylons.
@@ -9,14 +9,14 @@ const Architecture = preload("res://art/architecture.gd")
 const Dawn = preload("res://art/dawn.gdshader")
 const DeckSurface = preload("res://art/deck.gdshader")
 
-const ARENA_HALF := 58.0
+const ARENA_HALF := 74.0
 const BASIN_HALF := 32.0
 const RAMP_HALF_WIDTH := 14.0
 const RAMP_RUN := 16.0
 const TERRACE_Y := 4.5
 const RIM_HEIGHT := 9.0
-const MAP_START := Vector2(-64.0, -64.0)
-const MAP_SIZE := Vector2(128.0, 128.0)
+const MAP_START := Vector2(-80.0, -80.0)
+const MAP_SIZE := Vector2(160.0, 160.0)
 const TEXELS := 4
 
 var architecture := Architecture.new()
@@ -132,11 +132,11 @@ func _build_valley_floor() -> void:
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ground)
 
-	# Stepped outer apron surrounding the 124 x 124 m citadel walls.
+	# Stepped outer apron surrounding the 156 x 156 m citadel walls.
 	for i in range(4):
 		var angle := i * PI * 0.5
 		var frame := Basis(Vector3.UP, angle)
-		var apron := Kit.box(self, frame * Vector3(0, 1.4, -76), Vector3(148, 3.2, 28), Color("3c3f52"))
+		var apron := Kit.box(self, frame * Vector3(0, 1.4, -92), Vector3(180, 3.2, 28), Color("3c3f52"))
 		apron.rotation.y = angle
 		apron.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -227,6 +227,11 @@ func _build_bowl_decks() -> void:
 			_solid_box(Vector3(sx * 23.0, 1.2, sz * 47.0), Vector3(18.0, 2.8, 30.0), Color("282c3f"))
 			_solid_box(Vector3(sx * 47.0, 1.2, sz * 23.0), Vector3(30.0, 2.8, 18.0), Color("282c3f"))
 
+	# Extend the terraces out to 78 m. Keep the ramps and central encounter compact.
+	for side: float in [-1.0, 1.0]:
+		_deck(Vector3(0, TERRACE_Y, side * 70), 156, 16)
+		_deck(Vector3(side * 70, TERRACE_Y, 0), 16, 124)
+
 	# Subtle basin center target ring & cardinal guide lines.
 	for side: float in [-1.0, 1.0]:
 		Kit.box(self, Vector3(0, 0.02, side * 12.0), Vector3(24.0, 0.02, 0.22), Kit.GOLD, 0.85)
@@ -237,10 +242,10 @@ func _build_perimeter_rim() -> void:
 	# Players can wall-skim smoothly around the entire perimeter at 30+ m/s.
 	var rim_y := TERRACE_Y + RIM_HEIGHT * 0.5
 	var cardinal_segments := [
-		[Vector3(0, rim_y, -59.0), Vector3(72.0, RIM_HEIGHT, 2.0), 0.0],
-		[Vector3(0, rim_y, 59.0), Vector3(72.0, RIM_HEIGHT, 2.0), 0.0],
-		[Vector3(59.0, rim_y, 0), Vector3(2.0, RIM_HEIGHT, 72.0), 0.0],
-		[Vector3(-59.0, rim_y, 0), Vector3(2.0, RIM_HEIGHT, 72.0), 0.0],
+		[Vector3(0, rim_y, -75.0), Vector3(104.0, RIM_HEIGHT, 2.0), 0.0],
+		[Vector3(0, rim_y, 75.0), Vector3(104.0, RIM_HEIGHT, 2.0), 0.0],
+		[Vector3(75.0, rim_y, 0), Vector3(2.0, RIM_HEIGHT, 104.0), 0.0],
+		[Vector3(-75.0, rim_y, 0), Vector3(2.0, RIM_HEIGHT, 104.0), 0.0],
 	]
 	for seg: Array in cardinal_segments:
 		var wall := _wall_with_kick_rails(seg[0], seg[1], seg[2])
@@ -248,7 +253,7 @@ func _build_perimeter_rim() -> void:
 		_containment_wall(seg[0], seg[1], seg[2])
 
 	# 4 diagonal corner bevel walls closing the octagon cleanly.
-	var bevel_dist := 47.5
+	var bevel_dist := 63.5
 	var bevel_len := 34.0
 	for sx: float in [-1.0, 1.0]:
 		for sz: float in [-1.0, 1.0]:
@@ -278,6 +283,11 @@ func _wall_with_kick_rails(at: Vector3, size: Vector3, yaw := 0.0) -> StaticBody
 	return body
 
 func _build_tactical_cover() -> void:
+	# Staggered windbreaks leave a continuous fast lane against the rim.
+	for side: float in [-1.0, 1.0]:
+		_cover(Vector3(58 * side, TERRACE_Y + 1.6, 24 * side), Vector3(3, 3.2, 9))
+		_cover(Vector3(-24 * side, TERRACE_Y + 1.6, 58 * side), Vector3(9, 3.2, 3))
+
 	# Two low central flank ribs (jump/mantle over shockwaves & projectile fans).
 	for side: float in [-1.0, 1.0]:
 		_cover(Vector3(side * 13.0, 0.85, 0.0), Vector3(2.2, 1.7, 7.5))
@@ -312,7 +322,7 @@ func _build_grapple_canopy() -> void:
 	var pylon_tops: Array[Vector3] = []
 	for i in range(8):
 		var angle := i * TAU / 8.0 + PI / 8.0
-		var radius := 57.5
+		var radius := 75.0
 		var base := Vector3(cos(angle) * radius, TERRACE_Y, sin(angle) * radius)
 		var pylon_h := 19.0
 		var body := solid(base + Vector3.UP * (pylon_h * 0.5), Vector3(2.4, pylon_h, 2.4))
@@ -342,14 +352,14 @@ func _build_grapple_canopy() -> void:
 
 	# 4. Eight outer ring tethered sky-beacons (Gold).
 	var outer_beacons := [
-		Vector3(38.0, 19.0, 38.0),
-		Vector3(-38.0, 19.0, 38.0),
-		Vector3(38.0, 19.0, -38.0),
-		Vector3(-38.0, 19.0, -38.0),
-		Vector3(44.0, 18.0, 0),
-		Vector3(-44.0, 18.0, 0),
-		Vector3(0, 18.0, 44.0),
-		Vector3(0, 18.0, -44.0),
+		Vector3(49.0, 19.0, 49.0),
+		Vector3(-49.0, 19.0, 49.0),
+		Vector3(49.0, 19.0, -49.0),
+		Vector3(-49.0, 19.0, -49.0),
+		Vector3(57.0, 18.0, 0),
+		Vector3(-57.0, 18.0, 0),
+		Vector3(0, 18.0, 57.0),
+		Vector3(0, 18.0, -57.0),
 	]
 	for at: Vector3 in outer_beacons:
 		_tethered_anchor(at, Kit.GOLD, pylon_tops)
@@ -404,7 +414,7 @@ func _tethered_anchor(at: Vector3, color: Color, pylon_tops: Array[Vector3]) -> 
 		Kit.span(cable, at + Vector3.UP * 0.9, sorted[i], 0.11)
 
 func _build_spawn_points() -> void:
-	# 24 clean, obstacle-free ground spawn points (basin + elevated terraces).
+	# 32 clean, obstacle-free ground spawn points (basin + elevated terraces).
 	ground_spawn_points = [
 		# Central basin ring (y = 0)
 		Vector3(0, 0.02, -22), Vector3(0, 0.02, 22), Vector3(-22, 0.02, 0), Vector3(22, 0.02, 0),
@@ -418,6 +428,10 @@ func _build_spawn_points() -> void:
 		Vector3(-46, TERRACE_Y + 0.02, -38), Vector3(46, TERRACE_Y + 0.02, -38),
 		Vector3(-46, TERRACE_Y + 0.02, 38), Vector3(46, TERRACE_Y + 0.02, 38),
 	]
+	for side: float in [-1.0, 1.0]:
+		for lane: float in [-12.0, 12.0]:
+			ground_spawn_points.append(Vector3(side * 66, TERRACE_Y + 0.02, lane))
+			ground_spawn_points.append(Vector3(lane, TERRACE_Y + 0.02, side * 66))
 	# 12 aerial spawn points clear of arches and pylons.
 	air_spawn_points = [
 		Vector3(0, 14.0, -34), Vector3(0, 14.0, 34), Vector3(-34, 14.0, 0), Vector3(34, 14.0, 0),

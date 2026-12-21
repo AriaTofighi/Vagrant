@@ -45,6 +45,8 @@ var _leg_bones: Array[int] = []
 var _mortar_bone := -1
 var _back_core: CollisionShape3D
 var _crown_core: CollisionShape3D
+var crown_height: float:
+	get: return _crown_core.position.y
 
 func _build() -> void:
 	archetype = "WARDEN"

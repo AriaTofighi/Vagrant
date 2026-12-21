@@ -12,9 +12,13 @@ Vagrant is a movement shooter set on floating islands. Swing through the arches,
 
 ## Practice
 
-Select **Practice** from the main menu. Choose **Free Practice** or **Traversal Trial**. Use the mouse or the arrow keys and Enter. The menu remembers your last choice. Solo and Multiplayer are not available yet.
+Select **Practice** from the main menu. Choose **Wave Arena**, **Free Practice** or **Traversal Trial**. Use the mouse or the arrow keys and Enter. The menu remembers your last choice. Solo and Multiplayer are not available yet.
 
 Open **Settings** to adjust controls, camera, display, audio, or practice options. During a run, press **Esc** to pause. Select **Resume** to continue or **Main Menu** to leave the run. You can also change modes under **Practice → Mode** while paused. This restarts the course when you resume.
+
+**Wave Arena** starts in a grounded bowl with a 148 m span. Kite Skitterers through the basin, use the four ramps to reach the outer terraces, and catch the overhead beacons to get above a Weaver volley. The outer walls give you room to skim, reload and turn back into the fight. Clearing a wave restores up to 30 HP and refills hover. You have 2.5 seconds before the next wave.
+
+Watch the AI clear ten waves in one life with **Watch Wave Arena.cmd** on Windows or `sh tools/watch_arena.sh` on Linux and macOS. The [Wave Arena pilot and replay guide](docs/arena-pilot.md) explains how to record new attempts and render highlights in Godot 4.8.
 
 **Free Practice** has no timer. Enemy attacks start over the far combat deck. Turn off **Enemy attacks** to practice across the entire arena with passive targets. You can also enable invulnerability, unlimited ammunition, unlimited hover and immediate enemy respawns. Choose the squad under **Encounter**: **Full Triad** (default), **Strider (Solo)**, **Kestrel (Solo)**, **Warden (Solo)** or **Crossfire Squad** (one Strider, two Kestrels and one Warden). **Clearance Tier** runs from **Tier 0 · Standard** to **Tier 5 · Vagrant Protocol**. Higher tiers shorten windups and recoveries, track faster, shorten your hit protection and add one upgrade per enemy. Changing either list rebuilds the squad when you resume. After the last enemy falls, the squad returns after 1.2 seconds, or on the next tick with immediate respawns. Select **Reset targets and resume** to restore all targets without moving your character.
 

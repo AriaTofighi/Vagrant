@@ -70,6 +70,8 @@ var unlimited := false:
 				_end_reload()
 			_needs_chamber = false
 			_chamber_elapsed = 0.0
+var shells: int:
+	get: return _magazines[Kind.SHOTGUN]
 var ammo: int:
 	get: return _magazines[kind]
 var capacity: int:

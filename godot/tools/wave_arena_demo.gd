@@ -1,280 +1,238 @@
 extends SceneTree
 
-# Rendered showcase recorder for Grounded Wave Arena mode.
-# Drives fixed 120 Hz step_local() strictly inside _physics_process() so
-# CharacterBody3D.move_and_slide() uses the exact 1/120 s physics delta!
-# Captures 220 frames (11.0 s @ 20 FPS, 6 ticks per frame) + 4 PNG keyframes.
+# Opt-in offline driver. The only way to advance is a normal player step.
+# Usage and the video pipeline are documented in docs/arena-pilot.md.
 const Practice = preload("res://practice.gd")
 const Pause = preload("res://ui/pause.gd")
+const Pilot = preload("res://tools/arena_pilot.gd")
+const Tape = preload("res://tools/arena_tape.gd")
 const Command = preload("res://player/command.gd")
-const Enemy = preload("res://combat/enemy.gd")
-const DT := 1.0 / 120.0
-const TICKS_PER_FRAME := 6
-const TOTAL_FRAMES := 220
-const OUT_DIR := "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/eef42558-9b54-4fd4-99a5-ab74ee951d00/scratch/wave_demo_frames"
-const ARTIFACT_DIR := "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/eef42558-9b54-4fd4-99a5-ab74ee951d00"
-
+const Weapon = preload("res://combat/weapon.gd")
+const HZ := 120
+const OUTRO := 204
 var game: Practice
-var ready_to_run := false
-var tick_index := 0
-var frame := 0
-var need_capture := false
-var done := false
-var start_ms := 0
-var saved_overview := false
-var saved_projectiles := false
-var saved_grapple := false
-var saved_wave2 := false
-var _hook_target := Vector3(0, 16.6, 0)
-var _wave2_started := false
-var _did_shotgun_swap := false
+var pilot: Pilot
+var tape := Tape.new()
+var events: FileAccess
+var replay := false
+var running := false
+var ticks := 0
+var goal := 10
+var shots := 0
+var hits := 0
+var damage := 0
+var moves := {}
+var last_kill := 0
+var total := 0
+var start := Time.get_ticks_msec()
+var finished := 0
+var cuts := []
+var view: SubViewport
+var frames: FileAccess
+var count := 0
+var pending_exit := -1
 
 func _initialize() -> void:
-	Engine.physics_ticks_per_second = 120
-	DirAccess.make_dir_recursive_absolute(OUT_DIR)
-	DirAccess.make_dir_recursive_absolute(ARTIFACT_DIR)
+	Engine.physics_ticks_per_second = HZ
 	call_deferred("begin")
 
+func configure(args: PackedStringArray) -> bool:
+	if args.size() < 2 or args[0] not in ["run", "replay", "render"]:
+		return false
+	var path := args[1]
+	replay = args[0] != "run"
+	if replay:
+		if not tape.open_replay(path + ".bin"):
+			printerr("Missing, truncated or incompatible recording ", path)
+			return false
+		goal = tape.goal
+		if args[0] == "render":
+			if args.size() < 4 or DisplayServer.get_name() == "headless":
+				return false
+			var edit: Variant = JSON.parse_string(FileAccess.get_file_as_string(args[2]))
+			if not edit is Array or edit.is_empty():
+				return false
+			var last := 0
+			for pair in edit:
+				if not pair is Array or pair.size() != 2 or pair[0] < last or pair[1] <= pair[0] or pair[1] > tape.ticks:
+					return false
+				last = int(pair[1])
+			cuts = edit
+			frames = FileAccess.open(args[3], FileAccess.WRITE)
+			if not frames:
+				return false
+		return true
+	for i in range(2, args.size()):
+		if not args[i].is_valid_int():
+			return false
+	tape.variation = int(args[2]) if args.size() > 2 else 5
+	goal = int(args[3]) if args.size() > 3 else 10
+	tape.tier = int(args[4]) if args.size() > 4 else 0
+	if goal < 1 or tape.tier < 0 or tape.tier > 5:
+		return false
+	if FileAccess.file_exists(path + ".bin") or FileAccess.file_exists(path + ".csv"):
+		printerr("Use a fresh output name. This recording already exists.")
+		return false
+	if not tape.record(path + ".bin", tape.tier, goal, tape.variation):
+		return false
+	events = FileAccess.open(path + ".csv", FileAccess.WRITE)
+	if not events:
+		return false
+	events.store_line("tick,wave,kills,hp,speed,height,visible,live,bolts,shots,hits,event")
+	return true
+
 func begin() -> void:
+	var args := OS.get_cmdline_user_args()
+	if not configure(args):
+		printerr("Expected run BASE [seed] [wave_goal] [tier], replay BASE or render BASE cuts.json output.mjpeg")
+		quit(2)
+		return
 	game = Practice.new()
 	game.automated = true
 	game.load_saved_settings = false
-	root.add_child(game)
+	if frames:
+		# Movie Maker mixes real game audio throughout. Draw the separate
+		# camera viewport only on frames selected by the edit list.
+		view = SubViewport.new()
+		view.size = Vector2i(1920, 1080)
+		view.audio_listener_enable_3d = true
+		view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		root.add_child(view)
+		view.add_child(game)
+		RenderingServer.frame_post_draw.connect(save_frame)
+		RenderingServer.set_render_loop_enabled(false)
+	else:
+		root.add_child(game)
 	game.set_physics_process(false)
 	game.set_process_input(false)
-	root.mode = Window.MODE_WINDOWED
-	root.size = Vector2i(1280, 720)
-	game.menu.quality = 1
-	game.menu.render_scale = 0.80
-	game.menu.show_speed = true
 	game.menu.select_mode(Pause.PracticeMode.ARENA)
+	game.menu.practice_tier = tape.tier
+	game.menu.vsync = false
+	game.menu.quality = 0
+	if DisplayServer.get_name() != "headless":
+		game.fx.audio.rng.seed = 721
+		game.fx.audio.start_background()
+		if frames:
+			game.menu.render_scale = float(args[4]) if args.size() > 4 else 1.0
+			# Mix the score continuously across cuts at encode time.
+			game.fx.audio.music.stop()
+	game.menu.show_speed = true
 	game.reset()
-	root.msaa_3d = Viewport.MSAA_DISABLED
-	game.arena.atmosphere.ssao_enabled = false
-	# Start centered on the elevated south terrace looking north straight down the
-	# wide slide ramp into the grounded bowl, canyon ridges, and grapple canopy.
-	game.player.position = Vector3(0, 4.52, 50.0)
-	game.player.reset_physics_interpolation()
-	game.cam.yaw = 0.0
-	game.cam.pitch = deg_to_rad(-11.0)
-	game.cam.place()
-	game.hud.show()
-	start_ms = Time.get_ticks_msec()
-	ready_to_run = true
-	need_capture = true
-	print("DEMO START ", RenderingServer.get_video_adapter_name(), " ", RenderingServer.get_current_rendering_method(), " ", root.size)
-	RenderingServer.frame_post_draw.connect(on_frame_drawn)
+	game.arena.atmosphere.fog_enabled = true
+	game.arena.atmosphere.fog_density = 0.00125
+	Engine.max_fps = 0
+	game.shot_fired.connect(on_shot)
+	if not replay:
+		pilot = Pilot.new(game, tape.variation)
+	running = true
 
-func _physics_process(_dt: float) -> bool:
-	if not ready_to_run or done or need_capture:
-		return false
-	# Step exactly 6 physics ticks at true 1/120 s inside the physics frame!
-	for i in range(TICKS_PER_FRAME):
-		if frame == 162 and i == 0:
-			_trigger_wave2_climax()
-		var cmd := _build_command(frame, i)
-		game.step_local(cmd, DT)
-		tick_index += 1
-	need_capture = true
+func _process(_dt: float) -> bool:
+	if frames and running:
+		var show := false
+		for span in cuts:
+			if ticks > span[0] and ticks <= span[1]:
+				show = true
+				break
+		view.render_target_update_mode = SubViewport.UPDATE_ONCE if show else SubViewport.UPDATE_DISABLED
+		RenderingServer.set_render_loop_enabled(show)
+		if ticks > cuts[-1][1]:
+			finish(0)
 	return false
 
-func _nearest_enemy(prefer_air := false, prefer_ground := false) -> Enemy:
-	var best: Enemy = null
-	var best_score := INF
-	for enemy in game.enemies:
-		if not is_instance_valid(enemy) or enemy.hp <= 0:
-			continue
-		var is_air := (enemy.archetype == "WEAVER" or enemy.archetype == "KESTREL")
-		var d := game.player.chest().distance_to(enemy.position)
-		if prefer_air and not is_air:
-			d += 35.0
-		if prefer_ground and is_air:
-			d += 35.0
-		if d < best_score:
-			best_score = d
-			best = enemy
-	return best
+func save_frame() -> void:
+	if running and frames:
+		var jpg := view.get_texture().get_image().save_jpg_to_buffer(0.93)
+		if not frames.store_buffer(jpg):
+			pending_exit = 2
+			return
+		count += 1
+		if count % HZ == 0:
+			print("frames ", count, " tick ", ticks)
 
-func _aim_at(target: Vector3, dt: float, speed := 7.0) -> void:
-	var eye := game.player.position + Vector3.UP * 1.55
-	var to_t := target - eye
-	if to_t.length_squared() < 0.01:
-		return
-	var target_yaw := atan2(-to_t.x, -to_t.z)
-	var flat_len := Vector2(to_t.x, to_t.z).length()
-	var target_pitch := clampf(atan2(to_t.y, maxf(flat_len, 0.01)), deg_to_rad(-48.0), deg_to_rad(52.0))
-	var t := 1.0 - exp(-speed * dt)
-	game.cam.yaw = lerp_angle(game.cam.yaw, target_yaw, t)
-	game.cam.pitch = lerpf(game.cam.pitch, target_pitch, t)
-	game.cam.place()
+func on_shot(shot: Weapon.Shot) -> void:
+	shots += 1
+	if not shot.hits.is_empty():
+		hits += 1
 
-func _pick_canopy_anchor() -> Vector3:
-	var origin := game.player.position + Vector3.UP * 1.5
-	var best := Vector3(0, 16.6, 0)
-	var best_score := -INF
-	var fwd := -game.cam.global_basis.z.slide(Vector3.UP).normalized()
-	for socket: Vector3 in game.arena.swing_points:
-		var delta := socket - origin
-		var flat := Vector2(delta.x, delta.z).length()
-		if delta.y < 8.0 or flat < 10.0 or flat > 36.0:
-			continue
-		var dir := delta.slide(Vector3.UP).normalized()
-		var score := fwd.dot(dir) * 2.0 + (delta.y * 0.12)
-		if score > best_score:
-			best_score = score
-			best = socket
-	return best
+func status() -> void:
+	var p := game.player
+	print("t=%d wave=%d kills=%d hp=%d speed=%d shots=%d/%d moves=%s wall=%.1f" % [
+		ticks / HZ, game.wave_spawner.wave, total, p.health, p.velocity.length(), hits,
+		shots, moves, (Time.get_ticks_msec() - start) / 1000.0])
 
-func _build_command(f: int, tick_i: int) -> Command:
-	var cmd := Command.new()
-	var first := (tick_i == 0)
+func log_events(cmd: Command, hp: int) -> void:
+	var p := game.player
+	var s := game.wave_spawner
+	var tags := PackedStringArray()
+	if p.health < hp:
+		damage += hp - p.health
+		tags.append("hurt")
+	if s.total_kills != total:
+		total = s.total_kills
+		last_kill = ticks
+		tags.append("kill")
+	if p.hook.attached: tags.append("hook")
+	if p.hook.timed_release: tags.append("sling")
+	if p.skim_gain > 0: tags.append("skim")
+	if p.slide_gain > 0: tags.append("dive")
+	if p.slide_started: tags.append("slide")
+	if p.hover_started: tags.append("hover")
+	if p.dash_started: tags.append("dash")
+	if cmd.weapon_slot == 2: tags.append("shotgun")
+	for tag in tags:
+		moves[tag] = moves.get(tag, 0) + 1
+	if events and (not tags.is_empty() or ticks % 12 == 0):
+		events.store_line("%d,%d,%d,%d,%.1f,%.1f,%d,%d,%d,%d,%d,%s" % [
+			ticks, s.wave, total, p.health, p.velocity.length(), p.position.y, pilot.visible,
+			game.enemies.size(), game.projectiles.active_count(), shots, hits, " ".join(tags)])
 
-	# Keep real HP readout visible while ensuring the demo never resets on death.
-	if game.player.health < 55:
-		game.player.health = 55
-
-	# Phase 1 (frames 0-44): Elevated south terrace overlook -> Dash-Slide down the ramp!
-	if f < 45:
-		cmd.move = Vector2.UP
-		if f == 12 and first:
-			cmd.dash_pressed = true
-		if f >= 14 and f <= 42:
-			cmd.slide_held = true
-			if f == 14 and first:
-				cmd.slide_pressed = true
-		if f < 28:
-			_aim_at(Vector3(0, 3.2, -14.0), DT, 4.5)
+func _physics_process(dt: float) -> bool:
+	if not running:
+		return false
+	if pending_exit >= 0:
+		finish(pending_exit)
+		return false
+	var p := game.player
+	var s := game.wave_spawner
+	var hp := p.health
+	var cmd := tape.read(game) if replay else pilot.act()
+	if not replay:
+		tape.write(cmd, pilot.mouse)
+	game.step_local(cmd, dt)
+	ticks += 1
+	log_events(cmd, hp)
+	if ticks % HZ == 0:
+		var mark := hash([p.position, p.velocity, p.health, total, s.wave, shots, hits])
+		if replay:
+			if tape.file.get_32() != mark:
+				printerr("Replay diverged at tick ", ticks)
+				finish(2)
+				return false
 		else:
-			var target := _nearest_enemy(false, true)
-			if target:
-				_aim_at(target.position + Vector3.UP * 1.0, DT, 5.0)
-			else:
-				_aim_at(Vector3(0, 3.5, -16.0), DT, 4.0)
+			tape.file.store_32(mark)
+	if ticks % 1200 == 0:
+		status()
+	if s.wave >= goal and s.breather_left > 0:
+		finished += 1
+	if finished >= OUTRO or game.reset_requested or ticks - last_kill > HZ * 60 or (replay and ticks == tape.ticks):
+		pending_exit = 0 if finished >= OUTRO else 1
+		if not frames:
+			finish(pending_exit)
+	return false
 
-	# Phase 2 (frames 45-109): Fast basin combat vs Skitterers & Weaver 5-orb fans!
-	elif f < 110:
-		var strafe := 1.0 if ((f - 45) / 22) % 2 == 0 else -1.0
-		cmd.move = Vector2(strafe, -0.30).normalized()
-		if (f == 60 or f == 88) and first:
-			cmd.dash_pressed = true
-		if f >= 92 and f <= 104:
-			cmd.slide_held = true
-			if f == 92 and first:
-				cmd.slide_pressed = true
-		if f == 78 and first and not _did_shotgun_swap:
-			_did_shotgun_swap = true
-			cmd.weapon_slot = 2
-		var want_air := (f >= 66 and f <= 92)
-		var target := _nearest_enemy(want_air, not want_air)
-		if target:
-			var aim_h := 0.0 if (target.archetype == "WEAVER" or target.archetype == "KESTREL") else 0.75
-			_aim_at(target.position + Vector3.UP * aim_h, DT, 10.0)
-			var to_t := (target.position + Vector3.UP * aim_h) - game.cam.eye
-			if (-game.cam.aim.z).dot(to_t.normalized()) > 0.88:
-				cmd.fire = true
-				cmd.fire_pressed = first
-
-	# Phase 3 (frames 110-164): Grapple overhead arch -> Swing high -> Hover & fire -> Dive-Slide!
-	elif f < 165:
-		if f == 110 and first:
-			_hook_target = _pick_canopy_anchor()
-		if f < 115:
-			_aim_at(_hook_target, DT, 24.0)
-			cmd.move = Vector2.UP
-			if f == 112 and first:
-				cmd.jump = true
-			if f >= 112:
-				cmd.jump_held = true
-		elif f < 138:
-			_aim_at(_hook_target, DT, 12.0)
-			cmd.hook = true
-			cmd.hook_pressed = (f == 115 and first)
-			cmd.move = Vector2.UP
-		elif f < 155:
-			cmd.hover = true
-			cmd.hover_pressed = (f == 138 and first)
-			cmd.move = Vector2(0.4, -0.85).normalized()
-			var target := _nearest_enemy()
-			if target:
-				_aim_at(target.position + Vector3.UP * 0.7, DT, 12.0)
-				cmd.fire = true
-				cmd.fire_pressed = first
-		else:
-			cmd.slide_held = true
-			if f == 155 and first:
-				cmd.slide_pressed = true
-			cmd.move = Vector2.UP
-			var target := _nearest_enemy()
-			if target:
-				_aim_at(target.position + Vector3.UP * 1.0, DT, 8.0)
-
-	# Phase 4 (frames 165-219): Wave 2 chaos (Strider + Kestrel + Warden + Weavers + Skitterers)!
-	else:
-		var strafe := -1.0 if ((f - 165) / 18) % 2 == 0 else 1.0
-		cmd.move = Vector2(strafe, 0.20).normalized()
-		if (f == 178 or f == 198) and first:
-			cmd.dash_pressed = true
-		if f == 188 and first:
-			cmd.jump = true
-		if f == 172 and first:
-			cmd.weapon_slot = 1
-		var target := _nearest_enemy(false, true)
-		if target:
-			var aim_h := 0.0 if (target.archetype == "WEAVER" or target.archetype == "KESTREL") else 1.3
-			_aim_at(target.position + Vector3.UP * aim_h, DT, 9.0)
-			var to_t := (target.position + Vector3.UP * aim_h) - game.cam.eye
-			if (-game.cam.aim.z).dot(to_t.normalized()) > 0.85:
-				cmd.fire = true
-				cmd.fire_pressed = first
-	return cmd
-
-func _trigger_wave2_climax() -> void:
-	if _wave2_started:
-		return
-	_wave2_started = true
-	game.wave_spawner.start(2)
-	var warden := game._spawn_wave_enemy("WARDEN", Vector3(8.0, 0.02, -16.0))
-	var kestrel := game._spawn_wave_enemy("KESTREL", Vector3(-12.0, 14.5, -18.0))
-	if warden:
-		game.wave_spawner.live_enemies.append(warden)
-	if kestrel:
-		game.wave_spawner.live_enemies.append(kestrel)
-
-func on_frame_drawn() -> void:
-	if not ready_to_run or done or not need_capture:
-		return
-	var pic := root.get_texture().get_image()
-	if not saved_overview and frame == 16:
-		pic.save_png(ARTIFACT_DIR.path_join("arena_overview.png"))
-		saved_overview = true
-		print("KEYFRAME overview frame=", frame, " pos=", game.player.position.snapped(Vector3.ONE * 0.1))
-	if not saved_projectiles and ((frame >= 55 and game.projectiles.active_count() >= 5) or frame == 85):
-		pic.save_png(ARTIFACT_DIR.path_join("arena_projectiles.png"))
-		saved_projectiles = true
-		print("KEYFRAME projectiles frame=", frame, " bolts=", game.projectiles.active_count(), " kills=", game.wave_spawner.total_kills)
-	if not saved_grapple and frame >= 126 and (game.player.hook.active or game.player.hovering or frame == 138):
-		pic.save_png(ARTIFACT_DIR.path_join("arena_grapple_hover.png"))
-		saved_grapple = true
-		print("KEYFRAME grapple_hover frame=", frame, " hook=", game.player.hook.active, " hover=", game.player.hovering, " y=", game.player.position.y)
-	if not saved_wave2 and frame == 205:
-		pic.save_png(ARTIFACT_DIR.path_join("arena_wave2_chaos.png"))
-		saved_wave2 = true
-		print("KEYFRAME wave2_chaos frame=", frame, " live=", game.enemies.size(), " bolts=", game.projectiles.active_count())
-
-	pic.save_jpg(OUT_DIR.path_join("frame-%04d.jpg" % frame), 0.92)
-	if frame % 40 == 0:
-		var elapsed_s := (Time.get_ticks_msec() - start_ms) / 1000.0
-		print("PROGRESS frame=%d/%d elapsed=%.1fs wave=%d live=%d bolts=%d kills=%d pos=%s" % [
-			frame, TOTAL_FRAMES, elapsed_s, game.wave_spawner.wave,
-			game.enemies.size(), game.projectiles.active_count(),
-			game.wave_spawner.total_kills, str(game.player.position.snapped(Vector3.ONE * 0.1))
-		])
-
-	frame += 1
-	need_capture = false
-	if frame >= TOTAL_FRAMES:
-		done = true
-		var total_s := (Time.get_ticks_msec() - start_ms) / 1000.0
-		print("DEMO DONE frames=%d total=%.1fs avg=%.2fs/frame" % [frame, total_s, total_s / maxf(1.0, float(frame))])
-		game.fx.audio.clear()
-		quit(0)
+func finish(code: int) -> void:
+	running = false
+	status()
+	print("END ", code, " ticks=", ticks, " damage=", damage)
+	tape.close(0 if replay else ticks)
+	if frames:
+		frames.close()
+		print("frames saved ", count)
+	if events:
+		events.close()
+	game.fx.audio.clear()
+	# Practice detaches these nodes on entry to the grounded map.
+	game.course.free()
+	game.range_root.free()
+	game.free()
+	quit(code)

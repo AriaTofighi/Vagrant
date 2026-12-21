@@ -57,18 +57,43 @@ func run_checks() -> void:
 	expect(game.arena.swing_points.size() >= 12, "at least 12 grapple canopy anchors (%d)" % game.arena.swing_points.size())
 	expect(game.hud.wave_spawner == game.wave_spawner, "HUD connected to wave spawner")
 
-	# 2. Ground coverage check across X, Z in [-54, 54] (step 9 m) — zero void holes!
+	# 2. Ground coverage check across X, Z in [-72, 72] (step 9 m) — zero void holes!
 	var space := game.get_world_3d().direct_space_state
 	var holes := 0
-	for gx in range(-54, 55, 9):
-		for gz in range(-54, 55, 9):
+	for gx in range(-72, 73, 9):
+		for gz in range(-72, 73, 9):
 			var query := PhysicsRayQueryParameters3D.create(
 				Vector3(gx, 12.0, gz), Vector3(gx, -5.0, gz), 1
 			)
 			var hit := space.intersect_ray(query)
 			if hit.is_empty():
 				holes += 1
-	expect(holes == 0, "continuous grounded floor across 120m arena (holes=%d)" % holes)
+	expect(holes == 0, "continuous grounded floor across 148m arena (holes=%d)" % holes)
+
+	# The bedrock is continuous even if an outer deck is missing. Check
+	# terrace height, the new boundary and all reinforcement pads separately.
+	var half := game.arena.combat_arena_bounds().end.x
+	expect(half == 74, "74 m from center to rim")
+	for axis in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
+		var rim := PhysicsRayQueryParameters3D.create(axis * 55 + Vector3.UP * 7,
+				axis * 80 + Vector3.UP * 7, 1)
+		var contact := space.intersect_ray(rim)
+		expect(not contact.is_empty() and absf(contact.position.dot(axis) - half) < 0.05,
+				"outer wall at %s" % str(axis))
+		for d in [60, 64, 72]:
+			var at: Vector3 = axis * d
+			var ray := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 10, at, 1)
+			var deck := space.intersect_ray(ray)
+			expect(not deck.is_empty() and absf(deck.position.y - game.arena.TERRACE_Y) < 0.05,
+					"terrace at %s" % str(at))
+	expect(game.arena.ground_spawn_points.size() == 32, "expanded spawn pool")
+	for pad in game.arena.ground_spawn_points:
+		if maxf(absf(pad.x), absf(pad.z)) < 60:
+			continue
+		var ray := PhysicsRayQueryParameters3D.create(pad + Vector3.UP * 4, pad - Vector3.UP, 1)
+		var deck := space.intersect_ray(ray)
+		expect(not deck.is_empty() and absf(deck.position.y - pad.y) < 0.05,
+				"clear outer spawn at %s" % str(pad))
 
 	# 2b. Verify all four cardinal ramps are completely unobstructed and match ground_y_at().
 	for ramp_pt: Vector3 in [Vector3(0, 10, -40), Vector3(0, 10, 40), Vector3(40, 10, 0), Vector3(-40, 10, 0)]:
