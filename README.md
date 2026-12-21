@@ -24,7 +24,7 @@ The Pursuer has 1,200 HP. Cyan hit markers indicate front armor, white indicates
 | Side or rear body | 1× | 20 | 221 |
 | Gold rear core | 2× | 40 | 442 |
 
-The carbine fires 9 rounds per second with no random spread. Its 30-round magazine takes 1.5 seconds to reload. Recoil moves your aim after each shot. The carbine starts at 0.50° and increases to 0.75° per shot. The total rise stops at 3°. Release the trigger for 0.14 seconds to start the 0.28-second recovery. Pull down to compensate during a burst. The shotgun lifts your aim by 1.05° per shot.
+The carbine fires 9 rounds per second with no random spread. Its 30-round magazine takes 1.5 seconds to reload. Recoil moves your aim after each shot. The carbine starts at 0.40° and increases to 0.60° per shot. The total rise stops at 2.4°. Release the trigger for 0.14 seconds to start the 0.28-second recovery. Pull down to compensate during a burst. The shotgun lifts your aim by 1.05° per shot.
 
 The six-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern about 0.98 m wide at 7 m and 1.96 m at 14 m. The sight ring shows the pattern at the center aim point. Each pellet deals 17 damage through 15 m, then gradually drops to 20% at 32 m and beyond. Both weapons trace up to 320 m.
 

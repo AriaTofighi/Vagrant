@@ -8,13 +8,15 @@ const PIVOT_HEIGHT := 2.2
 const PASSAGE_HEIGHT := 1.02
 const BURST_GAP := 0.14 # Longer than one carbine shot interval.
 const RETURN_TIME := 0.28
-const CARBINE_KICK := deg_to_rad(0.50)
-const CARBINE_CAP := deg_to_rad(3.0)
+const CARBINE_KICK := deg_to_rad(0.40)
+const CARBINE_CAP := deg_to_rad(2.4)
+const CARBINE_RISE_SPEED := deg_to_rad(12.0)
 const SHOTGUN_KICK := deg_to_rad(1.05)
 var _duck := 0.0
 var yaw := 0.0
 var pitch := 0.0
 var recoil := 0.0
+var _pending_rise := 0.0
 var _burst_shots := 0
 var _since_shot := 0.0
 var eye := Vector3.ZERO
@@ -38,6 +40,7 @@ func reset(at: Vector3) -> void:
 	yaw = 0.0
 	pitch = deg_to_rad(-6.5)
 	recoil = 0.0
+	_pending_rise = 0.0
 	_burst_shots = 0
 	_since_shot = 0.0
 	_roll = 0.0
@@ -64,6 +67,7 @@ func look(delta: Vector2, tune: Setup) -> void:
 # Apply the kick after the trace. Downward input in look() pays off the same offset.
 func apply_recoil(shotgun: bool) -> void:
 	if shotgun:
+		_pending_rise = 0.0
 		_burst_shots = 0
 		recoil = minf(SHOTGUN_KICK * 2.0, recoil + SHOTGUN_KICK)
 		return
@@ -72,13 +76,17 @@ func apply_recoil(shotgun: bool) -> void:
 	_since_shot = 0.0
 	var rise := CARBINE_KICK * (1.0 + 0.1 * mini(_burst_shots, 5))
 	_burst_shots += 1
-	recoil = minf(CARBINE_CAP, recoil + rise)
+	# Spread the pitch change over 4–6 physics ticks, before the next shot.
+	_pending_rise = minf(CARBINE_CAP - recoil, _pending_rise + rise)
 
 func _recover_recoil(dt: float) -> void:
 	if _burst_shots == 0:
 		recoil = move_toward(recoil, 0, dt * 0.10)
 		return
 	var previous := _since_shot
+	var lift := minf(_pending_rise, CARBINE_RISE_SPEED * dt)
+	recoil += lift
+	_pending_rise -= lift
 	_since_shot += dt
 	if _since_shot >= BURST_GAP + RETURN_TIME:
 		recoil = 0.0

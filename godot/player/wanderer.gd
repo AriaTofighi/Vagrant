@@ -312,7 +312,7 @@ func advance_recoil(dt: float) -> void:
 	_muzzle_rise = smoothstep(0.0, .22, t) - smoothstep(.24, .86, t)
 	# A small dip as the support hand arrests the return.
 	_muzzle_rise -= .08 * (smoothstep(.72, .86, t) - smoothstep(.86, 1.0, t))
-	_muzzle_rise *= .19 if shotgun.visible else .135
+	_muzzle_rise *= .19 if shotgun.visible else .108
 
 func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming := false) -> void:
 	var speed := body.velocity.length()

@@ -34,13 +34,16 @@ func check_recoil() -> void:
 	root.add_child(camera)
 	camera.reset(Vector3.ZERO)
 	var initial := camera.pitch
-	for degrees: float in [.50, 1.05, 1.65, 2.30, 3.0, 3.0]:
+	for degrees: float in [.40, .84, 1.32, 1.84, 2.4, 2.4]:
 		camera.apply_recoil(false)
-		for tick in 13:
+		camera._recover_recoil(DT)
+		if degrees == .40:
+			check(is_equal_approx(rad_to_deg(camera.recoil), .10), "gradual carbine lift")
+		for tick in 12:
 			camera._recover_recoil(DT)
 		check(is_equal_approx(rad_to_deg(camera.recoil), degrees), "carbine rise %s" % degrees)
 	camera.look(Vector2.DOWN * (1.0 / tune.sensitivity), tune)
-	check(is_equal_approx(rad_to_deg(camera.recoil), 2.0), "manual compensation")
+	check(is_equal_approx(rad_to_deg(camera.recoil), 1.4), "manual compensation")
 	for tick in 38:
 		camera._recover_recoil(DT)
 	camera.place()
