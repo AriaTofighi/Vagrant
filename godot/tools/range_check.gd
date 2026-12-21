@@ -1,0 +1,115 @@
+extends SceneTree
+
+# Stationary Pursuer in an empty world. Rotate the target off the world axes
+# so an armor test against a fixed direction cannot accidentally pass.
+const Target = preload("res://combat/target.gd")
+const Weapon = preload("res://combat/weapon.gd")
+const Command = preload("res://player/command.gd")
+const ChaseCamera = preload("res://player/chase_camera.gd")
+const Defaults = preload("res://tuning/practice.tres")
+const Setup = preload("res://tuning/setup.gd")
+const DT := 1.0 / 120.0
+var tune: Setup = Defaults.duplicate()
+var target := Target.new()
+var valid := true
+
+func _initialize() -> void:
+	call_deferred("begin")
+
+func begin() -> void:
+	var arena := Node3D.new()
+	root.add_child(arena)
+	arena.add_child(target)
+	target.build(Target.Kind.PURSUER, Vector3.ZERO, tune)
+	target.rotation.y = .63
+	check_recoil()
+
+func check(condition: bool, detail: String) -> void:
+	if not condition:
+		valid = false
+		printerr("FAIL ", detail)
+
+func check_recoil() -> void:
+	var camera := ChaseCamera.new()
+	root.add_child(camera)
+	camera.reset(Vector3.ZERO)
+	var initial := camera.pitch
+	for degrees: float in [.50, 1.05, 1.65, 2.30, 3.0, 3.0]:
+		camera.apply_recoil(false)
+		for tick in 13:
+			camera._recover_recoil(DT)
+		check(is_equal_approx(rad_to_deg(camera.recoil), degrees), "carbine rise %s" % degrees)
+	camera.look(Vector2.DOWN * (1.0 / tune.sensitivity), tune)
+	check(is_equal_approx(rad_to_deg(camera.recoil), 2.0), "manual compensation")
+	for tick in 38:
+		camera._recover_recoil(DT)
+	camera.place()
+	check(is_zero_approx(camera.recoil) and is_equal_approx(camera.aim.get_euler().x, initial), "return to aim")
+	camera.apply_recoil(true)
+	check(is_equal_approx(rad_to_deg(camera.recoil), 1.05), "shotgun kick")
+	camera.queue_free()
+
+func fire(face: Vector3, distance: float, boom: float, shotgun: bool) -> int:
+	var gun := Weapon.new()
+	var cmd := Command.new()
+	if shotgun:
+		cmd.weapon_slot = 2
+		gun.advance_action(cmd, -1, DT)
+		cmd.weapon_slot = 0
+		for i in 25:
+			gun.advance_action(cmd, -1, DT)
+	# Distances are measured to the actual collider face, including the core.
+	var surface := Vector3(0, 1.42, -.64)
+	if face == Vector3.BACK:
+		var collider := target.core.find_children("*", "CollisionShape3D", false, false)[0] as CollisionShape3D
+		var box := collider.shape as BoxShape3D
+		surface = target.to_local(collider.to_global(face * box.size * .5))
+	elif face == Vector3.RIGHT:
+		surface = Vector3(1.075, 1.42, 0)
+	var center := target.to_global(surface)
+	var outward := target.global_basis * face
+	var frame := Basis.looking_at(-outward, Vector3.UP)
+	var view := Transform3D(frame, center + outward * (distance + boom))
+	var eye := center + outward * distance - frame.x * tune.shoulder
+	cmd.fire = true
+	cmd.fire_pressed = true
+	var shot := gun.tick(DT, cmd, 1, eye, view, eye - outward * .4,
+		target.get_world_3d().direct_space_state, tune)
+	var label := "%s %s %.1f m boom %.1f" % [Weapon.Kind.keys()[gun.kind], face, distance, boom]
+	if not shot or not shot.hits.has(target):
+		check(false, label + " missed")
+		return 0
+	var hit := shot.hits[target]
+	check(shot.impacts[0].point.distance_to(center) < .005, label + " center")
+	check(shot.impacts.size() == (13 if shotgun else 1), label + " pattern")
+	if shotgun:
+		var diameter := 2.0 * gun.sight_spread * (distance + boom)
+		check(absf(diameter - 2.0 * distance * tan(deg_to_rad(4))) < .005, label + " reticle")
+		if face == Vector3.FORWARD and distance <= 14:
+			check(hit.counts[Weapon.Zone.ARMOR] == 13, label + " armor")
+			check(absf(shot.impacts.back().point.distance_to(center) * 2.0 - diameter) < .005, label + " width")
+		if face == Vector3.BACK and distance == 14:
+			check(hit.counts[Weapon.Zone.CORE] == 5 and hit.counts[Weapon.Zone.BODY] == 8, label + " mixed")
+		if distance == 26:
+			check(shot.impacts[0].damage < Weapon.PELLET_DAMAGE * tune.front_multiplier, label + " falloff")
+	target.hp = target.maximum
+	gun.apply_damage(shot)
+	check(target.maximum - target.hp == hit.amount, label + " HP")
+	print(label, " body/armor/core=", hit.counts, " damage=", hit.amount)
+	return hit.amount
+
+func _physics_process(_dt: float) -> bool:
+	if not target.is_inside_tree():
+		return false
+	for boom: float in [2.5, 7.0]:
+		for distance: float in [7.0, 14.0]:
+			check(fire(Vector3.FORWARD, distance, boom, true) == 122, "round armor once")
+			check(fire(Vector3.BACK, distance, boom, true) == (442 if distance == 7 else 306), "rear")
+		check(fire(Vector3.RIGHT, 7, boom, true) == 221, "side")
+		check(fire(Vector3.RIGHT, 7, boom, false) == 20, "carbine body")
+		check(fire(Vector3.BACK, 7, boom, false) == 40, "carbine core")
+		var carbine := fire(Vector3.FORWARD, 26, boom, false)
+		var shotgun := fire(Vector3.FORWARD, 26, boom, true)
+		check(carbine == 11 and carbine * tune.rate > shotgun / Weapon.CYCLE, "carbine at range")
+	quit(0 if valid else 1)
+	return false

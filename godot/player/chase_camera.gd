@@ -6,10 +6,17 @@ const ZOOM := 2.0
 const ZOOM_SECONDS := 0.12
 const PIVOT_HEIGHT := 2.2
 const PASSAGE_HEIGHT := 1.02
+const BURST_GAP := 0.14 # Longer than one carbine shot interval.
+const RETURN_TIME := 0.28
+const CARBINE_KICK := deg_to_rad(0.50)
+const CARBINE_CAP := deg_to_rad(3.0)
+const SHOTGUN_KICK := deg_to_rad(1.05)
 var _duck := 0.0
 var yaw := 0.0
 var pitch := 0.0
 var recoil := 0.0
+var _burst_shots := 0
+var _since_shot := 0.0
 var eye := Vector3.ZERO
 var _distance := 5.0
 var _probe := SphereShape3D.new()
@@ -31,6 +38,8 @@ func reset(at: Vector3) -> void:
 	yaw = 0.0
 	pitch = deg_to_rad(-6.5)
 	recoil = 0.0
+	_burst_shots = 0
+	_since_shot = 0.0
 	_roll = 0.0
 	_speed_blend = 0.0
 	_magnification = 1.0
@@ -52,6 +61,34 @@ func look(delta: Vector2, tune: Setup) -> void:
 	pitch = clampf(pitch + change, -1.37, 1.37)
 	place()
 
+# Apply the kick after the trace. Downward input in look() pays off the same offset.
+func apply_recoil(shotgun: bool) -> void:
+	if shotgun:
+		_burst_shots = 0
+		recoil = minf(SHOTGUN_KICK * 2.0, recoil + SHOTGUN_KICK)
+		return
+	if _since_shot >= BURST_GAP:
+		_burst_shots = 0
+	_since_shot = 0.0
+	var rise := CARBINE_KICK * (1.0 + 0.1 * mini(_burst_shots, 5))
+	_burst_shots += 1
+	recoil = minf(CARBINE_CAP, recoil + rise)
+
+func _recover_recoil(dt: float) -> void:
+	if _burst_shots == 0:
+		recoil = move_toward(recoil, 0, dt * 0.10)
+		return
+	var previous := _since_shot
+	_since_shot += dt
+	if _since_shot >= BURST_GAP + RETURN_TIME:
+		recoil = 0.0
+		_burst_shots = 0
+	elif _since_shot > BURST_GAP:
+		# Scale only the remaining offset so manual compensation stays in effect.
+		var before := smoothstep(0.0, RETURN_TIME, BURST_GAP + RETURN_TIME - previous)
+		var after := smoothstep(0.0, RETURN_TIME, BURST_GAP + RETURN_TIME - _since_shot)
+		recoil *= after / before
+
 func place() -> void:
 	# Roll only the image. Keep the shoulder, wall probe and aim ray stable.
 	aim = Basis.from_euler(Vector3(minf(pitch + recoil, 1.42), yaw, 0))
@@ -68,7 +105,7 @@ func camera_arm(shoulder: float, distance: float) -> Vector3:
 func follow(body: Walker, zooming: bool, tune: Setup, dt: float) -> void:
 	var velocity := body.velocity
 	var swinging := body.hook.taut
-	recoil = move_toward(recoil, 0, dt * 0.10)
+	_recover_recoil(dt)
 	var turn := 0.0
 	if swinging and dt > 0.0 and velocity.length_squared() > 64.0:
 		var sideways := (velocity - _last_velocity).slide(velocity.normalized()).dot(aim.x)

@@ -13,7 +13,7 @@ const QUALITY_NAMES := ["Low", "Balanced", "High"]
 enum DisplayMode { BORDERLESS, WINDOWED }
 const OPTIONS := ["immortal", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale"]
 const AUDIO := ["Master", "Hitmarkers", "Weapons", "Impacts", "Movement", "Enemies", "Ambience", "Music"]
-const SETTINGS := ["recoil", "distance", "shoulder",
+const SETTINGS := ["distance", "shoulder",
 	"sensitivity", "invert", "fov", "speed_fov", "bank"]
 signal resume
 signal benchmark_requested
@@ -96,7 +96,6 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	slider(camera, "Swing bank (°)", tune, "bank", 0, 4, 0.5)
 	slider(camera, "Camera distance (m)", tune, "distance", 2.5, 7, 0.1)
 	slider(camera, "Shoulder offset (m)", tune, "shoulder", -1.5, 1.5, 0.05)
-	slider(camera, "Base pitch per shot (°)", tune, "recoil", 0, 0.5, 0.025)
 	var keys_page := page(tabs, "Controls")
 	var options_row := HBoxContainer.new()
 	keys_page.add_child(options_row)

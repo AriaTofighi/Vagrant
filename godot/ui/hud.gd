@@ -151,7 +151,7 @@ func _draw() -> void:
 	var radius_px := 22.0
 	if shotgun:
 		var focal_length := c.y / tan(deg_to_rad(camera.fov) * .5)
-		radius_px = focal_length * Weapon.SPREAD
+		radius_px = focal_length * weapon.sight_spread
 		for i in 8:
 			var angle := (i + .5) * TAU / 8
 			draw_arc(c, radius_px, angle - .18, angle + .18, 10, SHADOW, 3.5, true)
@@ -159,11 +159,12 @@ func _draw() -> void:
 	if weapon.focus != null and weapon.focus.hp > 0 and weapon.focus.kind != Target.Kind.PLATE:
 		draw_rect(Rect2(c.x - 42, c.y - radius_px - 20, 84, 5), SHADOW)
 		draw_rect(Rect2(c.x - 42, c.y - radius_px - 20, 84.0 * weapon.focus.hp / weapon.focus.maximum, 5), Kit.GOLD)
+	var hit_color := Kit.GOLD if weapon.weak else (Kit.CYAN if weapon.armored else Kit.WHITE)
 	if weapon.damage_time > 0:
 		var at := c + Vector2(radius_px + 12, -6)
 		var amount := str(weapon.last_damage)
 		draw_string_outline(TEXT, at, amount, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, 5, SHADOW)
-		words(at, amount, 21, Kit.GOLD if weapon.weak else Kit.WHITE)
+		words(at, amount, 21, hit_color)
 	draw_circle(c, 4, SHADOW)
 	draw_circle(c, 2.35, Color.WHITE)
 	if weapon.obstructed:
@@ -171,7 +172,7 @@ func _draw() -> void:
 	if weapon.hit_time > 0:
 		for i in range(4):
 			var d := Vector2.RIGHT.rotated(PI / 4 + i * PI / 2)
-			stroke(c + d * 6, c + d * (21 if weapon.lethal else 14), Kit.GOLD if weapon.weak else Color.WHITE, 2.6)
+			stroke(c + d * 6, c + d * (21 if weapon.lethal else 14), hit_color, 2.6)
 	if diagnostics:
 		var state := player.movement_label()
 		var tension := "Taut" if hook.taut else "Slack"

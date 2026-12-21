@@ -24,6 +24,7 @@ var input_done := false
 var shot := {}
 var encounter_start := -1
 var encounter_end := -1
+var combat := {"dashes": 0, "grapples": 0, "lateral_ticks": 0, "weapons": {}}
 var time_limit := 0
 var arches: Array[int] = []
 var catches: Array[Dictionary] = []
@@ -167,14 +168,55 @@ func command_at(tick: int) -> Command:
 func on_shot(event: Weapon.Shot) -> void:
 	var blocked := 0
 	var damage := {}
+	var counts := {}
+	var applied := {}
+	for target in event.hits:
+		applied[str(target.entity_id)] = event.hits[target].amount
 	for impact in event.impacts:
 		if impact.aimed_at and not impact.victim:
 			blocked += 1
 		if impact.victim:
-			var zone := "%d/%s" % [impact.victim.entity_id, "core" if impact.weak else "body"]
+			var zone := "%d/%s" % [impact.victim.entity_id, Weapon.ZONE_NAMES[impact.zone]]
+			counts[zone] = counts.get(zone, 0) + 1
 			damage[zone] = damage.get(zone, 0) + impact.damage
 	shot = {"weapon": game.weapon.kind, "sequence": event.sequence, "damage": damage,
+		"counts": counts, "applied": applied, "pellets": event.impacts.size(),
 		"blocked_pellets": blocked, "center_blocked": event.impacts[0].aimed_at != null and event.impacts[0].victim == null}
+
+func record_combat(tick: int) -> void:
+	var enemy := game.pursuer
+	if not enemy.awake or encounter_end >= 0:
+		return
+	if encounter_start < 0:
+		encounter_start = tick
+	if game.run_state == Practice.RunState.VICTORY or game.player.health <= 0:
+		encounter_end = tick
+	var body := game.player
+	combat.dashes += int(body.dash_started)
+	combat.grapples += int(body.hook.attached)
+	# A measured proxy for changing the attack angle, independent of camera yaw.
+	var toward := (enemy.position - body.position).slide(Vector3.UP).normalized()
+	if absf(body.velocity.dot(toward.cross(Vector3.UP))) >= 3.0:
+		combat.lateral_ticks += 1
+	if shot.is_empty():
+		return
+	var name: String = Weapon.Kind.keys()[shot.weapon]
+	if not combat.weapons.has(name):
+		combat.weapons[name] = {"shots": 0, "hits": 0, "pellets": 0, "pellet_hits": 0,
+			"applied": 0, "damage": {}, "counts": {}}
+	var stats: Dictionary = combat.weapons[name]
+	stats.shots += 1
+	stats.pellets += shot.pellets
+	var id := str(enemy.entity_id)
+	if not shot.applied.has(id):
+		return
+	stats.hits += 1
+	stats.applied += shot.applied[id]
+	for zone: String in Weapon.ZONE_NAMES:
+		var key := id + "/" + zone
+		stats.pellet_hits += shot.counts.get(key, 0)
+		stats.counts[zone] = stats.counts.get(zone, 0) + shot.counts.get(key, 0)
+		stats.damage[zone] = stats.damage.get(zone, 0.0) + shot.damage.get(key, 0.0)
 
 func _physics_process(dt: float) -> bool:
 	if not game:
@@ -261,10 +303,7 @@ func _physics_process(dt: float) -> bool:
 		grounded_before_kick = true
 	if wall_jump and body.is_on_floor():
 		landed = true
-	if game.pursuer.awake and encounter_start < 0:
-		encounter_start = tick
-	if game.run_state == Practice.RunState.VICTORY and encounter_end < 0:
-		encounter_end = tick
+	record_combat(tick)
 	samples.append(sample)
 	# A death normally resets Practice on the next tick. Stop before that tick
 	# so the summary never combines two lives or silently loses shot counters.
@@ -303,6 +342,11 @@ func finish() -> void:
 		"shots": game.weapon.shots, "blocked": game.weapon.mismatches, "course_seconds": game.elapsed}
 	if encounter_end >= 0 and encounter_start >= 0:
 		report.encounter_seconds = (encounter_end - encounter_start + 1) / float(HZ)
+	combat.lateral_seconds = combat.lateral_ticks / float(HZ)
+	for stats: Dictionary in combat.weapons.values():
+		stats.accuracy = float(stats.hits) / stats.shots
+		stats.pellet_accuracy = float(stats.pellet_hits) / stats.pellets
+	report.combat = combat
 	var sorted := frames.duplicate()
 	sorted.sort()
 	var timing := {"frame_us": Array(frames)}

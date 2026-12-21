@@ -7,4 +7,3 @@ script = ExtResource("1")
 distance = 5.0
 rate = 9.0
 damage = 20
-pursuer_health = 360

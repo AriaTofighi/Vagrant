@@ -312,7 +312,7 @@ func advance_recoil(dt: float) -> void:
 	_muzzle_rise = smoothstep(0.0, .22, t) - smoothstep(.24, .86, t)
 	# A small dip as the support hand arrests the return.
 	_muzzle_rise -= .08 * (smoothstep(.72, .86, t) - smoothstep(.86, 1.0, t))
-	_muzzle_rise *= .19 if shotgun.visible else .112
+	_muzzle_rise *= .19 if shotgun.visible else .135
 
 func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming := false) -> void:
 	var speed := body.velocity.length()
@@ -504,11 +504,15 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 	chest_turn += (0.15 + 0.055 * _sprint) * shoulder_drive + 0.15 * shoulder_weight
 	chest_turn -= .54 * _dive.twist * dive
 	chest_turn += (.18 * _slide.turn - .12) * slide
+	# Lead with the support shoulder to leave room for the stock and forearm.
+	var mount := shoulder_aim * (1.0 - maxf(dash, maxf(loading.weight, _spin_weight)))
+	chest_turn -= .40 * mount
 	bank = lerpf(bank, _slide.bank * (1.0 - .55 * raised_weight), slide)
 	torso.rotation = Vector3(lean, chest_turn + 0.18 * _reach + 0.32 * _dash.curl + twist,
 		lerpf(bank, -0.43 * _dash.brace + 0.18 * _dash.curl, dash) - turn * lean * 0.57)
 	torso.rotation.z += 0.16 * _brace + _dive.bank * dive * (1.0 - raised_weight)
 	helmet.position = torso.transform * Vector3(0, 0.39, 0)
+	helmet.position += Vector3(.055, -.022, -.048) * mount
 	var nod := clampf(aim.get_euler().x * 0.55 + lean * 0.22, -0.63, 0.65)
 	nod -= .23 * dive * (1.0 - raised_weight) * (1.0 - _dive.brace)
 	nod -= .16 * slide * (1.0 - raised_weight)
@@ -558,6 +562,12 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 		var carry := (torso.transform * tuck).interpolate_with(ready, smoothstep(.24, .98, _dive.brace))
 		gun.transform = gun.transform.interpolate_with(carry, dive * (1.0 - busy))
 	gun.position += torso.basis * Vector3(0.065 * arm_swing, -0.055 * carry_weight, -0.115 * carry_weight)
+	# Seat the butt plate just inside the right shoulder. The shotgun comb
+	# sits lower relative to the barrel, so lift its bore a little farther.
+	var pad := shoulder_position(1) + Vector3(-.032, .085 if shotgun.visible else .055, -.085)
+	if body.low and firing:
+		pad.y = minf(pad.y, body.chest().y - body.global_position.y)
+	gun.position = gun.position.lerp(pad + gun.basis.z * setback * .55, mount)
 	if loading.weight > 0.0:
 		var grip := gun.transform * GRIPS[1]
 		var cant := Vector3(.68, -.31, loading.cant * .78) * loading.weight

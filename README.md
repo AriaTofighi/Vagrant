@@ -12,7 +12,21 @@ Vagrant is a movement shooter set on floating islands. Swing through the arches,
 
 ## Practice
 
-Defeat the Pursuer to stop the timer. Its gold back plate takes double damage. Take the center path to the arena or turn right to practice on the firing range. The gold platform gives you the shotgun. The cyan platform gives you the carbine.
+Defeat the Pursuer to stop the timer. Take the center path to the arena or turn right to practice on the firing range. The gold platform gives you the shotgun. The cyan platform gives you the carbine.
+
+### Weapons and armor
+
+The Pursuer has 1,200 HP. Cyan hit markers indicate front armor, white indicates a body hit and gold indicates a core hit. A mixed shot shows gold if any pellet hits the core. Each pellet uses the multiplier for the face it hits. The game adds the damage for each target before rounding.
+
+| Hit location | Multiplier | Carbine | All 13 shotgun pellets at full damage |
+| --- | ---: | ---: | ---: |
+| Front armor | 0.55× | 11 | 122 |
+| Side or rear body | 1× | 20 | 221 |
+| Gold rear core | 2× | 40 | 442 |
+
+The carbine fires 9 rounds per second with no random spread. Its 30-round magazine takes 1.5 seconds to reload. Recoil moves your aim after each shot. The carbine starts at 0.50° and increases to 0.75° per shot. The total rise stops at 3°. Release the trigger for 0.14 seconds to start the 0.28-second recovery. Pull down to compensate during a burst. The shotgun lifts your aim by 1.05° per shot.
+
+The six-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern about 0.98 m wide at 7 m and 1.96 m at 14 m. The sight ring shows the pattern at the center aim point. Each pellet deals 17 damage through 15 m, then gradually drops to 20% at 32 m and beyond. Both weapons trace up to 320 m.
 
 ### Development controls
 
@@ -86,6 +100,10 @@ Run `godot --headless --path godot --script res://tools/roll_check.gd` to test S
 
 Run `godot --headless --path godot --script res://tools/momentum_check.gd` to compare manual jumps and auto-hop on a flat lane. The check compares speed on every tick, checks the first jump for lost momentum and repeats roll jumps to check the speed limit.
 
+## Weapon range check
+
+Run `godot --headless --path godot --script res://tools/range_check.gd` to check recoil, manual compensation and recovery. The script also checks the shotgun pattern, sight ring, armor and mixed core hits against a stationary Pursuer at 7 m and 14 m. It compares damage rates at 26 m. It repeats the shooting checks at both ends of the camera distance slider.
+
 ## Traversal & Combat
 
 This optional command-line tool uses the default movement and controls. It ignores saved settings. The Display menu benchmark and the short jump replay have separate scripts.
@@ -105,7 +123,9 @@ godot --path godot --script res://tools/freestyle.gd -- fast 120 "$PWD/build/fas
 - `record` captures live input. Press Esc to save. Recording also ends on defeat or after two minutes. The route checkpoints refer to the main arches.
 - `replay` applies the recorded commands and aim on each tick. Use the same input file for all comparisons. Running `route` again would let the driver adjust its aim to the new physics.
 
-The output contains three files. `commands.json` stores the settings, build label and one row per tick with movement X/Y, action bits in header order, yaw, pitch, recoil, weapon slot and signed weapon steps. Use format 3 recordings. Record earlier routes again. `simulation.json` stores motion, posture, cable, weapon and encounter data. Tick numbers start at zero. Damage keys combine target ID and hit location. `frames.json` stores render intervals and percentiles in microseconds.
+The output contains three files. `commands.json` stores the settings, build label and one row per tick with movement X/Y, action bits in header order, yaw, pitch, recoil, weapon slot and signed weapon steps. Use format 3 recordings. Record earlier routes again. `simulation.json` stores motion, posture, cable, weapon and encounter data. Tick numbers start at zero. `frames.json` stores render intervals and percentiles in microseconds.
+
+Each shot records hit counts and unrounded damage by target ID and location. The `applied` field gives the rounded amount sent to each target, including any overkill. The combat summary counts shots and pellets that hit the Pursuer, damage by location, dashes and grapple catches from wake-up until either combatant falls. Lateral time counts movement across the line to the Pursuer at 3 m/s or faster. Encounter time and total course time are separate.
 
 ## Build from source
 

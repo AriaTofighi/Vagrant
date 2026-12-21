@@ -25,7 +25,6 @@ extends Resource
 @export var fov := 85.0
 @export var speed_fov := 10.0
 @export var bank := 4.0
-@export var recoil := 0.35
 
 @export_group("Carbine")
 @export var rate := 9.0
@@ -33,7 +32,8 @@ extends Resource
 @export var weak_multiplier := 2
 
 @export_group("Opposition")
-@export var pursuer_health := 360
+@export var pursuer_health := 1200
+@export var front_multiplier := 0.55
 @export var warning := 0.9
 @export var recovery := 1.1
 @export var dash_speed := 35.0

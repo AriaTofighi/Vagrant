@@ -404,8 +404,7 @@ func present_shot(shot: Weapon.Shot) -> void:
 	var shotgun := weapon.kind == Weapon.Kind.SHOTGUN
 	fx.audio.fire(shotgun, not shot.hits.is_empty(), weapon.weak, weapon.lethal, weapon.ammo == 0)
 	model.fire(shot.barrel_clear)
-	var pitch := deg_to_rad(tune.recoil * (3.0 if shotgun else 1.0))
-	cam.recoil = minf(pitch * 2.0, cam.recoil + pitch)
+	cam.apply_recoil(shotgun)
 	for victim: Target in shot.hits:
 		var total := shot.hits[victim]
 		victim.present_hit(total.weak, total.lethal, fx)
@@ -418,7 +417,8 @@ func present_shot(shot: Weapon.Shot) -> void:
 		var fraction := tracer_depth / depth if depth > tracer_depth else 1.0
 		fx.trace(impact.origin, impact.point, cam.global_position, fraction, i, shotgun)
 		if impact.victim:
-			fx.burst(impact.point, impact.normal, Kit.GOLD if impact.weak else Kit.CORAL, 3 if shotgun else 10, true)
+			var color := Kit.CYAN if impact.zone == Weapon.Zone.ARMOR else Kit.CORAL
+			fx.burst(impact.point, impact.normal, Kit.GOLD if impact.weak else color, 3 if shotgun else 10, true)
 		elif impact.hit:
 			if not heard_surface:
 				heard_surface = true

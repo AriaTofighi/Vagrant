@@ -8,15 +8,20 @@ const COVER := 1
 const MASK := COVER | 2 | 4
 const SHOT_RANGE := 320.0
 enum Kind { CARBINE, SHOTGUN }
+enum Zone { BODY, ARMOR, CORE }
+const ZONE_NAMES := ["body", "armor", "core"]
 enum Action { READY, SWITCHING, CYCLING, MAGAZINE, INSERTING, CHAMBERING }
 enum Cue { EQUIP, MAG_OUT, MAG_IN, BOLT, SHELL, LEVER_OPEN, LEVER_CLOSE }
 const BOLT_OPEN := .36
 const BOLT_CLOSED := .67
 const CYCLE := 0.72
-const SPREAD := 0.02968 # Tangent of the 1.7 degree half angle.
-const PELLET_DAMAGE := 10
+const SPREAD := tan(deg_to_rad(4.0))
+const PELLET_DAMAGE := 17
+const FULL_RANGE := 15.0
+const FAR_RANGE := 32.0
+const FAR_SCALE := .20
 const CAPACITY: Array[int] = [30, 6]
-const MAG_TIME := 1.6
+const MAG_TIME := 1.5
 const SHELL_TIME := .52
 const TILT_TIME := .20
 const FINISH_TIME := .68
@@ -30,12 +35,18 @@ class Impact:
 	var hit: bool
 	var aimed_at: Target
 	var victim: Target
-	var weak: bool
-	var damage := 0
+	var zone := Zone.BODY
+	var weak: bool:
+		get: return zone == Zone.CORE
+	var damage := 0.0
 
 class Damage:
-	var amount := 0
-	var weak := false
+	var raw := 0.0
+	var amount: int:
+		get: return roundi(raw)
+	var counts: Array[int] = [0, 0, 0]
+	var weak: bool:
+		get: return counts[Zone.CORE] > 0
 	var lethal := false
 
 # One sequence, cooldown and damage application per victim, even for a spread.
@@ -79,6 +90,8 @@ var shots := 0
 var mismatches := 0
 var hit_time := 0.0
 var weak := false
+var armored := false
+var sight_spread := 0.0
 var lethal := false
 var _cooldowns: Array[float] = [0.0, 0.0]
 var cooldown: float:
@@ -234,12 +247,12 @@ func target_of(hit: Dictionary) -> Target:
 	return object as Target
 
 func trace(space: PhysicsDirectSpaceState3D, eye: Vector3, view: Transform3D, offset: Vector2) -> Impact:
-	# Each pellet has a fixed position in the sight, independent of the center hit.
-	# Skip the part of the camera ray behind the player's eyes.
+	# Start the cone where the center ray crosses the plane through the eyes.
+	# Pulling the camera back must not widen a close shot or shorten its range.
 	var direction := view.basis * Vector3(offset.x, offset.y, -1.0)
 	var depth := maxf(0.0, (view.origin - eye).dot(view.basis.z))
-	var start := view.origin + direction * depth
-	var end := view.origin + direction.normalized() * SHOT_RANGE
+	var start := view.origin - view.basis.z * depth
+	var end := start + direction.normalized() * SHOT_RANGE
 	var hit := Kit.ray(space, start, end, MASK)
 	var impact := Impact.new()
 	impact.aimed_at = target_of(hit)
@@ -252,24 +265,36 @@ func trace(space: PhysicsDirectSpaceState3D, eye: Vector3, view: Transform3D, of
 			impact.point = cover.position
 			impact.normal = cover.normal
 			impact.hit = true
-			impact.weak = false
 			return impact
 	impact.hit = not hit.is_empty()
 	impact.normal = hit.get("normal", Vector3.ZERO)
 	impact.victim = impact.aimed_at
-	impact.weak = hit.get("collider") is Area3D
+	if hit.get("collider") is Area3D:
+		impact.zone = Zone.CORE
+	elif impact.victim and impact.victim.kind == Target.Kind.PURSUER:
+		# The local front is -Z. Side hits stay unarmored during a turn.
+		if impact.normal.dot(-impact.victim.global_basis.z) > .707107:
+			impact.zone = Zone.ARMOR
 	return impact
 
-func record(shot: Shot, impact: Impact, damage: int, multiplier: int) -> void:
+func record(shot: Shot, impact: Impact, eye: Vector3, tune: Setup) -> void:
 	shot.impacts.append(impact)
 	if not impact.victim:
 		return
 	if not shot.hits.has(impact.victim):
 		shot.hits[impact.victim] = Damage.new()
 	var total := shot.hits[impact.victim]
-	impact.damage = damage * (multiplier if impact.weak else 1)
-	total.amount += impact.damage
-	total.weak = total.weak or impact.weak
+	impact.damage = tune.damage
+	if kind == Kind.SHOTGUN:
+		var falloff := smoothstep(FULL_RANGE, FAR_RANGE, eye.distance_to(impact.point))
+		impact.damage = PELLET_DAMAGE * lerpf(1.0, FAR_SCALE, falloff)
+	match impact.zone:
+		Zone.CORE:
+			impact.damage *= tune.weak_multiplier
+		Zone.ARMOR:
+			impact.damage *= tune.front_multiplier
+	total.counts[impact.zone] += 1
+	total.raw += impact.damage
 
 func spread(shot: Shot, eye: Vector3, view: Transform3D, space: PhysicsDirectSpaceState3D, tune: Setup) -> void:
 	for ring: int in [1, 2]:
@@ -277,20 +302,23 @@ func spread(shot: Shot, eye: Vector3, view: Transform3D, space: PhysicsDirectSpa
 		for i in count:
 			var angle := TAU * i / count + (PI / 8.0 if ring == 2 else 0.0)
 			var offset := Vector2.from_angle(angle) * SPREAD * ring * 0.5
-			record(shot, trace(space, eye, view, offset), PELLET_DAMAGE, tune.weak_multiplier)
+			record(shot, trace(space, eye, view, offset), eye, tune)
 
 func apply_damage(shot: Shot) -> void:
 	if shot.hits.is_empty():
 		return
 	weak = false
+	armored = false
 	lethal = false
 	last_damage = 0
 	for victim: Target in shot.hits:
 		var total := shot.hits[victim]
-		total.lethal = victim.damage(total.amount)
+		var amount := total.amount
+		total.lethal = victim.damage(amount)
+		armored = armored or total.counts[Zone.ARMOR] > 0
 		lethal = lethal or total.lethal
 		weak = weak or total.weak
-		last_damage += total.amount
+		last_damage += amount
 	hit_time = 0.105
 	damage_time = 0.55
 
@@ -307,6 +335,11 @@ func tick(dt: float, cmd: Command, shooter_id: int, eye: Vector3, view: Transfor
 	if action == Action.CYCLING and cooldown <= .000001:
 		action = Action.READY
 	var center := trace(space, eye, view, Vector2.ZERO)
+	if kind == Kind.SHOTGUN:
+		# Project the physical radius at the center hit onto the camera plane.
+		var depth := (view.origin - center.point).dot(view.basis.z)
+		var behind := maxf(0.0, (view.origin - eye).dot(view.basis.z))
+		sight_spread = SPREAD * clampf((depth - behind) / maxf(depth, .001), 0.0, 1.0)
 	focus = center.aimed_at
 	obstructed = focus != null and center.victim == null
 	if switching or reloading or ammo == 0 or not wants_fire(cmd):
@@ -324,8 +357,7 @@ func tick(dt: float, cmd: Command, shooter_id: int, eye: Vector3, view: Transfor
 	var shot := Shot.new()
 	shot.shooter_id = shooter_id
 	shot.sequence = cmd.sequence
-	var damage := PELLET_DAMAGE if kind == Kind.SHOTGUN else tune.damage
-	record(shot, center, damage, tune.weak_multiplier)
+	record(shot, center, eye, tune)
 	if obstructed:
 		mismatches += 1
 	if kind == Kind.SHOTGUN:

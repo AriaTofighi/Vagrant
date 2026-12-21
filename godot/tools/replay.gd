@@ -29,7 +29,6 @@ func begin() -> void:
 	course.set_physics_process(false)
 	course.set_process_input(false)
 	course.menu.immortal = true
-	course.tune.recoil = 0.0
 	Engine.physics_ticks_per_second = HZ
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = cap
