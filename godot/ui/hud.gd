@@ -21,6 +21,7 @@ var _display := FontVariation.new()
 var _unit := 1.0
 var _recent_hp := 0.0
 var trial: Trial
+var wave_spawner: Node = null
 var show_speed := false
 var peak_speed := 0.0
 var combat_active := false
@@ -322,6 +323,18 @@ func draw_trial() -> void:
 		if trial.has_delta:
 			words(Vector2(right, 156), "%+.2f s" % trial.delta, 19, Kit.GOLD if trial.delta <= 0 else DANGER, HORIZONTAL_ALIGNMENT_RIGHT)
 
+func draw_wave() -> void:
+	var wave_num: int = wave_spawner.wave
+	var kills: int = wave_spawner.total_kills
+	var left: int = wave_spawner.remaining_in_wave
+	var breather: float = wave_spawner.breather_left
+	var title := "WAVE %02d" % maxi(1, wave_num)
+	words(Vector2(GUTTER, 46), "WAVE ARENA", 18, Kit.GOLD)
+	words(Vector2(GUTTER, 94), title, 44, Kit.WHITE)
+	var status := ("WAVE CLEARED   •   NEXT IN %.1f S" % breather) if breather > 0.0 else ("HOSTILES   %02d" % left)
+	words(Vector2(GUTTER, 125), status, 20, Kit.GOLD if breather > 0.0 else DANGER)
+	words(Vector2(GUTTER, 154), "KILLS   %d" % kills, 18, MUTED)
+
 func _draw() -> void:
 	if not player:
 		return
@@ -332,6 +345,8 @@ func _draw() -> void:
 	var area := size / _unit
 	if trial:
 		draw_trial()
+	elif wave_spawner:
+		draw_wave()
 	var bottom := area.y - 32
 	if _tech_left > 0.0 and not (trial and trial.finished):
 		draw_tech(bottom)
@@ -465,14 +480,17 @@ func mark_enemy(enemy: Enemy) -> void:
 	var color := DANGER if enemy.threat_urgent else Kit.GOLD
 	var top := pos
 	if on_screen:
+		var chevron_scale := 0.65 if enemy.is_fodder else 1.0
 		for s: int in [-1, 1]:
-			stroke(pos + Vector2(s * 12, -7), pos, color, 4.0)
+			stroke(pos + Vector2(s * 12, -7) * chevron_scale, pos, color, 3.0 if enemy.is_fodder else 4.0)
 		top = pos + Vector2(0, -11)
-		if enemy.hp < enemy.maximum:
+		if enemy.hp < enemy.maximum and not enemy.is_fodder:
 			var bar := Rect2(pos + Vector2(-22, -17) * _unit, Vector2(44, 4) * _unit)
 			draw_rect(bar.grow(1), Color(SHADOW, .7))
 			meter(bar, float(enemy.hp) / enemy.maximum, color)
 			top = bar.position + Vector2(bar.size.x * .5, -4)
+	elif enemy.is_fodder and not enemy.threat_urgent:
+		return
 	else:
 		# Slide the marker along the ray from the centre to the nearest edge.
 		var middle := bounds.get_center()

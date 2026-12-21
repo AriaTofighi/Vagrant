@@ -26,6 +26,10 @@ const Warden = preload("res://combat/enemies/warden.gd")
 const Hazards = preload("res://combat/hazards.gd")
 const EncounterDirector = preload("res://combat/director.gd")
 const DifficultyProfile = preload("res://tuning/difficulty.gd")
+const Skitterer = preload("res://combat/enemies/skitterer.gd")
+const Weaver = preload("res://combat/enemies/weaver.gd")
+const GroundedArena = preload("res://grounded_arena.gd")
+const WaveSpawner = preload("res://combat/wave_spawner.gd")
 # Spawn points relative to course.combat_offset.
 const STRIDER_SPAWN := Vector3(-10, 0.01, -86)
 const WARDEN_SPAWN := Vector3(8, 0.01, -98)
@@ -33,6 +37,10 @@ const WARDEN_SPAWN := Vector3(8, 0.01, -98)
 const KESTREL_SPAWNS: Array[Vector3] = [Vector3(0, 16.0, -110), Vector3(-18, 18.0, -80)]
 const CLEAR_BEAT := 1.2
 var trial: Trial
+var arena: GroundedArena = null
+var wave_spawner: WaveSpawner = null
+var range_root := Node3D.new()
+var _pad_homes: Array[Vector3] = []
 
 signal shot_fired(shot: Weapon.Shot)
 
@@ -84,9 +92,12 @@ func _ready() -> void:
 	course.process_mode = Node.PROCESS_MODE_PAUSABLE
 	register_player(player)
 	add_child(model)
+	range_root.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(range_root)
 	pads = [WeaponPad.new(Weapon.Kind.CARBINE, model.carbine), WeaponPad.new(Weapon.Kind.SHOTGUN, model.shotgun)]
 	for pad in pads:
 		add_child(pad)
+		_pad_homes.append(pad.position)
 	add_child(cam)
 	cam.make_current()
 	add_child(fx)
@@ -98,9 +109,9 @@ func _ready() -> void:
 	hazards.incoming.connect(hurt)
 	director.difficulty = active_difficulty
 	if course.benchmark_runway:
-		add_target(Target.Kind.PLATE, Vector3(-5, 4, -9))
-		add_target(Target.Kind.PLATE, Vector3(6, 4, -10))
-		add_target(Target.Kind.PLATE, Vector3(-8, 0, -37))
+		add_target(Target.Kind.PLATE, Vector3(-5, 4, -9), range_root)
+		add_target(Target.Kind.PLATE, Vector3(6, 4, -10), range_root)
+		add_target(Target.Kind.PLATE, Vector3(-8, 0, -37), range_root)
 	else:
 		range_plate(course.lane_center(Course.DISTANCES.size()) + Vector3.RIGHT * 12)
 	if uses_legacy():
@@ -119,7 +130,7 @@ func _ready() -> void:
 		else:
 			range_plate(at, 1.7 if distance == 16 else 2.4)
 	for at in course.lane_plates:
-		add_target(Target.Kind.PLATE, at)
+		add_target(Target.Kind.PLATE, at, range_root)
 	projectiles.incoming.connect(hurt)
 	var overlay := CanvasLayer.new()
 	add_child(overlay)
@@ -156,6 +167,7 @@ func show_home() -> void:
 	home.show_main()
 	# Stage the launch deck without starting a trial or its clock.
 	close_trial()
+	_attach_world(false)
 	fx.clear()
 	reset_targets()
 	player.reset()
@@ -217,13 +229,102 @@ func hunter_feet() -> Vector3:
 	var best := Vector3.DOWN * 100
 	var distance := INF
 	for enemy in enemies:
-		if enemy.hp <= 0 or enemy.archetype == "KESTREL":
+		if enemy.hp <= 0 or enemy.archetype == "KESTREL" or enemy.archetype == "WEAVER":
 			continue
 		var d := enemy.position.distance_squared_to(player.position)
 		if d < distance:
 			distance = d
 			best = enemy.position
 	return best
+
+func _attach_world(use_arena: bool) -> void:
+	if use_arena:
+		if course.is_inside_tree():
+			remove_child(course)
+		if range_root.is_inside_tree():
+			remove_child(range_root)
+		for enemy in enemies:
+			targets.erase(enemy)
+			if enemy == weapon.focus:
+				weapon.focus = null
+			if enemy.is_inside_tree():
+				remove_child(enemy)
+			enemy.queue_free()
+		enemies.clear()
+		if arena == null:
+			arena = GroundedArena.new()
+			arena.process_mode = Node.PROCESS_MODE_PAUSABLE
+			add_child(arena)
+		if wave_spawner == null:
+			wave_spawner = WaveSpawner.new()
+			wave_spawner.process_mode = Node.PROCESS_MODE_PAUSABLE
+			wave_spawner.spawn_callback = _spawn_wave_enemy
+			wave_spawner.prune_callback = _prune_wave_enemy
+			add_child(wave_spawner)
+		wave_spawner.ground_points = arena.ground_spawn_points
+		wave_spawner.air_points = arena.air_spawn_points
+		for i in pads.size():
+			var side := -1.0 if i == 0 else 1.0
+			pads[i].position = Vector3(side * 7.0, 0.02, 26.0)
+		player.hook.swing_points = arena.swing_points
+		hud.wave_spawner = wave_spawner
+		hud.enemies.assign(enemies)
+		encounter = -1
+		encounter_tier = -1
+	else:
+		if wave_spawner != null:
+			wave_spawner.stop()
+			remove_child(wave_spawner)
+			wave_spawner.queue_free()
+			wave_spawner = null
+		if arena != null:
+			remove_child(arena)
+			arena.queue_free()
+			arena = null
+		if not course.is_inside_tree():
+			add_child(course)
+			move_child(course, 0)
+		if not range_root.is_inside_tree():
+			add_child(range_root)
+		for i in mini(pads.size(), _pad_homes.size()):
+			pads[i].position = _pad_homes[i]
+		player.hook.swing_points = course.swing_points
+		hud.wave_spawner = null
+
+func _spawn_wave_enemy(archetype: String, at: Vector3) -> Enemy:
+	if arena == null:
+		return null
+	var enemy: Enemy
+	match archetype:
+		"SKITTERER": enemy = Skitterer.new()
+		"WEAVER": enemy = Weaver.new()
+		"STRIDER": enemy = Strider.new()
+		"KESTREL": enemy = Kestrel.new()
+		"WARDEN": enemy = Warden.new()
+		_: return null
+	enemy.entity_id = _next_entity_id
+	_next_entity_id += 1
+	enemy.volley_pool = projectiles
+	add_child(enemy)
+	enemy.spawn(at, active_difficulty, director, hazards, arena.combat_arena_bounds(), arena.chase_obstacles)
+	enemy.incoming.connect(hurt)
+	enemy.reset_physics_interpolation()
+	targets.append(enemy)
+	enemies.append(enemy)
+	director.enemies = enemies
+	hud.enemies.assign(enemies)
+	return enemy
+
+func _prune_wave_enemy(enemy: Enemy) -> void:
+	targets.erase(enemy)
+	enemies.erase(enemy)
+	if enemy == weapon.focus:
+		weapon.focus = null
+	if enemy.is_inside_tree():
+		remove_child(enemy)
+	enemy.queue_free()
+	director.enemies = enemies
+	hud.enemies.assign(enemies)
 
 func roster(preset: int) -> Array:
 	match preset:
@@ -267,15 +368,15 @@ func rebuild_encounter() -> void:
 	_clear_left = -1.0
 
 func range_plate(at: Vector3, rate := 0.0) -> void:
-	var plate := add_target(Target.Kind.PLATE, at)
+	var plate := add_target(Target.Kind.PLATE, at, range_root)
 	plate.plate_yaw = -PI / 2
 	plate.traverse_rate = rate
 
-func add_target(role: Target.Kind, at: Vector3) -> Target:
+func add_target(role: Target.Kind, at: Vector3, parent: Node = self) -> Target:
 	var enemy := Target.new()
 	enemy.entity_id = _next_entity_id
 	_next_entity_id += 1
-	add_child(enemy)
+	parent.add_child(enemy)
 	enemy.build(role, at, tune)
 	enemy.incoming.connect(hurt)
 	enemy.volley.connect(projectiles.launch)
@@ -305,21 +406,25 @@ func apply_window_mode() -> void:
 
 func apply_settings() -> void:
 	hud.show_speed = menu.show_speed
-	course.slide_sign.text = controls.label("Slide") + "    /    SLIDE"
-	if course.hover_sign:
-		course.hover_sign.text = controls.label("Hover") + "    /    HOVER"
+	if course.is_inside_tree():
+		course.slide_sign.text = controls.label("Slide") + "    /    SLIDE"
+		if course.hover_sign:
+			course.hover_sign.text = controls.label("Hover") + "    /    HOVER"
 	if not automated:
 		menu.apply_audio()
 	Engine.max_fps = menu.LIMITS[menu.frame_limit]
 	apply_window_mode()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if menu.vsync else DisplayServer.VSYNC_DISABLED)
 	get_viewport().scaling_3d_scale = menu.render_scale
-	course.sun.shadow_enabled = menu.quality >= 1
-	course.atmosphere.glow_enabled = menu.quality >= 1
-	course.atmosphere.fog_enabled = menu.quality >= 1
-	course.atmosphere.ssao_enabled = menu.quality >= 1
-	course.motes.emitting = menu.quality >= 1
-	course.atmosphere.volumetric_fog_enabled = false
+	var sun_node: DirectionalLight3D = arena.sun if arena else course.sun
+	var env_node: Environment = arena.atmosphere if arena else course.atmosphere
+	var dust_node: GPUParticles3D = arena.motes if arena else course.motes
+	sun_node.shadow_enabled = menu.quality >= 1
+	env_node.glow_enabled = menu.quality >= 1
+	env_node.fog_enabled = menu.quality >= 1
+	env_node.ssao_enabled = menu.quality >= 1
+	dust_node.emitting = menu.quality >= 1
+	env_node.volumetric_fog_enabled = false
 	get_viewport().msaa_3d = Viewport.MSAA_4X if menu.quality == 2 else (Viewport.MSAA_2X if menu.quality == 1 else Viewport.MSAA_DISABLED)
 
 func _notification(what: int) -> void:
@@ -357,7 +462,9 @@ func close_settings(to_main := false) -> void:
 		return
 	hud.show()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	if (trial != null) != (menu.practice_mode == Pause.PracticeMode.TRAVERSAL):
+	var want_trial := menu.practice_mode == Pause.PracticeMode.TRAVERSAL
+	var want_arena := menu.practice_mode == Pause.PracticeMode.ARENA
+	if (trial != null) != want_trial or (arena != null) != want_arena:
 		reset()
 	elif trial:
 		trial.show_ghost = menu.show_ghost
@@ -368,6 +475,19 @@ func configure_practice(restart := false) -> void:
 	hud.invulnerable = not trial and menu.immortal and not automated
 	weapon.unlimited = not trial and menu.unlimited
 	player.hover_unlimited = not trial and menu.unlimited_hover
+	if arena != null:
+		encounter_tier = menu.practice_tier
+		active_difficulty = DifficultyProfile.for_tier(encounter_tier)
+		director.difficulty = active_difficulty
+		tune.front_multiplier = active_difficulty.armor_multiplier
+		tune.weak_multiplier = active_difficulty.weak_multiplier
+		restart = restart or menu.reset_targets
+		menu.reset_targets = false
+		if restart and wave_spawner != null:
+			reset_targets()
+			wave_spawner.start()
+		update_combat()
+		return
 	if uses_legacy():
 		var hp := tune.pursuer_health if trial else menu.practice_hp
 		var drone_hp := tune.drone_health if trial else menu.drone_hp
@@ -385,6 +505,10 @@ func configure_practice(restart := false) -> void:
 	update_combat()
 
 func update_combat() -> void:
+	if arena != null:
+		_combat_active = true
+		hud.combat_active = true
+		return
 	# Enter the fight at the cyan edge, including a pass above the deck.
 	var depth := arena_front() - player.position.z
 	var inside := depth >= 0.0 and depth <= Course.ARENA_DEPTH and absf(player.position.x) <= Course.ARENA_WIDTH * .5
@@ -410,6 +534,10 @@ func reset_targets() -> void:
 	director.reset()
 	_clear_left = -1.0
 	fx.audio.stop_warnings()
+	if arena != null:
+		if wave_spawner != null:
+			wave_spawner.stop()
+		return
 	for enemy in targets:
 		enemy.reset()
 		enemy.reset_physics_interpolation()
@@ -456,6 +584,10 @@ func reset() -> void:
 	_preview_delay = 0.0
 	controls.clear()
 	player.reset()
+	var use_arena := menu.practice_mode == Pause.PracticeMode.ARENA
+	if use_arena:
+		close_trial()
+	_attach_world(use_arena)
 	if menu.practice_mode == Pause.PracticeMode.TRAVERSAL:
 		if not trial:
 			trial = Trial.new()
@@ -466,11 +598,18 @@ func reset() -> void:
 		player.hook.swing_points = trial.route.sockets
 		player.position = Trial.Route.START + Vector3.UP * .02
 		player.reset_physics_interpolation()
+	elif use_arena:
+		var spawn_tf := arena.spawn_transform()
+		player.position = spawn_tf.origin
+		player.reset_physics_interpolation()
 	else:
 		close_trial()
 	hud.trial = trial
 	hud.clear_tech()
-	course.update_sky(player.position.y)
+	if arena == null:
+		course.update_sky(player.position.y)
+	else:
+		apply_settings()
 	reset_view()
 	weapon.reset()
 	model.equip(false)
@@ -488,7 +627,11 @@ func reset() -> void:
 
 func reset_view() -> void:
 	cam.reset(player.position)
-	if not trial and not course.benchmark_runway:
+	if arena != null:
+		cam.yaw = 0.0
+		cam.pitch = deg_to_rad(-4.0)
+		cam.place()
+	elif not trial and not course.benchmark_runway:
 		cam.pitch = deg_to_rad(-1.0)
 		cam.place()
 
@@ -526,12 +669,12 @@ func step_local(cmd: Command, dt: float) -> void:
 	if player.low != was_low:
 		cam.fit_posture(player, tune, 0.0)
 	cmd.view = Transform3D(cam.aim, cam.global_position)
-	if not trial and menu.instant_respawn:
+	if arena == null and not trial and menu.instant_respawn:
 		for enemy: Target in [drone, pursuer]:
 			if enemy and enemy.hp == 0:
 				enemy.reset()
 				enemy.reset_physics_interpolation()
-	if not trial and not enemies.is_empty() and enemies.all(func(enemy: Enemy) -> bool: return enemy.hp == 0):
+	if arena == null and not trial and not enemies.is_empty() and enemies.all(func(enemy: Enemy) -> bool: return enemy.hp == 0):
 		# A short beat after the last kill, then the squad returns.
 		if _clear_left < 0.0:
 			_clear_left = 0.0 if menu.instant_respawn else CLEAR_BEAT
@@ -560,35 +703,36 @@ func step_local(cmd: Command, dt: float) -> void:
 		controls.cancel_hook()
 	if player.hover_ended or player.is_on_floor() or player.diving or player.mantling:
 		controls.cancel_hover()
-	if not trial and player.is_on_floor():
-		_retry = course.retry_at(player.position, _retry)
-	# Keep deep grapples available on the outer island routes.
-	var quick := course.near_course(player.position) and _retry != Transform3D.IDENTITY
-	var fall_limit := Course.RETRY_HEIGHT if quick else Course.RESET_HEIGHT
-	if player.position.y < fall_limit and not player.hook.deployed:
-		player.reset()
-		if quick:
-			player.position = _retry.origin
-			player.reset_physics_interpolation()
-		else:
-			_retry = Transform3D.IDENTITY
-		hud.clear_tech()
-		controls.clear()
-		weapon.clear_requests()
-		# Discard inputs from the fall and snap the view to the exercise.
-		var neutral := Command.new()
-		neutral.tick = cmd.tick
-		neutral.sequence = cmd.sequence
-		cmd = neutral
-		reset_view()
-		if quick:
-			cam.yaw = _retry.basis.get_euler().y
-			cam.place()
-		pose_local(0.0, false)
-		model.reset_physics_interpolation()
-		cam.reset_physics_interpolation()
-		player.protection = 1.0
-	course.update_sky(player.position.y, quick and not player.hook.deployed)
+	if arena == null:
+		if not trial and player.is_on_floor():
+			_retry = course.retry_at(player.position, _retry)
+		# Keep deep grapples available on the outer island routes.
+		var quick := course.near_course(player.position) and _retry != Transform3D.IDENTITY
+		var fall_limit := Course.RETRY_HEIGHT if quick else Course.RESET_HEIGHT
+		if player.position.y < fall_limit and not player.hook.deployed:
+			player.reset()
+			if quick:
+				player.position = _retry.origin
+				player.reset_physics_interpolation()
+			else:
+				_retry = Transform3D.IDENTITY
+			hud.clear_tech()
+			controls.clear()
+			weapon.clear_requests()
+			# Discard inputs from the fall and snap the view to the exercise.
+			var neutral := Command.new()
+			neutral.tick = cmd.tick
+			neutral.sequence = cmd.sequence
+			cmd = neutral
+			reset_view()
+			if quick:
+				cam.yaw = _retry.basis.get_euler().y
+				cam.place()
+			pose_local(0.0, false)
+			model.reset_physics_interpolation()
+			cam.reset_physics_interpolation()
+			player.protection = 1.0
+		course.update_sky(player.position.y, quick and not player.hook.deployed)
 	update_equipment(cmd, dt)
 	present_movement(cmd, dt)
 	if trial and trial.advance(model, dt):
@@ -598,19 +742,26 @@ func step_local(cmd: Command, dt: float) -> void:
 	fx.advance_tracers(dt, cam.global_position)
 	fire_weapon(cmd, dt)
 	hud.track_hover(dt)
-	course.contacts(player.position, hunter_feet(), model.sole_center(0), model.sole_center(1))
+	if arena != null:
+		arena.contacts(player.position, hunter_feet(), model.sole_center(0), model.sole_center(1))
+	else:
+		course.contacts(player.position, hunter_feet(), model.sole_center(0), model.sole_center(1))
 	if trial:
 		return
 	update_combat()
 	if _combat_active:
 		director.tick(dt)
+		if wave_spawner != null:
+			wave_spawner.tick(dt, players, fx)
 	for enemy in targets:
+		if not enemy.is_inside_tree():
+			continue
 		enemy.tick(dt, players, tune, fx, not _combat_active)
 		if enemy.kind == Target.Kind.PLATE:
 			enemy.fade_plate(cam, player.chest())
 	if _combat_active:
 		hazards.tick(dt, players)
-	projectiles.tick(dt)
+	projectiles.tick(dt, players)
 	for bolt in projectiles.bolts:
 		if bolt.ttl <= 0:
 			continue

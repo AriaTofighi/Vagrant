@@ -5,6 +5,7 @@ const Pause = preload("res://ui/pause.gd")
 const DESCRIPTIONS := [
 	"Explore the arena and set up your own drills.",
 	"Race through ten gates to beat your best time.",
+	"Fight escalating grounded waves across a grapple-canopy bowl.",
 ]
 
 signal practice_selected(mode: int)

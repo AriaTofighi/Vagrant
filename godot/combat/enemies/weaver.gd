@@ -1,0 +1,233 @@
+extends "res://combat/enemy.gd"
+
+# Hovering projectile-pattern caster. Orbits 16-32 m out at mid-altitude and
+# fires bright, readable Coral orb patterns (5-orb fans, 3-orb streams, and
+# 6-orb rings) into the shared Volley pool without consuming elite tokens.
+enum State { DRIFT, CHARGE, FIRE, COOLDOWN }
+
+const LOW_ALTITUDE := 5.0
+const HIGH_ALTITUDE := 10.5
+const ORBIT_NEAR := 16.0
+const ORBIT_FAR := 32.0
+const CRUISE_SPEED := 10.5
+const ACCELERATION := 18.0
+const FEELER := 4.0
+const INSET := 5.0
+const CHARGE_TIME := 0.72
+const CHARGE_MIN := 0.50
+const COOLDOWN_TIME := 2.20
+const STREAM_COUNT := 3
+const STREAM_GAP := 0.18
+const FAN_SPEED := 16.5
+const STREAM_SPEED := 20.5
+const RING_SPEED := 15.0
+const BOLT_DAMAGE := 12
+
+var state := State.DRIFT
+var goal := Vector3.ZERO
+var cooldown := 0.0
+var _pattern := 0
+var _shots_left := 0
+var _stream_cd := 0.0
+var _spin := 0.0
+var _orbit_dir := 1.0
+var _drift_timer := 0.0
+var _rng := RandomNumberGenerator.new()
+var _ring_node := Node3D.new()
+var _prongs: Array[MeshInstance3D] = []
+var _prong_mat: StandardMaterial3D
+var _feelers: Array[Vector3] = []
+
+func _build() -> void:
+	archetype = "WEAVER"
+	base_hp = 240
+	marker_height = 2.15
+	chase_clearance = 1.0
+
+	# Hollow ring of 4 armor hulls around the exposed central Gold core.
+	Kit.hull(self, Vector3(-0.88, 0, 0), Vector3(0.40, 1.35, 1.35))
+	Kit.hull(self, Vector3(0.88, 0, 0), Vector3(0.40, 1.35, 1.35))
+	Kit.hull(self, Vector3(0, 0.88, 0), Vector3(1.35, 0.40, 1.35))
+	Kit.hull(self, Vector3(0, -0.88, 0), Vector3(1.35, 0.40, 1.35))
+	Kit.hull(core, Vector3.ZERO, Vector3(0.95, 0.95, 0.95))
+
+	# Procedural diamond gimbal silhouette.
+	shell.add_child(_ring_node)
+	var frame_top := Kit.box(_ring_node, Vector3(0, 0.92, 0), Vector3(1.48, 0.28, 0.42), Kit.INK)
+	var frame_bot := Kit.box(_ring_node, Vector3(0, -0.92, 0), Vector3(1.48, 0.28, 0.42), Kit.INK)
+	var frame_l := Kit.box(_ring_node, Vector3(-0.92, 0, 0), Vector3(0.28, 1.48, 0.42), Kit.STEEL)
+	var frame_r := Kit.box(_ring_node, Vector3(0.92, 0, 0), Vector3(0.28, 1.48, 0.42), Kit.STEEL)
+	_ring_node.rotation.z = PI * 0.25
+	var orb := Kit.box(shell, Vector3.ZERO, Vector3(0.76, 0.76, 0.76), Kit.GOLD, 2.1)
+	orb.rotation = Vector3(PI * 0.25, PI * 0.25, 0.0)
+	_flash_parts.append_array([frame_top, frame_bot, frame_l, frame_r])
+	_core_parts.append(orb)
+
+	# Three glowing Coral emitter prongs spinning on the front face.
+	_prong_mat = Kit.material(Kit.CORAL, 1.6).duplicate() as StandardMaterial3D
+	for i in range(3):
+		var angle := TAU * float(i) / 3.0
+		var prong := Kit.box(shell, Vector3(cos(angle) * 1.15, sin(angle) * 1.15, -0.35), Vector3(0.20, 0.20, 0.62), Kit.CORAL, 1.6)
+		prong.material_override = _prong_mat
+		_prongs.append(prong)
+
+	for dir in [Vector3.FORWARD, Vector3.FORWARD.rotated(Vector3.UP, 0.8),
+			Vector3.FORWARD.rotated(Vector3.UP, -0.8), Vector3.LEFT, Vector3.RIGHT,
+			Vector3.UP, Vector3.DOWN]:
+		_feelers.append(dir)
+
+func _reset_state() -> void:
+	_rng.seed = hash([home, entity_id, 277])
+	state = State.DRIFT
+	goal = _clamp_envelope(home)
+	position = goal
+	cooldown = _rng.randf_range(0.45, 0.95)
+	_pattern = 0
+	_shots_left = 0
+	_stream_cd = 0.0
+	_spin = _rng.randf_range(0.0, TAU)
+	_orbit_dir = 1.0 if _rng.randf() < 0.5 else -1.0
+	_drift_timer = 0.0
+	_prong_mat.emission_energy_multiplier = 1.6
+	rotation = Vector3.ZERO
+
+func _stand_down() -> void:
+	state = State.DRIFT
+	cooldown = 1.0
+	_shots_left = 0
+	_prong_mat.emission_energy_multiplier = 1.6
+
+func _on_defeated() -> void:
+	state = State.DRIFT
+
+func think(dt: float, victim: Walker, fx: Effects) -> void:
+	cooldown = maxf(0.0, cooldown - dt)
+	_drift_timer -= dt
+
+	var to_victim := victim.chest() - global_position
+	var flat_to := to_victim.slide(Vector3.UP)
+	if flat_to.length_squared() > 0.01:
+		var target_yaw := atan2(-flat_to.x, -flat_to.z)
+		rotation.y = lerp_angle(rotation.y, target_yaw, 1.0 - exp(-5.0 * dt))
+		facing = Basis(Vector3.UP, rotation.y) * Vector3.FORWARD
+
+	match state:
+		State.DRIFT, State.COOLDOWN:
+			if _drift_timer <= 0.0 or global_position.distance_to(goal) < 3.0:
+				_pick_goal(victim)
+			_fly(dt, goal, CRUISE_SPEED)
+			if state == State.COOLDOWN and cooldown <= 0.0:
+				state = State.DRIFT
+			if state == State.DRIFT and cooldown <= 0.0 and cover_line_clear(global_position, victim.chest()):
+				state = State.CHARGE
+				timer = maxf(CHARGE_TIME * difficulty.windup_scale, CHARGE_MIN)
+				threat_label = "VOLLEY"
+				threat_urgent = true
+				_prong_mat.emission_energy_multiplier = 3.4
+				if fx:
+					fx.audio.spatial("volley", global_position, -13, &"Enemies", 1.25)
+		State.CHARGE:
+			timer -= dt
+			_fly(dt, global_position + Vector3.UP * sin(elapsed * 3.0) * 0.4, 2.2)
+			if timer <= 0.0:
+				state = State.FIRE
+				_begin_fire(victim, fx)
+		State.FIRE:
+			_fly(dt, global_position, 1.8)
+			_stream_cd -= dt
+			if _shots_left > 0 and _stream_cd <= 0.0:
+				_fire_stream_shot(victim, fx)
+				_shots_left -= 1
+				_stream_cd = STREAM_GAP
+			if _shots_left <= 0:
+				state = State.COOLDOWN
+				cooldown = COOLDOWN_TIME * difficulty.cooldown_scale * _rng.randf_range(0.85, 1.15)
+				threat_label = ""
+				threat_urgent = false
+				_prong_mat.emission_energy_multiplier = 1.6
+				_pick_goal(victim)
+
+	var spin_rate := 10.5 if state == State.CHARGE or state == State.FIRE else 2.0
+	_spin += dt * spin_rate
+	_ring_node.rotation.z = PI * 0.25 + sin(elapsed * 1.4) * 0.16
+	for i in _prongs.size():
+		var angle := _spin + TAU * float(i) / 3.0
+		var r := 0.88 if state == State.CHARGE else 1.15
+		_prongs[i].position = Vector3(cos(angle) * r, sin(angle) * r, -0.35)
+
+func _begin_fire(victim: Walker, fx: Effects) -> void:
+	if volley_pool == null:
+		return
+	var origin := global_position + facing * 0.8
+	var aim := origin.direction_to(victim.chest())
+	var dmg := scaled_damage(BOLT_DAMAGE)
+	var use_ring := (_pattern % 3 == 2) and (difficulty.tier >= 2 or _pattern > 0)
+	if use_ring:
+		volley_pool.launch_ring(origin, aim, 6, deg_to_rad(13.0), RING_SPEED, dmg)
+		if fx:
+			fx.audio.spatial("shot", origin, -11, &"Enemies", 0.92)
+		_shots_left = 0
+	elif _pattern % 3 == 0:
+		# Horizontal 5-orb fan — slide, jump, or grapple cleanly through or over it!
+		volley_pool.launch_fan(origin, aim, 5, deg_to_rad(46.0), FAN_SPEED, dmg)
+		if fx:
+			fx.audio.spatial("shot", origin, -11, &"Enemies", 1.15)
+		_shots_left = 0
+	else:
+		# 3-orb aimed stream with slight lead.
+		_shots_left = STREAM_COUNT
+		_stream_cd = 0.0
+	_pattern += 1
+
+func _fire_stream_shot(victim: Walker, fx: Effects) -> void:
+	if volley_pool == null:
+		return
+	var origin := global_position + facing * 0.8
+	var dist := origin.distance_to(victim.chest())
+	var lead_t := clampf(dist / STREAM_SPEED * 0.35, 0.05, 0.40)
+	var target := victim.chest() + victim.velocity.slide(Vector3.UP) * lead_t
+	var aim := origin.direction_to(target)
+	volley_pool.fire_bolt(origin, aim * STREAM_SPEED, scaled_damage(BOLT_DAMAGE), 0.44, 4.2)
+	if fx:
+		fx.audio.spatial("shot", origin, -13, &"Enemies", 1.32)
+
+func _pick_goal(victim: Walker) -> void:
+	_drift_timer = _rng.randf_range(2.2, 3.6)
+	var center := victim.global_position
+	var from_victim := (global_position - center).slide(Vector3.UP)
+	var base_angle := atan2(from_victim.x, from_victim.z) if from_victim.length_squared() > 0.1 else _rng.randf_range(0.0, TAU)
+	var angle := base_angle + _orbit_dir * _rng.randf_range(0.55, 1.15)
+	var dist := _rng.randf_range(ORBIT_NEAR, ORBIT_FAR)
+	var alt := arena_bounds.position.y + _rng.randf_range(LOW_ALTITUDE, HIGH_ALTITUDE)
+	var candidate := Vector3(center.x + sin(angle) * dist, alt, center.z + cos(angle) * dist)
+	goal = _clamp_envelope(candidate)
+	if _rng.randf() < 0.25:
+		_orbit_dir = -_orbit_dir
+
+func _fly(dt: float, target: Vector3, speed: float) -> void:
+	var offset := target - global_position
+	var dist := offset.length()
+	var desired := Vector3.ZERO
+	if dist > 0.05:
+		desired = offset / dist * minf(speed, dist * 1.8)
+	var space := get_world_3d().direct_space_state
+	var heading := Basis(Vector3.UP, rotation.y)
+	var push := Vector3.ZERO
+	for feeler in _feelers:
+		var hit := Kit.ray(space, global_position, global_position + heading * feeler * FEELER, 1)
+		if not hit.is_empty():
+			var closeness := 1.0 - global_position.distance_to(hit.position) / FEELER
+			push += (hit.normal as Vector3) * closeness * CRUISE_SPEED * 1.6
+	velocity = velocity.move_toward(desired + push, (ACCELERATION + push.length() * 2.0) * dt)
+	var col := move_and_collide(velocity * dt)
+	if col:
+		var n := col.get_normal()
+		velocity = velocity.slide(n)
+		move_and_collide(col.get_remainder().slide(n))
+	global_position = _clamp_envelope(global_position)
+
+func _clamp_envelope(point: Vector3) -> Vector3:
+	point = inside_arena(point, INSET)
+	var floor_y := arena_bounds.position.y
+	point.y = clampf(point.y, floor_y + LOW_ALTITUDE, floor_y + HIGH_ALTITUDE)
+	return point

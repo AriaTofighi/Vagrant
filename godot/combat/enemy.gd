@@ -15,8 +15,10 @@ var director: EncounterDirector
 var hazards: Hazards
 var arena_bounds := AABB(Vector3(-20, 0, -60), Vector3(40, 32, 60))
 var marker_height := 3.2
+var is_fodder := false
 var threat_label := ""
 var threat_urgent := false
+var volley_pool: Node3D = null
 var current_target: Walker
 var _flash_parts: Array[MeshInstance3D] = []
 var _core_parts: Array[MeshInstance3D] = []

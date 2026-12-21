@@ -13,10 +13,10 @@ const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1
 const LIMITS := [0, 30, 60, 120, 144, 240]
 const QUALITY_NAMES := ["Low", "Balanced", "High"]
 enum DisplayMode { BORDERLESS, WINDOWED }
-enum PracticeMode { FREE, TRAVERSAL }
-const MODE_NAMES := ["Free Practice", "Traversal Trial"]
+enum PracticeMode { FREE, TRAVERSAL, ARENA }
+const MODE_NAMES := ["Free Practice", "Traversal Trial", "Wave Arena"]
 # Keep the original config IDs. The retired ID 0 falls back to Free Practice.
-const SAVED_MODE_IDS := [1, 2]
+const SAVED_MODE_IDS := [1, 2, 3]
 enum Encounter { FULL_TRIAD, STRIDER, KESTREL, WARDEN, CROSSFIRE }
 const ENCOUNTER_NAMES := ["Full Triad", "Strider (Solo)", "Kestrel (Solo)", "Warden (Solo)", "Crossfire Squad"]
 var show_ghost := true
@@ -73,6 +73,9 @@ var close_button := Button.new()
 var mode_choice: OptionButton
 var circuit := VBoxContainer.new()
 var options := VBoxContainer.new()
+var enemy_attacks_row: Control
+var instant_respawn_row: Control
+var squad_row: Control
 var restart := Button.new()
 var mode_hint: Label
 
@@ -138,19 +141,20 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	var combat := HBoxContainer.new()
 	combat.add_theme_constant_override("separation", 28)
 	options.add_child(combat)
-	check(combat, "Enemy attacks", self, "enemy_attacks")
+	enemy_attacks_row = check(combat, "Enemy attacks", self, "enemy_attacks")
 	check(combat, "Invulnerable", self, "immortal")
 	check(combat, "Unlimited hover", self, "unlimited_hover")
 	var equipment := HBoxContainer.new()
 	equipment.add_theme_constant_override("separation", 28)
 	options.add_child(equipment)
 	check(equipment, "Unlimited ammunition", self, "unlimited")
-	check(equipment, "Respawn enemies immediately", self, "instant_respawn")
+	instant_respawn_row = check(equipment, "Respawn enemies immediately", self, "instant_respawn")
 	var tiers: Array[String] = []
 	for level in DifficultyProfile.MAX_TIER + 1:
 		tiers.append(DifficultyProfile.label(level))
 	# A new squad or tier rebuilds the combat deck when play resumes.
 	var squad := choice(options, "Encounter", ENCOUNTER_NAMES, practice_encounter)
+	squad_row = squad.get_parent() as Control
 	squad.item_selected.connect(func(index: int) -> void:
 		practice_encounter = index as Encounter
 		reset_targets = true
@@ -245,8 +249,17 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 func select_mode(index: int) -> void:
 	practice_mode = index as PracticeMode
 	mode_choice.select(index)
-	options.visible = practice_mode == PracticeMode.FREE
+	var is_free := practice_mode == PracticeMode.FREE
+	var is_arena := practice_mode == PracticeMode.ARENA
+	options.visible = is_free or is_arena
 	circuit.visible = practice_mode == PracticeMode.TRAVERSAL
+	if enemy_attacks_row:
+		enemy_attacks_row.visible = is_free
+	if instant_respawn_row:
+		instant_respawn_row.visible = is_free
+	if squad_row:
+		squad_row.visible = is_free
+	restart.text = "Restart Wave Arena" if is_arena else "Reset targets and resume"
 
 func open(from_home: bool) -> void:
 	heading.text = "SETTINGS" if from_home else "PRACTICE PAUSED"
@@ -400,8 +413,10 @@ func switch_icon(track_color: String, knob_x: int) -> Texture2D:
 	icon.load_svg_from_string(svg)
 	return ImageTexture.create_from_image(icon)
 
-func check(parent: Control, title: String, object: Object, key: String) -> void:
+func check(parent: Control, title: String, object: Object, key: String) -> HBoxContainer:
 	var toggle := CheckButton.new()
 	toggle.button_pressed = object.get(key)
 	toggle.toggled.connect(func(value: bool) -> void: object.set(key, value))
-	row(parent, title).add_child(toggle)
+	var line := row(parent, title)
+	line.add_child(toggle)
+	return line
