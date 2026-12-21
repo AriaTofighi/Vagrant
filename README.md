@@ -18,11 +18,15 @@ Open **Esc → Practice → Mode** to choose a mode. Changing modes restarts the
 
 **Free Practice** has no timer. You can enable invulnerability, unlimited ammunition and immediate enemy respawns. Adjust the Pursuer and drone HP independently. Changing either HP value resets the targets. Select **Reset targets and resume** to restore all targets without moving your character. These options do not change Combat Trial.
 
-Turn right at spawn for the firing range. The gold platform gives you the shotgun. The cyan platform gives you the carbine.
+In either arena mode, turn right at spawn for the firing range. The gold platform gives you the shotgun. The cyan platform gives you the carbine.
+
+**Traversal Trial** is a separate circuit without enemy attacks. Move, jump, slide, dash or grapple to start the clock. Cross the ten gates in order. Gold marks the current gate and cyan marks the next one. Choose your own route between them. Press T to restart. A fall below the circuit also restarts the run. Pauses do not count.
+
+Each split shows elapsed time and the difference from your best run at that gate. Negative values mean you are ahead. The finish panel lists all ten splits. The game saves your fastest time and splits locally in `user://traversal-v1.dat`. Runs under five minutes also save a ghost with 30 poses per second. Toggle **Race personal best ghost** in Practice settings. The ghost has no collision and does not affect grapple selection.
 
 ### Arena route
 
-Take the center lane or slide through the left gate at the bottom of the slope. Jump from the edge and grapple the first arch. Pass either side of the central barrier to reach the Pursuer. The barrier blocks shots from spawn.
+Hold W and jump at the gold line, 10 m from spawn. Hold the right mouse button to grapple the center arch. Its central socket is 26 m past the edge and 11 m above the launch deck. Aim for the cyan landing edge 4 m below the launch deck, or release on the upswing and grapple again. Pass either side of the central barrier to reach the Pursuer.
 
 When **DASH** appears, move across the marked path. The Pursuer locks its direction during the warning. Use the **FLANK** cue during its 1.35-second recovery to shoot the gold core. Kick off the marked wall on the right or grapple the arch beyond the Pursuer to change direction.
 
@@ -71,7 +75,7 @@ Keep steering through touchdown to turn while you slow down. Pull back to brake.
 
 All four moves work without a grapple. If you swing toward a wall, release the cable before the wall kick. You can also press Space or Ctrl up to 0.15 seconds after your feet reach the deck to vault. Holding Space through the climb gives a normal mantle, even with automatic hopping enabled.
 
-In Free Practice and Combat Trial, look above your health bar for the move name and horizontal speed before and after the move. The result stays visible for 1.5 seconds. Press F3 to see the last result until another move replaces it or you reset.
+Look above your health bar for the move name and horizontal speed before and after the move. The result stays visible for 1.5 seconds. Link different moves in that window to increase the chain count. Timed releases and dive-to-slide transfers count too. The count gives no speed or score bonus. Press F3 to see the last result until another move replaces it or you reset.
 
 ### Grappling
 
@@ -159,7 +163,7 @@ godot --path godot --script res://tools/freestyle.gd -- standing 120 "$PWD/build
 godot --path godot --script res://tools/freestyle.gd -- fast 120 "$PWD/build/fast" phase-1
 ```
 
-- `route` starts at rest, runs to the ramp and attempts the three main arches. It fires back at the Pursuer, releases the cable and approaches the eastern pylon for a wall jump. Check `crossed_three_airborne`, `taut_ticks` and `jet_ticks` in the summary.
+- `route` starts at rest, runs to the gold line and attempts the three main arches. It fires back at the Pursuer, releases the cable and approaches the eastern pylon for a wall jump. Check `crossed_three_airborne`, `taut_ticks` and `jet_ticks` in the summary.
 - `standing` and `fast` approach the first arch from rest and from an air dash. Compare the catch points in `simulation.json` before comparing the runs. Each entry in `summary.catches` records the flight in physics ticks, speed across the cable before and after attachment, minimum length, speed at first tension and exit speed. Missing tension or exit data means the event did not occur.
 - `record` captures live input. Press Esc to save. Recording also ends on defeat or after two minutes. The route checkpoints refer to the main arches.
 - `replay` applies the recorded commands and aim on each tick. Use the same input file for all comparisons. Running `route` again would let the driver adjust its aim to the new physics.

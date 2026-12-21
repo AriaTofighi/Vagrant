@@ -4,8 +4,8 @@ const Practice = preload("res://practice.gd")
 const Command = preload("res://player/command.gd")
 const Benchmark = preload("res://tools/benchmark.gd")
 const VIEWS := [
-	["runway", Vector3(0,4.01,8), 0.0, -6.5],
-	["approach", Vector3(-3,.01,-33), -8.0, 5.0],
+	["runway", Vector3(0,4.01,8), 0.0, -1.0],
+	["approach", Vector3(-3,.01,-43), -8.0, 5.0],
 	["overlook", Vector3(27,11.22,-89), 149.0, -15.0],
 	["arena", Vector3(9,.01,-70), 24.0, -4.0],
 	["edge", Vector3(-25,.01,-78), 76.0, -8.0],
@@ -37,6 +37,7 @@ func _initialize() -> void:
 func begin() -> void:
 	game = Practice.new()
 	game.automated = true
+	game.course.benchmark_runway = mode != "views"
 	root.add_child(game)
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(2560,1440)

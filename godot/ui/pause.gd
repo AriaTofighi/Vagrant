@@ -11,8 +11,9 @@ const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1
 const LIMITS := [0, 30, 60, 120, 144, 240]
 const QUALITY_NAMES := ["Low", "Balanced", "High"]
 enum DisplayMode { BORDERLESS, WINDOWED }
-enum PracticeMode { TRIAL, FREE }
-const OPTIONS := ["practice_mode", "immortal", "unlimited", "instant_respawn", "practice_hp",
+enum PracticeMode { TRIAL, FREE, TRAVERSAL }
+var show_ghost := true
+const OPTIONS := ["practice_mode", "show_ghost", "immortal", "unlimited", "instant_respawn", "practice_hp",
 	"drone_hp", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale"]
 const AUDIO := ["Master", "Hitmarkers", "Weapons", "Impacts", "Movement", "Enemies", "Ambience", "Music"]
 const SETTINGS := ["distance", "shoulder",
@@ -96,9 +97,13 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	tabs.custom_minimum_size.y = 455
 	column.add_child(tabs)
 	var practice := page(tabs, "Practice")
-	var mode := choice(practice, "Mode", ["Combat Trial", "Free Practice"], practice_mode)
+	var mode := choice(practice, "Mode", ["Combat Trial", "Free Practice", "Traversal Trial"], practice_mode)
 	slider(practice, "Air steering (m/s²)", motion, "steering", 10, 65, 1)
-	var trial := label(practice, "Slide under the beam, cross the gap and flank the Pursuer.")
+	var trial := label(practice, "Swing across the gap and flank the Pursuer.")
+	var circuit := VBoxContainer.new()
+	practice.add_child(circuit)
+	label(circuit, "Move to start. Cross the gold gates in order. Reset to retry.")
+	check(circuit, "Race personal best ghost", self, "show_ghost")
 	var options := VBoxContainer.new()
 	options.add_theme_constant_override("separation", 8)
 	practice.add_child(options)
@@ -116,11 +121,13 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	)
 	label(practice, "Changing modes restarts the course.")
 	options.visible = practice_mode == PracticeMode.FREE
-	trial.visible = not options.visible
+	trial.visible = practice_mode == PracticeMode.TRIAL
+	circuit.visible = practice_mode == PracticeMode.TRAVERSAL
 	mode.item_selected.connect(func(index: int) -> void:
 		practice_mode = index as PracticeMode
 		options.visible = practice_mode == PracticeMode.FREE
-		trial.visible = not options.visible
+		trial.visible = practice_mode == PracticeMode.TRIAL
+		circuit.visible = practice_mode == PracticeMode.TRAVERSAL
 	)
 	var camera := page(tabs, "Camera & weapons")
 	slider(camera, "Sensitivity (°/px)", tune, "sensitivity", 0.015, 0.35, 0.005)

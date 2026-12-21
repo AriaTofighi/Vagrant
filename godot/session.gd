@@ -29,6 +29,7 @@ func start_benchmark() -> void:
 	remove_child(play)
 	var arena := Practice.new()
 	arena.automated = true
+	arena.course.benchmark_runway = true
 	add_child(arena)
 	arena.menu.quality = play.menu.quality
 	arena.menu.render_scale = play.menu.render_scale

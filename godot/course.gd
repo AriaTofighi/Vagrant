@@ -14,6 +14,8 @@ const ARENA_FRONT := -52.0
 const SPAWN_COVER := Vector3(0, 2.2, -68)
 const SPAWN_COVER_SIZE := Vector3(6, 4.4, 2)
 const RUNWAY_WIDTH := 28.0
+const FIRST_SOCKET := Vector3(0, 15, -28)
+var benchmark_runway := false
 const FIRING_LINE := 16.0
 const RANGE_END := 62.0
 const RANGE_BACK := -12.0
@@ -98,22 +100,25 @@ func _ready() -> void:
 	occlusion.fill(Color.WHITE)
 	paving.set_shader_parameter("map_start",MAP_START)
 	paving.set_shader_parameter("map_size",MAP_SIZE)
-	deck(Vector3(0, 4, 2), RUNWAY_WIDTH, 28)
-	deck(Vector3(0, 2, -20), RUNWAY_WIDTH, sqrt(272.0), -atan(0.25))
-	deck(Vector3(0, 0, -36), 32, 16)
+	if benchmark_runway:
+		# The fixed benchmark drives the original ramp on a timed input trace.
+		deck(Vector3(0, 4, 2), RUNWAY_WIDTH, 28)
+		deck(Vector3(0, 2, -20), RUNWAY_WIDTH, sqrt(272.0), -atan(0.25))
+		deck(Vector3(0, 0, -36), 32, 16)
+		slide_sign = slide_gate(Vector3(6, 4, -3.5), "SLIDE")
+		slide_gate(Vector3(-7.4, 0, -34), "SLIDE   /   JUMP")
+		cover(Vector3(-5, 4.7, -4), Vector3(6, 1.4, .75))
+	else:
+		launch_deck()
 	deck(Vector3(0, 0, ARENA_FRONT - ARENA_DEPTH / 2), ARENA_WIDTH, ARENA_DEPTH)
 	firing_range()
-	# The first gate looks through to the practice plate at (6, 4, -10).
-	slide_sign = slide_gate(Vector3(6, 4, -3.5), "SLIDE")
-	# Line up with the left plate, clear of the low arch on the right.
-	slide_gate(Vector3(-7.4, 0, -34), "SLIDE   /   JUMP")
-	cover(Vector3(-5, 4.7, -4), Vector3(6, 1.4, 0.75))
 	# Behind the drone, screen the Pursuer from the raised starting deck.
 	cover(SPAWN_COVER, SPAWN_COVER_SIZE)
 	kick_wall()
 	cover(Vector3(-17, 1.3, -92), Vector3(5, 2.6, 3))
 	# The cable reaches its lowest point before the far lip.
-	arch(Vector3(0, 4, -47), 12.0, 2.4)
+	# The socket sits 1.36 m below the crown segment center.
+	arch(Vector3(0, 4, -47) if benchmark_runway else FIRST_SOCKET - Vector3.UP * 10.64, 12.0, 2.4)
 	arch(Vector3(13, 2, -43), 6.0, 1.35)
 	# The return kick carries the player left toward this crown.
 	arch(Vector3(-7, 5, -106), 14.0, 2.15)
@@ -147,6 +152,19 @@ func _ready() -> void:
 		low.y = -37.0 if i % 2 == 0 else -16.0
 		floating_anchor(low, Kit.GOLD)
 	drifting_dust()
+
+func launch_deck() -> void:
+	# Spawn at z = 8. Keep the two sign bays beside the launch lane.
+	deck(Vector3(0, 4, 7), RUNWAY_WIDTH, 18)
+	for side in [-1, 1]:
+		deck(Vector3(side * 11, 4, -7), 6, 10)
+		Kit.box(self, Vector3(side * 2.25, 4.02, 1), Vector3(.11, .025, 4.6), Kit.CYAN, 1.2)
+	Kit.box(self, Vector3(0, 4.02, -1.82), Vector3(16, .035, .34), Kit.GOLD, 1.5)
+	deck(Vector3(0, 0, -46), 32, 12)
+	Kit.box(self, Vector3(0, .02, -40.22), Vector3(25, .035, .24), Kit.CYAN, 1.3)
+	slide_sign = slide_gate(Vector3(8, 0, -46), "SLIDE")
+	slide_gate(Vector3(-8, 0, -46), "SLIDE   /   JUMP")
+	cover(Vector3(-12, .7, -48), Vector3(5, 1.4, .75))
 
 func update_sky(height: float) -> void:
 	var warning := smoothstep(52.0, -RESET_HEIGHT - 6.0, -height)

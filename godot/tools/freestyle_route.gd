@@ -6,7 +6,8 @@ const Walker = preload("res://player/walker.gd")
 
 # Aim for the crowns of the runway and arena arches. Only the initial recording
 # uses this driver. Replaying its commands never corrects for route drift.
-const ARCHES := [Vector3(0, 14.64, -47), Vector3(-7, 17.765, -106), Vector3(15, 11.94, -126)]
+const ARCHES := [Practice.Course.FIRST_SOCKET, Vector3(-7, 17.765, -106), Vector3(15, 11.94, -126)]
+const LIP_TICK := 126 # 60 ticks at rest, then 0.55 s of sprint.
 const WALL := Vector3(36, 5, -116) # East pylon, 10 m tall.
 var arch := 0
 var catch_tick := -1
@@ -19,15 +20,15 @@ func approach(game: Practice, tick: int, fast: bool) -> Command:
 	if tick < 60 or release_tick >= 0:
 		return cmd
 	var body := game.player
-	if tick < 213:
-		if fast or tick < 200:
+	if tick < LIP_TICK:
+		if fast or tick < LIP_TICK - 15:
 			cmd.move = Vector2.UP
 			cmd.sprint = true
 		if fast:
-			cmd.jump = tick == 198
-			cmd.dash_pressed = tick == 205
+			cmd.jump = tick == LIP_TICK - 15
+			cmd.dash_pressed = tick == LIP_TICK - 8
 		return cmd
-	if not fast and tick < 260:
+	if not fast and tick < LIP_TICK + 47:
 		return cmd
 	var hook := body.hook
 	if not hook.active:
@@ -58,7 +59,7 @@ func next_command(game: Practice, tick: int) -> Command:
 	if tick < 60:
 		return cmd
 	# Jump as the hook leaves the launcher. Keep the climb through impact.
-	if tick < 213:
+	if tick < LIP_TICK:
 		cmd.move = Vector2.UP
 		cmd.sprint = true
 		return cmd
@@ -106,7 +107,7 @@ func next_command(game: Practice, tick: int) -> Command:
 		# Release an unintended socket before retrying the next arch.
 		return cmd
 	aim(game, ARCHES[arch])
-	cmd.jump = tick == 213
+	cmd.jump = tick == LIP_TICK
 	cmd.move = Vector2.UP
 	cmd.sprint = true
 	# Use the available dash to break the fall across the longest gap.

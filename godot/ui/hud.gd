@@ -11,6 +11,9 @@ const SHADOW := Color(0.035, 0.05, 0.088, 0.88)
 const TYPE := Color("1e223e")
 const LABEL := Color("82381f")
 const TECH_SECONDS := 1.5
+const Trial = preload("res://traversal_trial.gd")
+var trial: Trial
+var _chain := 0
 var player: Walker
 var pursuer: Target
 var camera: Camera3D
@@ -37,6 +40,7 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func clear_tech() -> void:
+	_chain = 0
 	_last_tech = ""
 	_tech_speed = ""
 	_tech_left = 0.0
@@ -44,6 +48,7 @@ func clear_tech() -> void:
 # Latch the event on the physics tick. A render frame can span several ticks.
 func track_tech(before: float, dt: float) -> void:
 	_tech_left = maxf(0.0, _tech_left - dt)
+	var previous := _last_tech
 	if player.skim_gain > 0.0:
 		_last_tech = "WALL SKIM"
 	elif player.roll_cancelled:
@@ -52,8 +57,16 @@ func track_tech(before: float, dt: float) -> void:
 		_last_tech = "VAULT HOP"
 	elif player.vault == Walker.Vault.SLIDE:
 		_last_tech = "VAULT SLIDE"
+	elif player.hook.timed_release:
+		_last_tech = "SLINGSHOT"
+	elif player.slide_gain > 0.0:
+		_last_tech = "DIVE SLIDE"
 	else:
 		return
+	if _tech_left == 0.0:
+		_chain = 1
+	elif previous != _last_tech:
+		_chain += 1
 	var after := player.velocity.slide(Vector3.UP).length()
 	_tech_speed = "%.1f → %.1f m/s" % [before, after]
 	_tech_left = TECH_SECONDS
@@ -65,6 +78,8 @@ func draw_tech(bottom: float) -> void:
 	draw_rect(Rect2(x, top, 250, 64), Color(SHADOW, SHADOW.a * alpha))
 	draw_rect(Rect2(x, top, 4, 64), Color(Kit.CYAN, alpha))
 	words(Vector2(x + 14, top + 27), _last_tech, 23, Color(Kit.CYAN, alpha))
+	if _chain > 1:
+		words(Vector2(x + 201, top + 27), "×%d" % _chain, 20, Color(Kit.GOLD, alpha))
 	words(Vector2(x + 14, top + 52), _tech_speed, 19, Color(Color.WHITE, alpha))
 
 func words(at: Vector2, title: String, points: int, color := Color.WHITE, center := false) -> void:
@@ -93,6 +108,44 @@ func backing(x: float, y: float, w: float, h: float) -> void:
 	draw_colored_polygon(PackedVector2Array([p, p + Vector2(w,0), p + Vector2(w,h-11),
 		p + Vector2(w-11,h), p + Vector2(0,h)]), Color(.98,.955,.92,.73))
 
+func draw_trial() -> void:
+	var n := trial.splits.size()
+	var total := Trial.Route.GATES.size()
+	var pb := "—" if trial.best.is_empty() else clock(trial.best[-1])
+	var reset := controls.label("Reset") + "   Retry"
+	var title := "TRAVERSAL   /   %02d OF %02d" % [n, total]
+	var detail := "Move to start     •     " + reset
+	if trial.finished:
+		title = "NEW PERSONAL BEST" if trial.record else "CIRCUIT COMPLETE"
+		detail = reset + ("     PB not saved" if trial.save_failed else "")
+	elif trial.started:
+		var to_gate: Vector3 = Trial.Route.START + Trial.Route.GATES[n] - player.position
+		var local := camera.global_basis.inverse() * to_gate
+		var angle := atan2(local.x, -local.z)
+		var turn := ""
+		if absf(angle) > .65:
+			turn = "LEFT   " if angle < 0.0 else "RIGHT   "
+		detail = "%s%s    %d m" % [turn, Trial.Route.NAMES[n], roundi(to_gate.length())]
+	draw_rect(Rect2(20, 18, 371, 148 if n else 112), SHADOW)
+	draw_rect(Rect2(20, 18, 4, 148 if n else 112), Kit.GOLD)
+	words(Vector2(36, 45), title, 19, Kit.CYAN)
+	words(Vector2(36, 82), clock(trial.time), 34)
+	words(Vector2(218, 79), "PB   " + pb, 19, Kit.GOLD)
+	words(Vector2(36, 113), detail, 20)
+	if n:
+		words(Vector2(36, 146), "Split %02d    %s" % [n, clock(trial.splits[-1])], 19)
+		if trial.has_delta:
+			words(Vector2(242, 146), "%+.2f s" % trial.delta, 19, Kit.CYAN if trial.delta <= 0 else Kit.CORAL)
+	if trial.finished:
+		draw_rect(Rect2(20, 170, 371, 254), SHADOW)
+		for i in n:
+			var y := 194 + 24 * i
+			words(Vector2(36, y), Trial.Route.NAMES[i], 17)
+			words(Vector2(175, y), clock(trial.splits[i]), 17)
+			if trial.has_delta:
+				var gap := trial.differences[i]
+				words(Vector2(288, y), "%+.2f" % gap, 17, Kit.CYAN if gap <= 0 else Kit.CORAL)
+
 func _draw() -> void:
 	if not player:
 		return
@@ -100,7 +153,9 @@ func _draw() -> void:
 	var margin := 34.0
 	if hurt > 0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(1, 0.13, 0.08, hurt * 0.65), false, 32)
-	if free_practice:
+	if trial:
+		draw_trial()
+	elif free_practice:
 		backing(20, 18, 310, 65)
 		words(Vector2(margin, 46), "FREE PRACTICE", 24, TYPE)
 		words(Vector2(margin, 70), "Esc    Practice settings", 18, LABEL)
@@ -116,11 +171,11 @@ func _draw() -> void:
 		words(Vector2(margin, 79), "TRIAL   " + clock(time), 20, TYPE)
 		words(Vector2(margin + 198, 79), "FIGHT   " + clock(combat_time), 20, TYPE)
 		words(Vector2(margin, 113), controls.label("Reset") + "    Reset course", 21, TYPE)
-	if pursuer.visible:
+	if not trial and pursuer.visible:
 		mark_agent()
 	var health := player.health
 	var bottom := size.y - 42
-	if _tech_left > 0.0:
+	if _tech_left > 0.0 and not (trial and trial.finished):
 		draw_tech(bottom)
 	backing(20, bottom-44, 257 if invulnerable else (209 if player.is_on_floor() else 250), 65)
 	backing(size.x-290, bottom-55, 270, 74)

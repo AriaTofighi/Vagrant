@@ -17,6 +17,8 @@ const Effects = preload("res://combat/effects.gd")
 const Volley = preload("res://combat/volley.gd")
 const Hud = preload("res://ui/hud.gd")
 const Pause = preload("res://ui/pause.gd")
+const Trial = preload("res://traversal_trial.gd")
+var trial: Trial
 
 signal shot_fired(shot: Weapon.Shot)
 
@@ -68,9 +70,9 @@ func _ready() -> void:
 	add_child(fx)
 	fx.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(projectiles)
-	add_target(Target.Kind.PLATE, Vector3(-5, 4, -9))
-	add_target(Target.Kind.PLATE, Vector3(6, 4, -10))
-	add_target(Target.Kind.PLATE, Vector3(-8, 0, -37))
+	add_target(Target.Kind.PLATE, Vector3(-5, 4, -9) if course.benchmark_runway else Vector3(-12, 0, -51))
+	add_target(Target.Kind.PLATE, Vector3(6, 4, -10) if course.benchmark_runway else Vector3(8, 0, -51))
+	add_target(Target.Kind.PLATE, Vector3(-8, 0, -37) if course.benchmark_runway else Vector3(-8, 0, -51))
 	drone = add_target(Target.Kind.DRONE, Vector3(0, 5.2, -58))
 	pursuer = add_target(Target.Kind.PURSUER, Vector3(0, 0.01, -84))
 	pursuer.obstacles = course.chase_obstacles
@@ -195,8 +197,11 @@ func set_paused(paused: bool) -> void:
 	if not paused:
 		menu.save()
 		apply_settings()
-		if free_practice != (menu.practice_mode == Pause.PracticeMode.FREE):
+		if (free_practice != (menu.practice_mode == Pause.PracticeMode.FREE)
+				or (trial != null) != (menu.practice_mode == Pause.PracticeMode.TRAVERSAL)):
 			reset()
+		elif trial:
+			trial.show_ghost = menu.show_ghost
 		elif free_practice:
 			configure_practice()
 
@@ -248,15 +253,31 @@ func reset() -> void:
 	_preview_delay = 0.0
 	controls.clear()
 	player.reset()
+	if menu.practice_mode == Pause.PracticeMode.TRAVERSAL:
+		if not trial:
+			trial = Trial.new()
+			trial.build(self)
+		trial.show_ghost = menu.show_ghost
+		trial.reset()
+		player.hook.swing_points = trial.route.sockets
+		player.position = Trial.Route.START + Vector3.UP * .02
+		player.reset_physics_interpolation()
+	elif trial:
+		trial.close()
+		trial = null
+		player.hook.swing_points = course.swing_points
+	hud.trial = trial
 	hud.clear_tech()
 	course.update_sky(player.position.y)
-	cam.reset(player.position)
+	reset_view()
 	weapon.reset()
 	model.equip(false)
 	for pad in pads:
 		pad.set_occupied(false)
 	model.stride = 0.0
 	pose_local(0.0, false)
+	model.reset_physics_interpolation()
+	cam.reset_physics_interpolation()
 	fx.clear()
 	configure_practice(true)
 	elapsed = 0.0
@@ -266,6 +287,12 @@ func reset() -> void:
 	player.protection = 0.5
 	hud.hurt = 0.0
 	update_clock()
+
+func reset_view() -> void:
+	cam.reset(player.position)
+	if not trial and not course.benchmark_runway:
+		cam.pitch = deg_to_rad(-1.0)
+		cam.place()
 
 func hurt(victim: Walker, amount: int) -> void:
 	if run_state == RunState.VICTORY or (victim == player and (free_practice or automated) and menu.immortal):
@@ -284,7 +311,7 @@ func update_clock() -> void:
 	hud.victory = run_state == RunState.VICTORY
 
 func finish() -> void:
-	if free_practice:
+	if free_practice or trial:
 		return
 	run_state = RunState.VICTORY
 	projectiles.clear()
@@ -294,6 +321,8 @@ func _physics_process(dt: float) -> void:
 		return
 	if reset_requested:
 		reset()
+	if trial and trial.finished:
+		return
 	step_local(controls.snapshot(), dt)
 
 # Live input and the scripted practice routes use the same fixed-step driver.
@@ -314,7 +343,9 @@ func step_local(cmd: Command, dt: float) -> void:
 			if enemy.hp == 0:
 				enemy.reset()
 				enemy.reset_physics_interpolation()
-	var timed := not free_practice and run_state == RunState.RUNNING
+	if trial:
+		trial.begin_step(cmd, model)
+	var timed := not trial and not free_practice and run_state == RunState.RUNNING
 	if timed:
 		elapsed += dt
 	hud.hurt = maxf(0.0, hud.hurt - dt)
@@ -323,6 +354,9 @@ func step_local(cmd: Command, dt: float) -> void:
 	fx.tick(dt)
 	var before := player.velocity.slide(Vector3.UP).length()
 	player.step(cmd, motion, tune, dt)
+	if trial and player.position.y < Trial.Route.START.y - 28.0 and not player.hook.active:
+		reset()
+		return
 	hud.track_tech(before, dt)
 	_preview_delay = maxf(0.0, _preview_delay - dt)
 	if player.hook.preview_acquired and _preview_delay <= 0.0:
@@ -342,13 +376,19 @@ func step_local(cmd: Command, dt: float) -> void:
 		neutral.tick = cmd.tick
 		neutral.sequence = cmd.sequence
 		cmd = neutral
-		cam.reset(player.position)
+		reset_view()
 		player.protection = 1.0
 	course.update_sky(player.position.y)
 	update_equipment(cmd, dt)
 	present_movement(cmd, dt)
+	if trial and trial.advance(model, dt):
+		if trial.finished:
+			fx.audio.clear()
+		fx.audio.play("slingshot" if trial.finished else "anchor", -17, &"Movement", 1.12)
 	fx.advance_tracers(dt, cam.global_position)
 	fire_weapon(cmd, dt)
+	if trial:
+		return
 	for enemy in targets:
 		enemy.tick(dt, players, tune, fx, run_state == RunState.VICTORY)
 		if enemy.kind == Target.Kind.PLATE:

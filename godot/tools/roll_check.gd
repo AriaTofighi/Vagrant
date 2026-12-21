@@ -20,6 +20,9 @@ func begin() -> void:
 	game.automated = true
 	game.load_saved_settings = false
 	root.add_child(game)
+	# Keep the full 11.76 m roll on the flat deck behind the new launch edge.
+	game.player.position.z += 4.0
+	game.cam.reset(game.player.position)
 	game.set_physics_process(false)
 	game.set_process_input(false)
 
