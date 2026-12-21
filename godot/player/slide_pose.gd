@@ -35,12 +35,16 @@ var _impact := 0.0
 var _pace := 0.0
 var _stride := 0.0
 var _from_dive := false
+var _from_roll := false
+var _from_vault := false
 var _slope := Vector3.ZERO
 var _shuffle := 0.0
 
 func _sample(keys: Array[Vector3]) -> Vector3:
 	var last := keys.size() - 1
-	var frame := minf(_time / INTERVAL, last)
+	# Both low entries join the slide after the standing drop.
+	var offset := .14 if _from_roll or _from_vault else 0.0
+	var frame := minf((_time + offset) / INTERVAL, last)
 	var i := mini(floori(frame), last - 1)
 	return keys[i].cubic_interpolate(keys[i+1], keys[maxi(i-1, 0)], keys[mini(i+2, last)], frame - i)
 
@@ -50,10 +54,14 @@ func advance(body: Walker, facing: Basis, travel: Vector3, dt: float, landed: bo
 		weight = 0.0
 		brace = 0.0
 		return
-	if body.low and _load == 0.0:
+	if body.low and (_load == 0.0 or body.roll_cancelled or body.vault == Walker.Vault.SLIDE):
 		_from_dive = landed
+		_from_roll = body.roll_cancelled
+		_from_vault = body.vault == Walker.Vault.SLIDE
 		_time = .045 if landed else 0.0
 		_load = .63 if landed else 0.0
+		if _from_roll or _from_vault:
+			_load = .86 if _from_roll else .38
 		_impact = smoothstep(6, 36, body.landing_speed)
 		_stride = 0.0
 		turn = 0.0
@@ -83,6 +91,14 @@ func advance(body: Walker, facing: Basis, travel: Vector3, dt: float, landed: bo
 	var target := -travel.x / maxf(speed, 3.0)
 	turn = lerpf(turn, target * 1.05, 1.0 - exp(-dt * 19.0))
 	var key := _sample(BODY)
+	if _from_roll:
+		# Catch the spinning weight on the left hip, then rock back.
+		var hip := Vector3(.34, -24, 39).lerp(Vector3(.19, 12, 36), smoothstep(.025, .125, _time))
+		key = hip.lerp(key, smoothstep(.125, .30, _time))
+	elif _from_vault:
+		# Stay folded over the knees until the leading heel clears the lip.
+		var drop := Vector3(.61, -34, 9).lerp(Vector3(.22, 32, 22), smoothstep(0, .16, _time))
+		key = drop.lerp(key, smoothstep(.16, .28, _time))
 	var hit := _impact * (1.0 - smoothstep(.12, .28, _time))
 	var push := 0.0 if body.low else sin(PI * weight)
 	var settle := smoothstep(.20, .38, _time)
@@ -96,10 +112,30 @@ func advance(body: Walker, facing: Basis, travel: Vector3, dt: float, landed: bo
 	hip_shift = Vector3(-.085 * bank, 0, -.08 * push + .046 * sin(_time * 19.0) * (1.0 - settle))
 	# Catch the ground on the open palm, then return to the foregrip.
 	brace = weight * (1.0 - busy) * (1.0 - smoothstep(.22, .41, _time))
-	brace *= 1.0 if _from_dive else smoothstep(.02, .12, _time)
+	if _from_roll:
+		brace *= smoothstep(.03, .11, _time)
+	elif not _from_dive and not _from_vault:
+		brace *= smoothstep(.02, .12, _time)
+
+func palm(shoulder: Vector3) -> Vector3:
+	var planted := Vector3(shoulder.x - .16, .105, shoulder.z + .21)
+	if _from_roll:
+		# Sweep the glove from the shoulder roll to the outside of the hip.
+		return Vector3(-.48, .22, -.22).lerp(planted, smoothstep(.05, .21, _time))
+	if _from_vault:
+		return Vector3(-.33, .16, .37).lerp(planted, smoothstep(.02, .17, _time))
+	return planted
 
 func step(side: float) -> Vector3:
 	var key := _sample(LEFT if side < 0 else RIGHT)
+	if _from_roll:
+		# Fold the left shin underneath while the right boot kicks out.
+		var folded := Vector3(-.17, .015, -19) if side < 0 else Vector3(.26, .12, 6)
+		key = folded.lerp(key, smoothstep(.035, .21 if side < 0 else .15, _time))
+	elif _from_vault:
+		# Scissor over the edge, right heel high and left boot following.
+		var over := Vector3(-.12, .17, -31) if side < 0 else Vector3(.49, .29, 25)
+		key = over.lerp(key, smoothstep(.015, .22 if side < 0 else .145, _time))
 	if _from_dive and side > 0:
 		key = key.lerp(Vector3(.57, 0, 19), 1.0 - smoothstep(.045, .14, _time))
 	# Short, alternating steps let the player shuffle out from under cover.

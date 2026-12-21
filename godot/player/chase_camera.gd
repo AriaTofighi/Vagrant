@@ -25,6 +25,10 @@ var _probe := SphereShape3D.new()
 var _pivot := Vector3.ZERO
 var _shoulder := 0.0
 var _roll := 0.0
+var _skim_time := 0.0
+var _skim_side := 0.0
+var _roll_drop := 0.0
+var _slide_from_roll := false
 var _speed_blend := 0.0
 var _magnification := 1.0
 var _last_velocity := Vector3.ZERO
@@ -44,6 +48,10 @@ func reset(at: Vector3) -> void:
 	_burst_shots = 0
 	_since_shot = 0.0
 	_roll = 0.0
+	_skim_time = 0.0
+	_skim_side = 0.0
+	_roll_drop = 0.0
+	_slide_from_roll = false
 	_speed_blend = 0.0
 	_magnification = 1.0
 	_last_velocity = Vector3.ZERO
@@ -118,8 +126,23 @@ func follow(body: Walker, zooming: bool, tune: Setup, dt: float) -> void:
 	if swinging and dt > 0.0 and velocity.length_squared() > 64.0:
 		var sideways := (velocity - _last_velocity).slide(velocity.normalized()).dot(aim.x)
 		turn = clampf(sideways / (dt * 70.0), -1.0, 1.0) * smoothstep(8.0, 26.0, velocity.length())
+	if body.skim_gain > 0.0 and not zooming:
+		_skim_side = body.push_normal.dot(aim.x)
+		_skim_time = .24
+	if zooming or swinging:
+		_skim_time = 0.0
+	var bank_rate := 8.0
+	if _skim_time > 0.0:
+		turn = _skim_side * smoothstep(0.0, .18, _skim_time)
+		_skim_time = maxf(0.0, _skim_time - dt)
+		bank_rate = 26.0
 	_last_velocity = velocity
-	_roll = lerpf(_roll, -turn * deg_to_rad(tune.bank), 1.0 - exp(-dt * 8.0))
+	_roll = lerpf(_roll, -turn * deg_to_rad(tune.bank), 1.0 - exp(-dt * bank_rate))
+	# Keep the low viewpoint across the cancel. Passage clearance still
+	# takes priority if the camera needs to drop farther under a beam.
+	_slide_from_roll = body.roll_cancelled or (_slide_from_roll and body.low)
+	var drop := .30 if body.rolling or _slide_from_roll else 0.0
+	_roll_drop = move_toward(_roll_drop, drop, dt * (3.0 if drop > 0.0 else 1.6))
 	_speed_blend = lerpf(_speed_blend, smoothstep(13.0, 40.0, velocity.length()), 1.0 - exp(-dt * 7.0))
 	_magnification = move_toward(_magnification, ZOOM if zooming else 1.0, dt * (ZOOM - 1.0) / ZOOM_SECONDS)
 	var horizontal := tune.fov + tune.speed_fov * _speed_blend
@@ -157,7 +180,8 @@ func fit_posture(body: Walker, tune: Setup, dt: float) -> void:
 	eye = body.global_position + Vector3.UP * body.eye_height
 	place()
 	var arm := aim * Vector3(tune.shoulder, 0, tune.distance)
-	_pivot = body.global_position + Vector3.UP * passage_height(body, arm, dt)
+	var height := minf(PIVOT_HEIGHT - _roll_drop, passage_height(body, arm, dt))
+	_pivot = body.global_position + Vector3.UP * height
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = _probe
 	query.collision_mask = 1

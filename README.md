@@ -60,6 +60,19 @@ After release, use W+A or W+D to turn in the air at high speed. Press Shift with
 
 Keep steering through touchdown to turn while you slow down. Pull back to brake. At a ledge, move toward the lip and press Space to climb. If the ledge is too high or the path is blocked, you can still kick off the wall.
 
+### Advanced movement
+
+| Move | Default input | Result |
+| --- | --- | --- |
+| Wall skim | Sprint and jump alongside a wall. Keep steering along it and press Space again while close to the wall. | You kick off at a shallow angle. At higher speeds, more of the kick goes along the wall. |
+| Roll cancel | Press Shift on the ground, then press and hold Ctrl during the roll. | The roll lasts at least 0.10 seconds. An early press queues the slide. You keep the remaining roll speed and the usual roll cooldown. |
+| Vault hop | Start a mantle. Release Space and press it again during the climb. | You make a low forward hop as you clear the lip. |
+| Vault slide | Press Ctrl during the climb or hold it through the top of the mantle. | You carry more of the climb speed along the deck. Keep Ctrl down to continue sliding. |
+
+All four moves work without a grapple. If you swing toward a wall, release the cable before the wall kick. You can also press Space or Ctrl up to 0.15 seconds after your feet reach the deck to vault. Holding Space through the climb gives a normal mantle, even with automatic hopping enabled.
+
+In Free Practice and Combat Trial, look above your health bar for the move name and horizontal speed before and after the move. The result stays visible for 1.5 seconds. Press F3 to see the last result until another move replaces it or you reset.
+
 ### Grappling
 
 The hook flies to the point selected when you fire. A 30 m shot takes about 0.09 seconds. You can look away during flight. Release the grapple to cancel. The cable only pulls after the hook arrives.
@@ -152,6 +165,8 @@ godot --path godot --script res://tools/freestyle.gd -- fast 120 "$PWD/build/fas
 - `replay` applies the recorded commands and aim on each tick. Use the same input file for all comparisons. Running `route` again would let the driver adjust its aim to the new physics.
 
 The output contains three files. `commands.json` stores the settings, build label and one row per tick with movement X/Y, action bits in header order, yaw, pitch, recoil, weapon slot and signed weapon steps. Use format 3 recordings. Record earlier routes again. `simulation.json` stores motion, posture, cable, weapon and encounter data. Tick numbers start at zero. `frames.json` stores render intervals and percentiles in microseconds.
+
+In `simulation.json`, check `roll_cancelled` on the first tick of a slide. The `skim_gain` value gives the speed redirected along the wall in m/s. Compare `vault` with `header.vaults` in `commands.json` to distinguish a hop from a slide.
 
 Each shot records hit counts and unrounded damage by target ID and location. The `applied` field gives the rounded amount sent to each target, including any overkill. The combat summary counts shots and pellets that hit the Pursuer, damage by location, dashes and grapple catches from wake-up until either combatant falls. Lateral time counts movement across the line to the Pursuer at 3 m/s or faster. Encounter time and total course time are separate.
 

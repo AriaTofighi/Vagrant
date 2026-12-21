@@ -51,6 +51,19 @@ The sprint covers about 7.34 m per cycle. That distance sets the speed of the ba
 
 Raise the barrel on the trigger tick. Allow about 0.1 s for the chest to turn. The pose holds aim for at least 0.10 s on input. A shot sets the hold to 0.15 s for the carbine or 0.54 s for the shotgun. Check these timers if the gun drops between shots.
 
+## Advanced movement poses
+
+Use the [Practice controls](../README.md#advanced-movement) and compare the pose with the move name above the health bar. F3 keeps the latest result. The movement code determines success. The rig can start to prepare for a vault while the player is still climbing.
+
+| Move | What to look for | Where to adjust it |
+| --- | --- | --- |
+| Wall skim | The chest leans away from the wall. The near boot sweeps back and the opposite knee leads. The left glove brushes back on a left wall or opens for balance on a right wall. | [WallPose](../godot/player/wall_pose.gd) keeps the kick direction for the 0.32 s follow-through. |
+| Roll cancel | The body unfolds from the current roll angle onto the left hip. The left shin folds under the body as the right heel kicks forward. | [DashPose](../godot/player/dash_pose.gd) releases the roll over 0.11 s. [SlidePose](../godot/player/slide_pose.gd) controls the hip, palm and boots. |
+| Vault hop | The left hand pushes off, both knees tuck up and the left boot reaches down first. | [Wanderer](../godot/player/wanderer.gd) starts the tuck during a buffered climb and unfolds the legs after takeoff. |
+| Vault slide | The right heel clears the edge first. The hips drop behind it as the left hand sweeps back to brace the slide. | [Wanderer](../godot/player/wanderer.gd) starts the leg swing. [SlidePose](../godot/player/slide_pose.gd) continues it into the slide. |
+
+Compare early and late roll cancels. For each vault, compare a press during the climb with a press just after landing. A late input skips the preparation at the edge. Try a skim on each side while firing to check the weapon grip.
+
 ## Compare future changes
 
 Change one setting at a time. Use the same camera, terrain and input for each comparison. The [record and replay instructions](../README.md#traversal--combat) describe how to repeat an input sequence. Review the run at normal speed first. Slow it down to locate a problem.

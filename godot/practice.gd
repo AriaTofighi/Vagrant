@@ -248,6 +248,7 @@ func reset() -> void:
 	_preview_delay = 0.0
 	controls.clear()
 	player.reset()
+	hud.clear_tech()
 	course.update_sky(player.position.y)
 	cam.reset(player.position)
 	weapon.reset()
@@ -320,7 +321,9 @@ func step_local(cmd: Command, dt: float) -> void:
 	for body in players:
 		body.protection = maxf(0, body.protection - dt)
 	fx.tick(dt)
+	var before := player.velocity.slide(Vector3.UP).length()
 	player.step(cmd, motion, tune, dt)
+	hud.track_tech(before, dt)
 	_preview_delay = maxf(0.0, _preview_delay - dt)
 	if player.hook.preview_acquired and _preview_delay <= 0.0:
 		fx.audio.play("anchor", -32, &"Movement", 1.35)
@@ -331,6 +334,7 @@ func step_local(cmd: Command, dt: float) -> void:
 		controls.cancel_hook()
 	if player.position.y < Course.RESET_HEIGHT and not player.hook.active:
 		player.reset()
+		hud.clear_tech()
 		controls.clear()
 		weapon.clear_requests()
 		# Ignore the last inputs from the fall when placing the player back at spawn.
@@ -395,11 +399,29 @@ func present_movement(cmd: Command, dt: float) -> void:
 		fx.audio.play("land", -22 + force * 12, &"Movement", 1.12 - force * .32)
 	if player.roll_started:
 		fx.audio.play("roll")
+	elif player.roll_cancelled:
+		fx.audio.play("step", -13, &"Movement", .75)
+	elif player.vault == Walker.Vault.SLIDE:
+		fx.audio.play("land", -16, &"Movement", 1.28)
+	if player.roll_cancelled or player.vault != Walker.Vault.NONE:
+		var deck := player.get_floor_normal() if grounded else Vector3.UP
+		var lip := player.global_position - player.get_position_delta()
+		fx.dust.scuff(lip, deck, player.velocity, 7 if player.vault == Walker.Vault.SLIDE else 4)
 	if player.dash_started:
 		fx.audio.play("boost")
 		fx.burst(player.chest(), -player.dash_direction, Color("70edf6"), 12)
+	elif player.jump_number == Walker.Jump.WALL:
+		var pitch := 1.0
+		if player.skim_gain > 0.0:
+			pitch = 1.14 + .09 * smoothstep(0.0, 2.0, player.skim_gain)
+		fx.audio.play("walljump", -15, &"Movement", pitch)
+		if player.skim_gain > 0.0:
+			var start := player.global_position - player.get_position_delta() + Vector3.UP * .45
+			var hit := Kit.ray(player.get_world_3d().direct_space_state, start, start - player.push_normal * .75, 1)
+			if not hit.is_empty() and player.push_normal.dot(hit.normal) > .95:
+				fx.dust.scuff(hit.position, hit.normal, player.velocity, 6)
 	elif player.jump_number != Walker.Jump.NONE:
-		fx.audio.play("walljump" if player.jump_number == Walker.Jump.WALL else "jump")
+		fx.audio.play("jump", -15, &"Movement", 1.18 if player.vault == Walker.Vault.HOP else 1.0)
 	cam.follow(player, cmd.zoom, tune, dt)
 	var stride := model.stride
 	pose_local(dt, weapon.wants_fire(cmd), cmd.zoom)

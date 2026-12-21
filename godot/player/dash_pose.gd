@@ -4,6 +4,7 @@ const Walker = preload("res://player/walker.gd")
 # Local animation time. One key every six physics ticks at 120 Hz.
 const INTERVAL := 0.05
 const AIR_RELEASE := 0.12
+const ROLL_RELEASE := .11
 # Pitch in degrees, belt height and forward displacement in metres.
 # Load, dive, kick over the shoulder, roll low, drive back up.
 const ARC: Array[Vector3] = [
@@ -72,6 +73,7 @@ var aimed := false
 var roll := Transform3D.IDENTITY
 var _direction := Vector3.FORWARD
 var _yaw := 0.0
+var _unfold := 0.0
 
 func sample(keys: Array[Vector3]) -> Vector3:
 	var last := keys.size() - 1
@@ -79,6 +81,25 @@ func sample(keys: Array[Vector3]) -> Vector3:
 	return keys[i].cubic_interpolate(keys[i+1], keys[maxi(i-1, 0)], keys[mini(i+2, last)], time - i)
 
 func advance(body: Walker, facing: Basis, firing: bool, dt: float) -> void:
+	if dt <= 0.0 or body.roll_started or body.dash_started or body.mantling:
+		_unfold = 0.0
+	elif body.roll_cancelled and ground and weight > 0.0:
+		_unfold = ROLL_RELEASE
+	if _unfold > 0.0:
+		# Freeze the roll keys at contact. Unwind around the belt, even
+		# when the player cancels halfway through an inverted roll.
+		var previous := smoothstep(0.0, ROLL_RELEASE, _unfold)
+		_unfold = maxf(0.0, _unfold - dt)
+		var keep := smoothstep(0.0, ROLL_RELEASE, _unfold) / maxf(previous, .000001)
+		var belt := Vector3.UP * .93
+		var center := belt.lerp(roll * belt, keep)
+		var unwind := Basis.IDENTITY.slerp(roll.basis, keep)
+		roll = Transform3D(unwind, center - unwind * belt)
+		weight *= keep
+		curl *= keep
+		brace *= keep
+		aimed = weight > 0.0 and (aimed or firing)
+		return
 	if dt == 0.0 or body.low or (weight == 0.0 and not body.roll_started and not body.dash_started):
 		weight = 0.0
 		roll = Transform3D.IDENTITY
@@ -101,7 +122,7 @@ func advance(body: Walker, facing: Basis, firing: bool, dt: float) -> void:
 		time = minf(air_end, time + dt / INTERVAL)
 		# Stop loading on first contact, even for a one-tick hop. Ease out
 		# with the landing or mantle while the legs continue along their arcs.
-		if body.is_on_floor() or body.mantling:
+		if body.is_on_floor() or body.mantling or body.skim_gain > 0.0:
 			_contact = minf(_contact, time)
 		weight = smoothstep(0.0, load_end, minf(time, _contact)) * (1.0 - smoothstep(7.5, air_end, time))
 		if _contact < INF:

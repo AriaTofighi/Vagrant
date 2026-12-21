@@ -10,6 +10,7 @@ const TEXT = preload("res://art/fonts/ChakraPetch-SemiBold.ttf")
 const SHADOW := Color(0.035, 0.05, 0.088, 0.88)
 const TYPE := Color("1e223e")
 const LABEL := Color("82381f")
+const TECH_SECONDS := 1.5
 var player: Walker
 var pursuer: Target
 var camera: Camera3D
@@ -23,6 +24,9 @@ var invulnerable := false
 var diagnostics := false
 var hurt := 0.0
 var frame_ms := 0.0
+var _last_tech := ""
+var _tech_speed := ""
+var _tech_left := 0.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -31,6 +35,37 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	frame_ms = lerpf(frame_ms, delta * 1000, 0.1)
 	queue_redraw()
+
+func clear_tech() -> void:
+	_last_tech = ""
+	_tech_speed = ""
+	_tech_left = 0.0
+
+# Latch the event on the physics tick. A render frame can span several ticks.
+func track_tech(before: float, dt: float) -> void:
+	_tech_left = maxf(0.0, _tech_left - dt)
+	if player.skim_gain > 0.0:
+		_last_tech = "WALL SKIM"
+	elif player.roll_cancelled:
+		_last_tech = "ROLL CANCEL"
+	elif player.vault == Walker.Vault.HOP:
+		_last_tech = "VAULT HOP"
+	elif player.vault == Walker.Vault.SLIDE:
+		_last_tech = "VAULT SLIDE"
+	else:
+		return
+	var after := player.velocity.slide(Vector3.UP).length()
+	_tech_speed = "%.1f → %.1f m/s" % [before, after]
+	_tech_left = TECH_SECONDS
+
+func draw_tech(bottom: float) -> void:
+	var alpha := smoothstep(0.0, .24, _tech_left)
+	var x := 20.0 - 12.0 * (1.0 - smoothstep(0.0, .10, TECH_SECONDS - _tech_left))
+	var top := bottom - 119.0
+	draw_rect(Rect2(x, top, 250, 64), Color(SHADOW, SHADOW.a * alpha))
+	draw_rect(Rect2(x, top, 4, 64), Color(Kit.CYAN, alpha))
+	words(Vector2(x + 14, top + 27), _last_tech, 23, Color(Kit.CYAN, alpha))
+	words(Vector2(x + 14, top + 52), _tech_speed, 19, Color(Color.WHITE, alpha))
 
 func words(at: Vector2, title: String, points: int, color := Color.WHITE, center := false) -> void:
 	var font: Font = DISPLAY if points >= 23 else TEXT
@@ -85,6 +120,8 @@ func _draw() -> void:
 		mark_agent()
 	var health := player.health
 	var bottom := size.y - 42
+	if _tech_left > 0.0:
+		draw_tech(bottom)
 	backing(20, bottom-44, 257 if invulnerable else (209 if player.is_on_floor() else 250), 65)
 	backing(size.x-290, bottom-55, 270, 74)
 	draw_rect(Rect2(margin, bottom, 180, 8), Color(1, .94, .86, .7))
@@ -193,9 +230,13 @@ func _draw() -> void:
 			"Frame    %.2f ms    %d FPS" % [frame_ms, Engine.get_frames_per_second()],
 			"Shots    %d    Mismatch    %d" % [weapon.shots, weapon.mismatches]
 		]
-		draw_rect(Rect2(size.x - 382, 24, 358, 178), SHADOW)
+		var tech_row := lines.size()
+		if not _last_tech.is_empty():
+			lines.append("Last tech    " + _last_tech)
+			lines.append("Horizontal    " + _tech_speed)
+		draw_rect(Rect2(size.x - 382, 24, 358, 28 + 30 * lines.size()), SHADOW)
 		for i in range(lines.size()):
-			words(Vector2(size.x - 364, 57 + 30 * i), lines[i], 20)
+			words(Vector2(size.x - 364, 57 + 30 * i), lines[i], 20, Kit.CYAN if i == tech_row else Color.WHITE)
 
 func mark_agent() -> void:
 	var at := pursuer.position + Vector3.UP * 3.65

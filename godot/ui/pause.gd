@@ -125,7 +125,7 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	check(camera, "Invert Y", tune, "invert")
 	slider(camera, "Field of view (° at 16:9)", tune, "fov", 65, 110, 1)
 	slider(camera, "Extra field of view at speed (°)", tune, "speed_fov", 0, 12, 1)
-	slider(camera, "Swing bank (°)", tune, "bank", 0, 4, 0.5)
+	slider(camera, "Swing / skim bank (°)", tune, "bank", 0, 4, 0.5)
 	slider(camera, "Camera distance (m)", tune, "distance", 2.5, 7, 0.1)
 	slider(camera, "Shoulder offset (m)", tune, "shoulder", -1.5, 1.5, 0.05)
 	var keys_page := page(tabs, "Controls")

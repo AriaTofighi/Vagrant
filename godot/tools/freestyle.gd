@@ -108,6 +108,7 @@ func begin() -> void:
 	header.setup = settings(game.tune)
 	header.motion = settings(game.motion)
 	header.movement_modes = Walker.Mode
+	header.vaults = Walker.Vault
 	header.grapple_phases = Walker.Grapple.Phase
 	header.bindings = game.controls.bindings.duplicate()
 	header.engine = Engine.get_version_info().string
@@ -240,6 +241,7 @@ func _physics_process(dt: float) -> bool:
 		"low": body.low, "slide": body.sliding, "dive": body.diving, "roll": body.roll_time,
 		"hop_count": body.hop_count, "landing_speed": body.landing_speed,
 		"slide_started": body.slide_started, "slide_gain": body.slide_gain,
+		"roll_cancelled": body.roll_cancelled, "skim_gain": body.skim_gain, "vault": body.vault,
 		"weapon": game.weapon.kind, "switch_left": game.weapon.switch_left,
 		"jump": body.jump_number, "flying": hook.flying, "length": hook.length, "taut": hook.taut,
 		"first_tension": hook.snapped_taut, "jets": hook.boost_power}

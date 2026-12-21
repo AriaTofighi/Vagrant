@@ -93,6 +93,19 @@ func contact(body: CharacterBody3D, sole: Vector3, sliding: bool, step: bool, dt
 	_emit(lift, frame, drift, size, Color(.46, .51, .62, .46 * strength), .27 if sliding else .21)
 	_emit(lift, frame, drift * 1.6, size * .72, Color(1, .88, .68, .64 * strength), .22 if sliding else .17)
 
+func scuff(at: Vector3, normal: Vector3, travel: Vector3, count: int) -> void:
+	# A short streak along the contact plane, with small flecks lifting off it.
+	var forward := travel.slide(normal).normalized()
+	if forward.is_zero_approx():
+		return
+	var frame := Basis(forward.cross(normal), forward, normal)
+	var point := at + normal * .025
+	_emit(point, frame, Vector3.ZERO, Vector2(.14, .68), Color(.14, .18, .24, .42), .18)
+	for i in count:
+		var drift := normal * _rng.randf_range(.6, 1.5) - forward * _rng.randf_range(.9, 3.4)
+		drift += frame.x * _rng.randf_range(-1.6, 1.6)
+		_emit(point, frame, drift, Vector2(.26, .16), Color(1, .88, .68, .68), .21)
+
 func dive_slide(body: CharacterBody3D, strength: float) -> void:
 	# Fan dust behind the new slide direction, including a turn on landing.
 	var normal := body.get_floor_normal()
