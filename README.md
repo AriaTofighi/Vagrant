@@ -1,6 +1,6 @@
 # Vagrant
 
-Vagrant is a movement shooter set on floating islands. Swing through the arches, dash between platforms, and fire midair as you close in on the Pursuer.
+Vagrant is a movement shooter set on floating islands. Swing through the arches, dash between platforms, and fire midair through a squad of Strider, Kestrel and Warden machines.
 
 [![Watch the earlier Vagrant Practice demo](docs/vagrant-practice.webp)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/vagrant-practice.mp4)
 
@@ -16,7 +16,7 @@ Select **Practice** from the main menu. Choose **Free Practice** or **Traversal 
 
 Open **Settings** to adjust controls, camera, display, audio, or practice options. During a run, press **Esc** to pause. Select **Resume** to continue or **Main Menu** to leave the run. You can also change modes under **Practice → Mode** while paused. This restarts the course when you resume.
 
-**Free Practice** has no timer. Enemy attacks start over the far combat deck. Turn off **Enemy attacks** to practice across the entire arena with passive targets. You can also enable invulnerability, unlimited ammunition, unlimited hover and immediate enemy respawns. Adjust the Pursuer and drone HP independently. Changing either HP value resets the targets. Select **Reset targets and resume** to restore all targets without moving your character.
+**Free Practice** has no timer. Enemy attacks start over the far combat deck. Turn off **Enemy attacks** to practice across the entire arena with passive targets. You can also enable invulnerability, unlimited ammunition, unlimited hover and immediate enemy respawns. Choose the squad under **Encounter**: **Full Triad** (default), **Strider (Solo)**, **Kestrel (Solo)**, **Warden (Solo)** or **Crossfire Squad** (one Strider, two Kestrels and one Warden). **Clearance Tier** runs from **Tier 0 · Standard** to **Tier 5 · Vagrant Protocol**. Higher tiers shorten windups and recoveries, track faster, shorten your hit protection and add one upgrade per enemy. Changing either list rebuilds the squad when you resume. After the last enemy falls, the squad returns after 1.2 seconds, or on the next tick with immediate respawns. Select **Reset targets and resume** to restore all targets without moving your character.
 
 In Free Practice, turn right at spawn for four distance lanes and a fifth bay for shooting over low cover. The gold weapon pad gives you the shotgun. The cyan pad gives you the carbine. For movement drills, take the right turn closer to the launch edge. This path stays clear of the firing lanes.
 
@@ -30,7 +30,7 @@ Hold W and jump at the gold line, 10 m from spawn. Hold the right mouse button t
 
 Follow the three arches to the combat arena. The first is straight ahead, the second is 5 m left of center and the third is 6 m right of center. Cyan marks the start of each landing. On the two intermediate decks, gold arrows point toward the next arch and a gold stripe marks takeoff.
 
-To practice one swing at a time, land on each deck and jump again at the gold stripe. To stay airborne, look toward the next arch as you pass under the current one. Release on the upswing and grapple again before you touch down. After the third swing, pass either side of the central barrier to reach the Pursuer.
+To practice one swing at a time, land on each deck and jump again at the gold stripe. To stay airborne, look toward the next arch as you pass under the current one. Release on the upswing and grapple again before you touch down. After the third swing, pass either side of the central barrier to reach the combat deck.
 
 ### Side routes
 
@@ -52,19 +52,28 @@ Speed is hidden by default. Enable **Settings → Practice → Show horizontal s
 
 ### Combat deck
 
-Cross the cyan edge to enter combat. Leaving the deck area cancels a charge and clears incoming shots. The side sockets let you swing around the Pursuer. Use the raised cover to break sight and mantle back into the fight.
+Cross the cyan edge to enter combat. Leaving the deck area cancels every telegraph and attack, clears incoming shots and hazards, and stands the squad down. The side sockets let you swing around the squad. Use the raised cover to break sight and mantle back into the fight. Marked kick walls stand on both flanks: the east wall near the front and the west wall further back.
 
-When **DASH** appears, move across the marked path. The Pursuer locks its direction during the warning. Use the **FLANK** cue during its 1.35-second recovery to shoot the gold core. Kick off the marked wall on the right or grapple the arch beyond the Pursuer to change direction.
+A chevron marks each enemy. It turns coral during an attack and gold otherwise. A small bar above it shows damage. Off-screen enemies ride the screen edge as an arrow. The enemies never start two attacks at the same moment.
+
+| Cue | Enemy | Answer |
+| --- | --- | --- |
+| **LUNGE** | Strider, a fast ground rusher | It plants and draws a coral line, then locks its aim for the last third of the windup. Dash, slide, jump or grapple off the line. Shoot the gold core on its chest or back while it skids to a stop. From Tier 3 it leaps onto cover. |
+| **LOCK** | Kestrel, a high sniper | A coral laser tracks you at a capped turn rate and freezes for the final 0.15 seconds. Curve, dash late or break sight behind cover. Its gold reactor shows from below. From Tier 4 it fires twice. |
+| **WAVE** | Warden, a shielded anchor | It slams a coral shockwave across the deck. Jump, kick, grapple, hover or stand on cover to clear it. From Tier 2 a burning ring stays on the floor for 3 seconds. It lobs a mortar at players who stay more than 26 m away. |
+| **FLANK** | Warden recovery | Its facing stays locked. Shoot the gold reactor on its back and crown. Its cyan front shield takes reduced damage. |
 
 ### Weapons and armor
 
-The Pursuer starts with 1,200 HP by default. Silver hit markers with flat tips indicate front armor. White indicates a body hit and gold indicates a core hit. A mixed shot shows gold if any pellet hits the core. Each pellet uses the multiplier for the face it hits. The game adds the damage for each target before rounding.
+Silver hit markers with flat tips indicate front armor. White indicates a body hit and gold indicates a core hit. A mixed shot shows gold if any pellet hits the core. Each pellet uses the multiplier for the face it hits. The game adds the damage for each target before rounding.
 
 | Hit location | Multiplier | Carbine | All 13 shotgun pellets at full damage |
 | --- | ---: | ---: | ---: |
 | Front armor | 0.55× | 11 | 122 |
 | Side or rear body | 1× | 20 | 221 |
-| Gold rear core | 2× | 40 | 442 |
+| Gold core | 2× | 40 | 442 |
+
+From Tier 3, armor drops to 0.40× and cores rise to 2.25×.
 
 The carbine fires 9 rounds per second with no random spread. Its 30-round magazine takes 1.5 seconds to reload. Recoil moves your aim after each shot. The carbine starts at 0.40° and increases to 0.60° per shot. The total rise stops at 2.4°. Release the trigger for 0.14 seconds to start the 0.28-second recovery. Pull down to compensate during a burst. The shotgun lifts your aim by 1.05° per shot.
 
@@ -78,7 +87,7 @@ The six-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern
 | Fire and zoom | Left click to fire. Press F to toggle zoom. |
 | Grapple | Hold the right mouse button. Steer with WASD to power the jets. |
 | Jump and mantle | Press Space to jump or wall jump. Hold it to mantle. |
-| Roll and air dash | Press Shift on the ground for the 0.60-second roll from v0.1.0. In the air, Shift spends a dash charge and releases an attached cable. |
+| Booster dash | Press Shift on the ground or in the air for the same 0.17-second burst. A ground dash stays flat on the deck and has a 0.85-second cooldown. In the air, Shift spends a dash charge and releases an attached cable. |
 | Slide and dive | Hold Ctrl to slide. Press Ctrl in the air to dive. Keep it down through landing to slide. |
 | Hover | Hold Alt in the air. Enable Toggle hover in Controls to use a single press. |
 | Change weapons | Q or mouse wheel to swap. Press 1 for the carbine or 2 for the shotgun. |
@@ -96,11 +105,9 @@ Keep steering through touchdown to turn while you slow down. Pull back to brake.
 | Move | Default input | Result |
 | --- | --- | --- |
 | Wall skim | Sprint and jump alongside a wall. Keep steering along it and press Space again while close to the wall. | You kick off at a shallow angle. At higher speeds, more of the kick goes along the wall. |
-| Roll cancel | Press Shift on the ground, then press and hold Ctrl during the roll. | The roll lasts at least 0.10 seconds. An early press queues the slide. You keep the remaining roll speed and the usual roll cooldown. |
-| Vault hop | Start a mantle. Release Space and press it again during the climb. | You make a low forward hop as you clear the lip. |
-| Vault slide | Press Ctrl during the climb or hold it through the top of the mantle. | You carry more of the climb speed along the deck. Keep Ctrl down to continue sliding. |
+| Dash slide | Press Shift on the ground, then press or hold Ctrl during the dash. | You drop into a slide with the full dash speed. Press Space during the dash instead to jump and carry the burst into the air. |
 
-All four moves work without a grapple. If you swing toward a wall, release the cable before the wall kick. You can also press Space or Ctrl up to 0.15 seconds after your feet reach the deck to vault. Holding Space through the climb gives a normal mantle, even with automatic hopping enabled.
+Both moves work without a grapple. If you swing toward a wall, release the cable before the wall kick. A mantle leaves the lip at 10 m/s or your climb speed, whichever is faster. Hold Ctrl through the top of the mantle to slide along the deck.
 
 Look above your health bar for the move name. If the speed display is on, you also see your horizontal speed before and after the move. The result stays visible for 1.5 seconds. Link different moves in that window to increase the chain count. Timed releases and dive-to-slide transfers count too. The count gives no speed or score bonus. Press F3 to see the last result until another move replaces it or you reset.
 
@@ -170,9 +177,11 @@ See the [grapple and momentum notes](docs/grapple-and-momentum.md) for cable ten
 
 ## Ground movement checks
 
-Run `godot --headless --path godot --script res://tools/roll_check.gd` to test Shift with the default controls. The check measures the 72-tick roll from rest, verifies that the helmet passes below the belt and checks that the character stands up again.
+Run `godot --headless --path godot --script res://tools/roll_check.gd` to test the ground dash with the default controls. The check measures the 21-tick dash from rest, verifies that it stays flat, respects the cooldown and carries its speed into a Ctrl slide, and checks that the pose never inverts.
 
-Run `godot --headless --path godot --script res://tools/momentum_check.gd` to compare manual jumps and auto-hop on a flat lane. The check compares speed on every tick, checks the first jump for lost momentum and repeats roll jumps to check the speed limit.
+Run `godot --headless --path godot --script res://tools/encounter_check.gd` to check every encounter preset at Tier 0 and Tier 5. The check confirms the squad spawns inside the combat deck, keeps telegraph starts apart, clears hazards when you leave the deck and resets the squad after a full kill.
+
+Run `godot --headless --path godot --script res://tools/momentum_check.gd` to compare manual jumps and auto-hop on a flat lane. The check compares speed on every tick, checks the first jump for lost momentum and repeats ground dash jumps to check the speed limit.
 
 ## Weapon range check
 
@@ -180,7 +189,7 @@ Run `godot --headless --path godot --script res://tools/range_check.gd` to check
 
 ## Traversal & Combat
 
-This optional command-line tool uses the default movement and controls. It ignores saved settings. The Display menu benchmark and the short jump replay have separate scripts.
+This optional command-line tool uses the default movement and controls. It ignores saved settings. It keeps the legacy Pursuer and drone instead of the Free Practice squad so recordings stay comparable. The Display menu benchmark, which also keeps them, and the short jump replay have separate scripts.
 
 Use Godot 4.8 with an imported project. Run these examples from the repository root. Give each recording a new output folder. Use 60, 120 or 240 FPS. Physics runs at 120 Hz.
 
@@ -199,7 +208,7 @@ godot --path godot --script res://tools/freestyle.gd -- fast 120 "$PWD/build/fas
 
 The output contains three files. `commands.json` stores the settings, build label and one row per tick with movement X/Y, action bits in header order, yaw, pitch, recoil, weapon slot and signed weapon steps. Use format 3 recordings. Record earlier routes again. `simulation.json` stores motion, posture, cable, weapon and encounter data. Tick numbers start at zero. `frames.json` stores render intervals and percentiles in microseconds.
 
-In `simulation.json`, check `roll_cancelled` on the first tick of a slide. The `skim_gain` value gives the speed redirected along the wall in m/s. Compare `vault` with `header.vaults` in `commands.json` to distinguish a hop from a slide.
+In `simulation.json`, `dash_grounded` marks a dash that started on the deck. The `skim_gain` value gives the speed redirected along the wall in m/s.
 
 Each shot records hit counts and unrounded damage by target ID and location. The `applied` field gives the rounded amount sent to each target, including any overkill. The combat summary counts shots and pellets that hit the Pursuer, damage by location, dashes and grapple catches from wake-up until either combatant falls. Lateral time counts movement across the line to the Pursuer at 3 m/s or faster. Encounter time and total course time are separate.
 

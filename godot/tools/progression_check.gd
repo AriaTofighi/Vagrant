@@ -1,0 +1,66 @@
+extends SceneTree
+
+const Progression = preload("res://tuning/progression.gd")
+const PATH := "user://progression-check.dat"
+var failures := 0
+
+func expect(ok: bool, label: String) -> void:
+	print(("PASS " if ok else "FAIL ") + label)
+	if not ok:
+		failures += 1
+
+func fresh() -> RefCounted:
+	var p := Progression.new()
+	p.path = PATH
+	return p
+
+func _initialize() -> void:
+	DirAccess.remove_absolute(PATH)
+	var p := fresh()
+	p.load_data()
+	expect(p.highest_unlocked_tier == 0 and p.selected_tier == 0, "missing save starts at tier 0")
+	expect(Progression.rank_for(60.0, 0, 0.9, 8) == "S", "clean fast run ranks S")
+	expect(Progression.rank_for(300.0, 100, 0.0, 0) == "C", "slow battered run ranks C")
+
+	var r: Dictionary = p.record_run_clear(0, 80.0, 30, 0.5, 2)
+	expect(r.unlocked_next and p.highest_unlocked_tier == 1, "clearing tier 0 unlocks tier 1")
+	expect(not p.save_failed, "save succeeds")
+	r = p.record_run_clear(0, 70.0, 45, 0.9, 8)
+	expect(not r.unlocked_next and p.highest_unlocked_tier == 1, "re-clearing a lower tier unlocks nothing")
+	var s: Dictionary = p.tier_stats[0]
+	expect(s.clears == 2, "clears count")
+	expect(is_equal_approx(s.best_time, 70.0) and r.new_best_time, "faster time replaces best")
+	expect(s.lowest_damage_taken == 30, "lowest damage keeps the lower value")
+	p.record_run_clear(0, 95.0, 10, 0.1, 0)
+	expect(is_equal_approx(p.tier_stats[0].best_time, 70.0), "slower time keeps best")
+	expect(p.tier_stats[0].lowest_damage_taken == 10, "less damage replaces lowest")
+	expect(p.tier_stats[0].best_rank == r.rank, "worse rank keeps best rank")
+	r = p.record_run_clear(3, 60.0, 0, 1.0, 8)
+	expect(not r.unlocked_next and p.highest_unlocked_tier == 1, "clearing a locked-ahead tier unlocks nothing")
+	for tier in range(1, 6):
+		r = p.record_run_clear(tier, 60.0, 0, 1.0, 8)
+	expect(p.highest_unlocked_tier == 5 and not r.unlocked_next, "unlock caps at tier 5")
+	p.select_tier(9)
+	expect(p.selected_tier == 5, "selected tier clamps to unlocked")
+	p.save_data()
+
+	var q := fresh()
+	q.load_data()
+	expect(q.highest_unlocked_tier == 5 and q.selected_tier == 5, "round trip keeps tiers")
+	var same := true
+	for tier in 6:
+		same = same and q.tier_stats[tier] == p.tier_stats[tier]
+	expect(same, "round trip keeps tier stats")
+	expect(q.tier_stats[0].clears == 3 and is_equal_approx(q.tier_stats[0].best_time, 70.0),
+		"round trip tier 0 values")
+
+	var bad := FileAccess.open_compressed(PATH, FileAccess.WRITE)
+	bad.store_var(["junk"])
+	bad.close()
+	var c := fresh()
+	c.load_data()
+	expect(c.highest_unlocked_tier == 0 and c.tier_stats[0].clears == 0, "corrupt save falls back to defaults")
+
+	DirAccess.remove_absolute(PATH)
+	print("PASS" if failures == 0 else "FAIL (%d)" % failures)
+	quit(1 if failures else 0)

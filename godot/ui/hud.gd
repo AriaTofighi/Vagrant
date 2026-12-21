@@ -3,6 +3,7 @@ extends Control
 const Kit = preload("res://art/kit.gd")
 const Walker = preload("res://player/walker.gd")
 const Target = preload("res://combat/target.gd")
+const Enemy = preload("res://combat/enemy.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Controls = preload("res://player/controls.gd")
 const Motion = preload("res://tuning/motion.gd")
@@ -25,7 +26,9 @@ var peak_speed := 0.0
 var combat_active := false
 var _chain := 0
 var player: Walker
+# The benchmark runway still marks its single legacy Pursuer.
 var pursuer: Target
+var enemies: Array[Target] = []
 var camera: Camera3D
 var weapon: Weapon
 var controls: Controls
@@ -92,12 +95,6 @@ func track_tech(before: float, dt: float) -> void:
 	var previous := _last_tech
 	if player.skim_gain > 0.0:
 		_last_tech = "WALL SKIM"
-	elif player.roll_cancelled:
-		_last_tech = "ROLL CANCEL"
-	elif player.vault == Walker.Vault.HOP:
-		_last_tech = "VAULT HOP"
-	elif player.vault == Walker.Vault.SLIDE:
-		_last_tech = "VAULT SLIDE"
 	elif player.hook.timed_release:
 		_last_tech = "SLINGSHOT"
 	elif player.slide_gain > 0.0:
@@ -340,8 +337,12 @@ func _draw() -> void:
 		draw_tech(bottom)
 	draw_vitals(bottom)
 	draw_equipment(area.x - GUTTER, bottom)
-	if combat_active and pursuer.visible:
-		mark_agent()
+	if combat_active:
+		if pursuer and pursuer.visible:
+			mark_agent()
+		for enemy in enemies:
+			if enemy is Enemy and enemy.visible and enemy.hp > 0:
+				mark_enemy(enemy as Enemy)
 	var hook := player.hook
 	if hook.has_candidate and not camera.is_position_behind(hook.candidate):
 		var preview := camera.unproject_position(hook.candidate)
@@ -445,3 +446,45 @@ func mark_agent() -> void:
 		warning_text(pos + Vector2(0, -17), "DASH")
 	elif pursuer.phase == Target.Phase.RECOVER:
 		warning_text(pos + Vector2(0, -17), "FLANK", Kit.GOLD)
+
+# Chevron over each live enemy. Off-screen or behind the camera, it rides
+# the screen edge as an arrow pointing toward the threat.
+func mark_enemy(enemy: Enemy) -> void:
+	var at := enemy.position + Vector3.UP * enemy.marker_height
+	var local := camera.to_local(at)
+	var low := Vector2(32, 32 * _unit + 20)
+	var bounds := Rect2(low, size - Vector2(32, 55) - low)
+	var pos := Vector2.ZERO
+	var on_screen := false
+	if local.z < -0.01:
+		pos = camera.unproject_position(at)
+		on_screen = bounds.has_point(pos)
+	else:
+		var across := Vector2(local.x, -local.y)
+		pos = bounds.get_center() + (across.normalized() if across.length_squared() > 1e-6 else Vector2.DOWN) * size.length()
+	var color := DANGER if enemy.threat_urgent else Kit.GOLD
+	var top := pos
+	if on_screen:
+		for s: int in [-1, 1]:
+			stroke(pos + Vector2(s * 12, -7), pos, color, 4.0)
+		top = pos + Vector2(0, -11)
+		if enemy.hp < enemy.maximum:
+			var bar := Rect2(pos + Vector2(-22, -17) * _unit, Vector2(44, 4) * _unit)
+			draw_rect(bar.grow(1), Color(SHADOW, .7))
+			meter(bar, float(enemy.hp) / enemy.maximum, color)
+			top = bar.position + Vector2(bar.size.x * .5, -4)
+	else:
+		# Slide the marker along the ray from the centre to the nearest edge.
+		var middle := bounds.get_center()
+		var offset := pos - middle
+		var half := bounds.size * .5
+		var fit := minf(half.x / maxf(absf(offset.x), .001), half.y / maxf(absf(offset.y), .001))
+		pos = middle + offset * minf(fit, 1.0)
+		var heading := offset.normalized()
+		var tip := pos + heading * 9.0
+		var side := heading.orthogonal() * 9.0
+		stroke(tip - heading * 14.0 + side, tip, color, 4.0)
+		stroke(tip - heading * 14.0 - side, tip, color, 4.0)
+		top = pos + Vector2(0, -20 if heading.y >= 0 else 30)
+	if enemy.threat_label != "":
+		warning_text(top + Vector2(0, -6), enemy.threat_label, color)

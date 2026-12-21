@@ -18,6 +18,7 @@ extends Resource
 @export var dash_carry_speed := 28.5
 @export_range(0.0, 1.0, 0.01) var dash_side_carry := 0.88
 @export var dash_duration := 0.17
+@export var ground_dash_cooldown := 0.85
 @export var dash_lift := 2.4
 @export var dash_climb := 14.5
 @export_range(0.0, 1.0, 0.01) var dash_climb_horizontal := 0.78

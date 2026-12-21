@@ -17,6 +17,8 @@ func begin() -> void:
 	game = Practice.new()
 	game.automated = true
 	game.load_saved_settings = false
+	# The hover kill check shoots the legacy drone.
+	game.legacy_targets = true
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.set_process_input(false)
@@ -241,25 +243,24 @@ func test_recharge_sources() -> void:
 func test_tech() -> void:
 	var body := game.player
 	var motion := game.motion
-	# Movement tech burst: Roll Cancel on flat lane.
-	place_player(Vector3(200, 10.02, 20.0))
-	run_ticks(10, func(_i: int) -> Command: return Command.new())
+	# Movement tech burst: Dive Slide from a drop onto the flat lane.
+	place_player(Vector3(200, 18.0, 20.0))
 	body.hover_charge = 0.40
 	var tech_seen := false
 	var charge_after_tech := 0.0
-	for i in 25:
+	for i in 120:
 		var cmd := Command.new()
 		cmd.move = Vector2.UP
-		cmd.dash_pressed = i == 0
-		cmd.slide_pressed = i == 14
-		cmd.slide_held = i >= 14
+		# Wait for the first airborne tick. The teleport keeps the old floor contact.
+		cmd.slide_pressed = i == 2
+		cmd.slide_held = i >= 2
 		var before := body.hover_charge
 		game.step_local(cmd, DT)
-		if body.roll_cancelled:
+		if body.slide_gain > 0.0:
 			tech_seen = true
 			charge_after_tech = body.hover_charge - before
 			break
-	check(tech_seen, "roll cancel tech triggered")
+	check(tech_seen, "dive slide tech triggered")
 	check(charge_after_tech >= motion.hover_tech_bonus * 0.95,
 		"tech execution granted hover burst (gain=%.4f expected>=%.4f)" % [charge_after_tech, motion.hover_tech_bonus])
 

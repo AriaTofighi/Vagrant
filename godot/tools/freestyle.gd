@@ -107,6 +107,8 @@ func begin() -> void:
 	game = Practice.new()
 	game.automated = true
 	game.load_saved_settings = false
+	# Recordings measure the legacy Pursuer encounter.
+	game.legacy_targets = true
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.set_process_input(false)
@@ -120,7 +122,6 @@ func begin() -> void:
 	header.setup = settings(game.tune)
 	header.motion = settings(game.motion)
 	header.movement_modes = Walker.Mode
-	header.vaults = Walker.Vault
 	header.grapple_phases = Walker.Grapple.Phase
 	header.bindings = game.controls.bindings.duplicate()
 	header.engine = Engine.get_version_info().string
@@ -251,10 +252,10 @@ func _physics_process(dt: float) -> bool:
 		"velocity": [v.x, v.y, v.z], "dash_ready": body.dash_ready, "ground": body.is_on_floor(),
 		"movement_mode": body.mode, "grapple_phase": hook.phase,
 		"low": body.low, "slide": body.sliding, "dive": body.diving, "hover": body.hovering,
-		"hover_charge": body.hover_charge, "roll": body.roll_time,
+		"hover_charge": body.hover_charge, "dash_time": body.dash_time,
 		"hop_count": body.hop_count, "landing_speed": body.landing_speed,
 		"slide_started": body.slide_started, "slide_gain": body.slide_gain,
-		"roll_cancelled": body.roll_cancelled, "skim_gain": body.skim_gain, "vault": body.vault,
+		"dash_grounded": body.dash_grounded, "skim_gain": body.skim_gain,
 		"weapon": game.weapon.kind, "switch_left": game.weapon.switch_left,
 		"jump": body.jump_number, "flying": hook.flying, "length": hook.length, "taut": hook.taut,
 		"first_tension": hook.snapped_taut, "jets": hook.boost_power}

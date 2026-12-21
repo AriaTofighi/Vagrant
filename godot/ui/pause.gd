@@ -4,6 +4,7 @@ const Controls = preload("res://player/controls.gd")
 const Kit = preload("res://art/kit.gd")
 const Motion = preload("res://tuning/motion.gd")
 const Setup = preload("res://tuning/setup.gd")
+const DifficultyProfile = preload("res://tuning/difficulty.gd")
 const DISPLAY = preload("res://art/fonts/ChakraPetch-Bold.ttf")
 const TEXT = preload("res://art/fonts/ChakraPetch-SemiBold.ttf")
 const PATH := "user://practice.cfg"
@@ -16,11 +17,13 @@ enum PracticeMode { FREE, TRAVERSAL }
 const MODE_NAMES := ["Free Practice", "Traversal Trial"]
 # Keep the original config IDs. The retired ID 0 falls back to Free Practice.
 const SAVED_MODE_IDS := [1, 2]
+enum Encounter { FULL_TRIAD, STRIDER, KESTREL, WARDEN, CROSSFIRE }
+const ENCOUNTER_NAMES := ["Full Triad", "Strider (Solo)", "Kestrel (Solo)", "Warden (Solo)", "Crossfire Squad"]
 var show_ghost := true
 var show_speed := false
 var enemy_attacks := true
-const OPTIONS := ["show_ghost", "show_speed", "enemy_attacks", "immortal", "unlimited", "unlimited_hover", "instant_respawn", "practice_hp",
-	"drone_hp", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale"]
+const OPTIONS := ["show_ghost", "show_speed", "enemy_attacks", "immortal", "unlimited", "unlimited_hover", "instant_respawn", "practice_encounter",
+	"practice_tier", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale"]
 const AUDIO := ["Master", "Hitmarkers", "Weapons", "Impacts", "Movement", "Enemies", "Ambience", "Music"]
 const SETTINGS := ["distance", "shoulder",
 	"sensitivity", "invert", "fov", "speed_fov", "bank"]
@@ -36,6 +39,9 @@ var practice_mode := PracticeMode.FREE
 var unlimited := false
 var unlimited_hover := false
 var instant_respawn := true
+var practice_encounter := Encounter.FULL_TRIAD
+var practice_tier := 0
+# Only the benchmark runway's legacy Pursuer and drone read these.
 var practice_hp := 1200
 var drone_hp := 60
 var reset_targets := false
@@ -85,6 +91,7 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	theme.set_color("font_selected_color", "TabBar", Kit.GOLD)
 	theme.set_icon("unchecked", "CheckButton", switch_icon("93a6ba", 11))
 	theme.set_icon("checked", "CheckButton", switch_icon(Kit.GOLD.to_html(false), 31))
+	inset_dropdowns()
 	hide()
 	if load_saved:
 		config.load(PATH)
@@ -95,6 +102,8 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 		restore(tune, "setup", key)
 	for key: String in OPTIONS:
 		restore(self, "options", key)
+	practice_encounter = clampi(int(practice_encounter), 0, Encounter.size() - 1) as Encounter
+	practice_tier = clampi(int(practice_tier), 0, DifficultyProfile.MAX_TIER)
 	var saved_mode := SAVED_MODE_IDS.find(config.get_value("options", "practice_mode", 0))
 	practice_mode = maxi(0, saved_mode) as PracticeMode
 	add_child(center)
@@ -137,8 +146,22 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	options.add_child(equipment)
 	check(equipment, "Unlimited ammunition", self, "unlimited")
 	check(equipment, "Respawn enemies immediately", self, "instant_respawn")
-	slider(options, "Pursuer HP", self, "practice_hp", 100, 3000, 100)
-	slider(options, "Drone HP", self, "drone_hp", 20, 500, 20)
+	var tiers: Array[String] = []
+	for level in DifficultyProfile.MAX_TIER + 1:
+		tiers.append(DifficultyProfile.label(level))
+	# A new squad or tier rebuilds the combat deck when play resumes.
+	var squad := choice(options, "Encounter", ENCOUNTER_NAMES, practice_encounter)
+	squad.item_selected.connect(func(index: int) -> void:
+		practice_encounter = index as Encounter
+		reset_targets = true
+	)
+	var clearance := choice(options, "Clearance Tier", tiers, practice_tier)
+	clearance.item_selected.connect(func(index: int) -> void:
+		practice_tier = index
+		reset_targets = true
+	)
+	# Line both lists up at the width of the longest tier name.
+	squad.custom_minimum_size.x = clearance.get_combined_minimum_size().x
 	restart.text = "Reset targets and resume"
 	options.add_child(restart)
 	restart.pressed.connect(func() -> void:
@@ -174,7 +197,7 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for action: String in controls.bindings:
 		var action_label: String = {
-			"Jump": "Jump / mantle", "Walk": "Precision walk", "Dodge": "Roll / air dash",
+			"Jump": "Jump / mantle", "Walk": "Precision walk", "Dodge": "Dash",
 			"Slide": "Slide / dive", "Hook": "Grapple", "Previous": "Swap weapons",
 			"Reset": "Restart course"
 		}.get(action, action)
@@ -352,6 +375,21 @@ func choice(parent: Control, title: String, items: Array, index: int) -> OptionB
 	list.select(index)
 	row(parent, title).add_child(list)
 	return list
+
+# Inset the dropdown chevron as far from the right edge as the text sits
+# from the left, and keep the text clear of it.
+func inset_dropdowns() -> void:
+	const PADDING := 12
+	var defaults := ThemeDB.get_default_theme()
+	theme.set_constant("arrow_margin", "OptionButton", PADDING)
+	for state: StringName in defaults.get_stylebox_list("OptionButton"):
+		var box := defaults.get_stylebox(state, "OptionButton").duplicate() as StyleBox
+		var mirrored := String(state).ends_with("_mirrored")
+		box.content_margin_left = PADDING + 8 if mirrored else PADDING
+		box.content_margin_right = PADDING if mirrored else PADDING + 8
+		theme.set_stylebox(state, "OptionButton", box)
+	theme.set_constant("item_start_padding", "PopupMenu", PADDING)
+	theme.set_constant("item_end_padding", "PopupMenu", PADDING)
 
 func switch_icon(track_color: String, knob_x: int) -> Texture2D:
 	var svg := """<svg xmlns="http://www.w3.org/2000/svg" width="42" height="22">

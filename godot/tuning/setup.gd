@@ -29,7 +29,7 @@ extends Resource
 @export_group("Carbine")
 @export var rate := 9.0
 @export var damage := 20
-@export var weak_multiplier := 2
+@export var weak_multiplier := 2.0
 
 @export_group("Opposition")
 @export var pursuer_health := 1200

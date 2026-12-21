@@ -39,7 +39,7 @@ func advance(direction: Vector3, gait: float, aiming: bool, dt: float) -> void:
 	var turn := -_facing if aiming else angle_difference(_facing, target)
 	_facing = wrapf(_facing + turn * blend, -PI, PI)
 	_twist = lerpf(_twist, target if aiming else 0.0, blend)
-	# Release the turn as the stance gives way to a jump, roll or stop.
+	# Release the turn as the stance gives way to a jump, dash or stop.
 	var weight := smoothstep(0.0, 0.42, gait)
 	chest = _facing * weight
 	legs = chest + _twist * weight

@@ -7,7 +7,9 @@ const Kit = preload("res://art/kit.gd")
 const Setup = preload("res://tuning/setup.gd")
 const Effects = preload("res://combat/effects.gd")
 const Course = preload("res://course.gd")
-enum Kind { PLATE, DRONE, PURSUER }
+enum Kind { PLATE, DRONE, PURSUER, ENEMY }
+# Matches Weapon.Zone. Weapon preloads this script, so it cannot be preloaded here.
+enum Zone { BODY, ARMOR, CORE }
 enum Phase { CHASE, WINDUP, DASH, RECOVER }
 const DRONE_WARNING := 0.5
 
@@ -45,6 +47,8 @@ var _last := Vector3.ZERO
 var _safe := Vector3.ZERO
 var _dash_length := 0.0
 var obstacles: Array[AABB] = []
+# Extra corner clearance when routing around cover.
+var chase_clearance := .45
 var _torso: CollisionShape3D
 
 func build(role: Kind, at: Vector3, tune: Setup) -> void:
@@ -156,6 +160,14 @@ func present_hit(weak: bool, lethal: bool, fx: Effects) -> void:
 		fx.audio.spatial("breakup", position, -11)
 		fx.burst(position + Vector3.UP * (1.6 if line else 0.0), Vector3.ZERO, Kit.GOLD, 35)
 
+# The local front is -Z. Side hits stay unarmored during a turn.
+func hit_zone(hit: Dictionary, _from: Vector3) -> int:
+	if hit.get("collider") is Area3D:
+		return Zone.CORE
+	if kind == Kind.PURSUER and hit.get("normal", Vector3.ZERO).dot(-global_basis.z) > .707107:
+		return Zone.ARMOR
+	return Zone.BODY
+
 func closest(players: Array[Walker]) -> Walker:
 	var best: Walker
 	var distance := INF
@@ -257,7 +269,7 @@ func chase_point(start: Vector3, goal: Vector3) -> Vector3:
 	if nearest == INF:
 		return goal
 	var center := block.get_center()
-	var half := block.size * .5 + Vector3(.45, 0, .45)
+	var half := block.size * .5 + Vector3(chase_clearance, 0, chase_clearance)
 	var best := INF
 	var waypoint := goal
 	for x: float in [-half.x, half.x]:

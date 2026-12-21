@@ -278,12 +278,8 @@ func trace(space: PhysicsDirectSpaceState3D, eye: Vector3, view: Transform3D, of
 	impact.hit = not hit.is_empty()
 	impact.normal = hit.get("normal", Vector3.ZERO)
 	impact.victim = impact.aimed_at
-	if hit.get("collider") is Area3D:
-		impact.zone = Zone.CORE
-	elif impact.victim and impact.victim.kind == Target.Kind.PURSUER:
-		# The local front is -Z. Side hits stay unarmored during a turn.
-		if impact.normal.dot(-impact.victim.global_basis.z) > .707107:
-			impact.zone = Zone.ARMOR
+	if impact.victim:
+		impact.zone = impact.victim.hit_zone(hit, eye) as Zone
 	return impact
 
 func record(shot: Shot, impact: Impact, eye: Vector3, tune: Setup) -> void:

@@ -19,6 +19,19 @@ const Hud = preload("res://ui/hud.gd")
 const MainMenu = preload("res://ui/main_menu.gd")
 const Pause = preload("res://ui/pause.gd")
 const Trial = preload("res://traversal_trial.gd")
+const Enemy = preload("res://combat/enemy.gd")
+const Strider = preload("res://combat/enemies/strider.gd")
+const Kestrel = preload("res://combat/enemies/kestrel.gd")
+const Warden = preload("res://combat/enemies/warden.gd")
+const Hazards = preload("res://combat/hazards.gd")
+const EncounterDirector = preload("res://combat/director.gd")
+const DifficultyProfile = preload("res://tuning/difficulty.gd")
+# Spawn points relative to course.combat_offset.
+const STRIDER_SPAWN := Vector3(-10, 0.01, -86)
+const WARDEN_SPAWN := Vector3(8, 0.01, -98)
+# Two metres behind the plan's point keeps the first Kestrel clear of the crown arch.
+const KESTREL_SPAWNS: Array[Vector3] = [Vector3(0, 16.0, -110), Vector3(-18, 18.0, -80)]
+const CLEAR_BEAT := 1.2
 var trial: Trial
 
 signal shot_fired(shot: Weapon.Shot)
@@ -40,8 +53,18 @@ var home: MainMenu
 var at_home := false
 var menu := Pause.new()
 var targets: Array[Target] = []
+# Only the benchmark runway (or a tool that sets legacy_targets before
+# entering the tree) builds the original Pursuer and drone.
 var pursuer: Target
 var drone: Target
+var legacy_targets := false
+var enemies: Array[Enemy] = []
+var hazards := Hazards.new()
+var director := EncounterDirector.new()
+var active_difficulty: DifficultyProfile = DifficultyProfile.for_tier(0)
+var encounter := -1
+var encounter_tier := -1
+var _clear_left := -1.0
 # IDs belong to this world and survive a course reset or benchmark detour.
 var _next_entity_id := 1
 var simulation_tick := 0
@@ -69,16 +92,22 @@ func _ready() -> void:
 	add_child(fx)
 	fx.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(projectiles)
+	add_child(hazards)
+	hazards.process_mode = Node.PROCESS_MODE_PAUSABLE
+	hazards.fx = fx
+	hazards.incoming.connect(hurt)
+	director.difficulty = active_difficulty
 	if course.benchmark_runway:
 		add_target(Target.Kind.PLATE, Vector3(-5, 4, -9))
 		add_target(Target.Kind.PLATE, Vector3(6, 4, -10))
 		add_target(Target.Kind.PLATE, Vector3(-8, 0, -37))
 	else:
 		range_plate(course.lane_center(Course.DISTANCES.size()) + Vector3.RIGHT * 12)
-	drone = add_target(Target.Kind.DRONE, course.combat_offset + Vector3(0, 5.2, -58))
-	pursuer = add_target(Target.Kind.PURSUER, course.combat_offset + Vector3(0, 0.01, -84))
-	pursuer.arena_front = Course.ARENA_FRONT + course.combat_offset.z
-	pursuer.obstacles = course.chase_obstacles
+	if uses_legacy():
+		drone = add_target(Target.Kind.DRONE, course.combat_offset + Vector3(0, 5.2, -58))
+		pursuer = add_target(Target.Kind.PURSUER, course.combat_offset + Vector3(0, 0.01, -84))
+		pursuer.arena_front = arena_front()
+		pursuer.obstacles = course.chase_obstacles
 	for i in Course.DISTANCES.size():
 		var distance := Course.DISTANCES[i]
 		var at := course.lane_center(i) + Vector3.RIGHT * distance
@@ -137,7 +166,7 @@ func show_home() -> void:
 	model.pose(player, .95, Basis(Vector3.UP, .95), 0.0, false)
 	model.reset_physics_interpolation()
 	course.update_sky(player.position.y)
-	course.contacts(player.position, pursuer.position, model.sole_center(0), model.sole_center(1))
+	course.contacts(player.position, hunter_feet(), model.sole_center(0), model.sole_center(1))
 	frame_title()
 
 func frame_title() -> void:
@@ -174,6 +203,68 @@ func _player_entered(body: Walker) -> void:
 
 func _player_exiting(body: Walker) -> void:
 	players.erase(body)
+
+func uses_legacy() -> bool:
+	return course.benchmark_runway or legacy_targets
+
+func arena_front() -> float:
+	return Course.ARENA_FRONT + course.combat_offset.z
+
+# The deck shader glows under the nearest visible ground machine.
+func hunter_feet() -> Vector3:
+	if pursuer:
+		return pursuer.position if pursuer.visible else Vector3.DOWN * 100
+	var best := Vector3.DOWN * 100
+	var distance := INF
+	for enemy in enemies:
+		if enemy.hp <= 0 or enemy.archetype == "KESTREL":
+			continue
+		var d := enemy.position.distance_squared_to(player.position)
+		if d < distance:
+			distance = d
+			best = enemy.position
+	return best
+
+func roster(preset: int) -> Array:
+	match preset:
+		Pause.Encounter.STRIDER: return [[Strider, STRIDER_SPAWN]]
+		Pause.Encounter.KESTREL: return [[Kestrel, KESTREL_SPAWNS[0]]]
+		Pause.Encounter.WARDEN: return [[Warden, WARDEN_SPAWN]]
+		Pause.Encounter.CROSSFIRE:
+			return [[Strider, STRIDER_SPAWN], [Kestrel, KESTREL_SPAWNS[0]], [Kestrel, KESTREL_SPAWNS[1]], [Warden, WARDEN_SPAWN]]
+	return [[Strider, STRIDER_SPAWN], [Kestrel, KESTREL_SPAWNS[0]], [Warden, WARDEN_SPAWN]]
+
+# Replace the combat deck squad with the selected preset and Clearance Tier.
+func rebuild_encounter() -> void:
+	for enemy in enemies:
+		targets.erase(enemy)
+		if enemy == weapon.focus:
+			weapon.focus = null
+		remove_child(enemy)
+		enemy.queue_free()
+	enemies.clear()
+	hazards.clear()
+	director.reset()
+	encounter = menu.practice_encounter
+	encounter_tier = menu.practice_tier
+	active_difficulty = DifficultyProfile.for_tier(encounter_tier)
+	director.difficulty = active_difficulty
+	tune.front_multiplier = active_difficulty.armor_multiplier
+	tune.weak_multiplier = active_difficulty.weak_multiplier
+	var bounds := course.combat_arena_bounds()
+	for entry: Array in roster(encounter):
+		var enemy: Enemy = entry[0].new()
+		enemy.entity_id = _next_entity_id
+		_next_entity_id += 1
+		add_child(enemy)
+		enemy.spawn(course.combat_offset + entry[1], active_difficulty, director, hazards, bounds, course.chase_obstacles)
+		enemy.incoming.connect(hurt)
+		enemy.reset_physics_interpolation()
+		targets.append(enemy)
+		enemies.append(enemy)
+	director.enemies = enemies
+	hud.enemies.assign(enemies)
+	_clear_left = -1.0
 
 func range_plate(at: Vector3, rate := 0.0) -> void:
 	var plate := add_target(Target.Kind.PLATE, at)
@@ -277,33 +368,48 @@ func configure_practice(restart := false) -> void:
 	hud.invulnerable = not trial and menu.immortal and not automated
 	weapon.unlimited = not trial and menu.unlimited
 	player.hover_unlimited = not trial and menu.unlimited_hover
-	var hp := tune.pursuer_health if trial else menu.practice_hp
-	var drone_hp := tune.drone_health if trial else menu.drone_hp
-	restart = restart or menu.reset_targets or hp != pursuer.maximum or drone_hp != drone.maximum
+	if uses_legacy():
+		var hp := tune.pursuer_health if trial else menu.practice_hp
+		var drone_hp := tune.drone_health if trial else menu.drone_hp
+		restart = restart or hp != pursuer.maximum or drone_hp != drone.maximum
+		pursuer.maximum = hp
+		drone.maximum = drone_hp
+	elif (encounter >= 0 or not automated) and (menu.practice_encounter != encounter or menu.practice_tier != encounter_tier):
+		# Headless tools start with an empty deck until they call rebuild_encounter().
+		rebuild_encounter()
+		restart = true
+	restart = restart or menu.reset_targets
 	menu.reset_targets = false
-	pursuer.maximum = hp
-	drone.maximum = drone_hp
 	if restart:
 		reset_targets()
 	update_combat()
 
 func update_combat() -> void:
 	# Enter the fight at the cyan edge, including a pass above the deck.
-	var depth := pursuer.arena_front - player.position.z
+	var depth := arena_front() - player.position.z
 	var inside := depth >= 0.0 and depth <= Course.ARENA_DEPTH and absf(player.position.x) <= Course.ARENA_WIDTH * .5
 	var enabled := not trial and menu.enemy_attacks
 	var active := enabled and (course.benchmark_runway or inside)
 	if _combat_active and not active:
 		projectiles.clear()
-		fx.audio.warning.stop()
-		drone.cancel_warning()
-		pursuer.stand_down()
+		fx.audio.stop_warnings()
+		if drone:
+			drone.cancel_warning()
+		if pursuer:
+			pursuer.stand_down()
+		hazards.clear()
+		director.reset()
+		for enemy in enemies:
+			enemy.stand_down()
 	_combat_active = active
 	hud.combat_active = active
 
 func reset_targets() -> void:
 	projectiles.clear()
-	fx.audio.warning.stop()
+	hazards.clear()
+	director.reset()
+	_clear_left = -1.0
+	fx.audio.stop_warnings()
 	for enemy in targets:
 		enemy.reset()
 		enemy.reset_physics_interpolation()
@@ -389,7 +495,8 @@ func reset_view() -> void:
 func hurt(victim: Walker, amount: int) -> void:
 	if victim == player and not trial and menu.immortal:
 		return
-	if not victim.take_damage(amount) or victim != player:
+	var protection := 0.45 if uses_legacy() else active_difficulty.player_protection
+	if not victim.take_damage(amount, protection) or victim != player:
 		return
 	hud.hurt = 0.24
 	model.flinch()
@@ -421,9 +528,16 @@ func step_local(cmd: Command, dt: float) -> void:
 	cmd.view = Transform3D(cam.aim, cam.global_position)
 	if not trial and menu.instant_respawn:
 		for enemy: Target in [drone, pursuer]:
-			if enemy.hp == 0:
+			if enemy and enemy.hp == 0:
 				enemy.reset()
 				enemy.reset_physics_interpolation()
+	if not trial and not enemies.is_empty() and enemies.all(func(enemy: Enemy) -> bool: return enemy.hp == 0):
+		# A short beat after the last kill, then the squad returns.
+		if _clear_left < 0.0:
+			_clear_left = 0.0 if menu.instant_respawn else CLEAR_BEAT
+		_clear_left -= dt
+		if _clear_left <= 0.0:
+			reset_targets()
 	if trial:
 		trial.begin_step(cmd, model)
 	hud.hurt = maxf(0.0, hud.hurt - dt)
@@ -442,7 +556,7 @@ func step_local(cmd: Command, dt: float) -> void:
 		_preview_delay = 0.45
 	if player.hook.launched:
 		fx.audio.play("hook")
-	if player.dash_started or (player.mantling and cmd.hook) or player.hook.missed:
+	if (player.dash_started and not player.dash_grounded) or (player.mantling and cmd.hook) or player.hook.missed:
 		controls.cancel_hook()
 	if player.hover_ended or player.is_on_floor() or player.diving or player.mantling:
 		controls.cancel_hover()
@@ -484,15 +598,18 @@ func step_local(cmd: Command, dt: float) -> void:
 	fx.advance_tracers(dt, cam.global_position)
 	fire_weapon(cmd, dt)
 	hud.track_hover(dt)
-	course.contacts(player.position, pursuer.position if pursuer.visible else Vector3.DOWN * 100,
-		model.sole_center(0), model.sole_center(1))
+	course.contacts(player.position, hunter_feet(), model.sole_center(0), model.sole_center(1))
 	if trial:
 		return
 	update_combat()
+	if _combat_active:
+		director.tick(dt)
 	for enemy in targets:
 		enemy.tick(dt, players, tune, fx, not _combat_active)
 		if enemy.kind == Target.Kind.PLATE:
 			enemy.fade_plate(cam, player.chest())
+	if _combat_active:
+		hazards.tick(dt, players)
 	projectiles.tick(dt)
 	for bolt in projectiles.bolts:
 		if bolt.ttl <= 0:
@@ -533,16 +650,6 @@ func present_movement(cmd: Command, dt: float) -> void:
 	elif player.landing_speed > 1.5:
 		var force := smoothstep(2, 32, player.landing_speed)
 		fx.audio.play("land", -22 + force * 12, &"Movement", 1.12 - force * .32)
-	if player.roll_started:
-		fx.audio.play("roll")
-	elif player.roll_cancelled:
-		fx.audio.play("step", -13, &"Movement", .75)
-	elif player.vault == Walker.Vault.SLIDE:
-		fx.audio.play("land", -16, &"Movement", 1.28)
-	if player.roll_cancelled or player.vault != Walker.Vault.NONE:
-		var deck := player.get_floor_normal() if grounded else Vector3.UP
-		var lip := player.global_position - player.get_position_delta()
-		fx.dust.scuff(lip, deck, player.velocity, 7 if player.vault == Walker.Vault.SLIDE else 4)
 	if player.dash_started:
 		fx.audio.play("boost", -15.0, &"Movement", 1.0 + 0.16 * player.dash_climb)
 		var exhaust := (-player.dash_direction + Vector3.DOWN * (0.65 * player.dash_climb)).normalized()
@@ -558,7 +665,7 @@ func present_movement(cmd: Command, dt: float) -> void:
 			if not hit.is_empty() and player.push_normal.dot(hit.normal) > .95:
 				fx.dust.scuff(hit.position, hit.normal, player.velocity, 6)
 	elif player.jump_number != Walker.Jump.NONE:
-		fx.audio.play("jump", -15, &"Movement", 1.18 if player.vault == Walker.Vault.HOP else 1.0)
+		fx.audio.play("jump", -15)
 	if player.hover_started:
 		fx.audio.play("release", -20, &"Movement", 1.28)
 	elif player.hover_ended and player.hover_charge <= 0.0:
@@ -567,7 +674,7 @@ func present_movement(cmd: Command, dt: float) -> void:
 	var stride := model.stride
 	pose_local(dt, weapon.wants_fire(cmd), cmd.zoom)
 	var foot := floori(model.stride / PI)
-	var step := (grounded and not player.rolling and not player.low and player.landing_speed <= 1.5
+	var step := (grounded and not player.low and player.landing_speed <= 1.5
 		and floori(stride / PI) != foot and player.velocity.length() > 1)
 	if step:
 		fx.audio.play("step", -18 if player.sprinting else -23)

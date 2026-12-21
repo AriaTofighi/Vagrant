@@ -4,13 +4,13 @@ const Practice = preload("res://practice.gd")
 const Command = preload("res://player/command.gd")
 const Kit = preload("res://art/kit.gd")
 const LAP := 960
-enum Trial { MANUAL, AUTO, REPEAT_ROLL }
+enum Trial { MANUAL, AUTO, REPEAT_DASH }
 
 var game: Practice
 var tick := 0
 var reference := PackedFloat32Array()
 var jumps := 0
-var rolls := 0
+var dashes := 0
 var peak := 0.0
 var valid := true
 
@@ -41,30 +41,32 @@ func _physics_process(dt: float) -> bool:
 		body.position = Vector3(200, 10.02, 5)
 		game.cam.reset(body.position)
 		jumps = 0
-		rolls = 0
+		dashes = 0
 		peak = 0.0
 	var cmd := Command.new()
 	if at >= 12:
 		cmd.move = Vector2.UP
 		cmd.sprint = true
 	cmd.dash_pressed = at == 50
-	cmd.jump = at == 66
-	if at > 66:
+	# Jump once the ground dash has shed its burst so the first hop carries the run.
+	cmd.jump = at == 72
+	if at > 72:
 		match trial:
 			Trial.MANUAL:
 				cmd.jump = body.is_on_floor()
 			Trial.AUTO:
 				cmd.auto_hop = true
 				cmd.jump_held = true
-			Trial.REPEAT_ROLL:
-				cmd.dash_pressed = body.is_on_floor() and not body.rolling
-				cmd.jump = body.rolling
+			Trial.REPEAT_DASH:
+				# Dash whenever the cooldown allows and jump out of each burst.
+				cmd.dash_pressed = body.is_on_floor() and body.mode != body.Mode.DASH
+				cmd.jump = body.is_on_floor() and body.mode == body.Mode.DASH
 	var before := body.velocity.slide(Vector3.UP).length()
 	game.step_local(cmd, dt)
 	var speed := body.velocity.slide(Vector3.UP).length()
 	peak = maxf(peak, speed)
-	if body.roll_started:
-		rolls += 1
+	if body.dash_started and body.dash_grounded:
+		dashes += 1
 	if body.jump_number == body.Jump.GROUND:
 		if jumps == 0:
 			valid = valid and before > game.motion.sprint_speed and absf(speed - before) < .01
@@ -76,12 +78,12 @@ func _physics_process(dt: float) -> bool:
 	tick += 1
 	if tick % LAP != 0:
 		return false
-	print(Trial.keys()[trial], " jumps=", jumps, " rolls=", rolls, " peak=", peak, " end=", speed)
+	print(Trial.keys()[trial], " jumps=", jumps, " dashes=", dashes, " peak=", peak, " end=", speed)
 	valid = valid and jumps >= 8 and peak <= game.motion.dash_speed + .01
-	if trial != Trial.REPEAT_ROLL:
+	if trial != Trial.REPEAT_DASH:
 		valid = valid and speed <= game.motion.sprint_speed + game.motion.hop_bonus_limit + .01
 		return false
-	valid = valid and rolls >= 8
+	valid = valid and dashes >= 8
 	game.fx.audio.clear()
 	OS.delay_msec(150)
 	quit(0 if valid else 1)

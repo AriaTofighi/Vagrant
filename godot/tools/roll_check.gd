@@ -1,15 +1,22 @@
 extends SceneTree
 
-# Check the visible pose as well as the movement. A static crouch can travel
-# the full distance while the animation is broken.
+# Check the ground Booster Dash through the default Shift and Ctrl bindings.
+# It must match the air burst, stay flat on the deck, respect its cooldown
+# and hand its full speed to a slide. The pose must never invert.
 const Practice = preload("res://practice.gd")
-const ROLL_TICKS := 72
+const Kit = preload("res://art/kit.gd")
+const SECOND_DASH := 110
+const SLIDE_PRESS := 115
+const END := 130
 var game: Practice
 var tick := -12
 var start := Vector3.ZERO
+var valid := true
+var dash_ticks := 0
+var dash_distance := -1.0
+var max_rise := 0.0
 var inverted := false
-var active_ticks := 0
-var timer_matches_mode := true
+var slide_before := 0.0
 
 func _initialize() -> void:
 	Engine.physics_ticks_per_second = 120
@@ -20,37 +27,83 @@ func begin() -> void:
 	game.automated = true
 	game.load_saved_settings = false
 	root.add_child(game)
-	# Keep the full 11.76 m roll on the flat deck behind the new launch edge.
-	game.player.position.z += 4.0
-	game.cam.reset(game.player.position)
 	game.set_physics_process(false)
 	game.set_process_input(false)
+	# A long isolated lane keeps both dashes and the slide on flat ground.
+	var lane := StaticBody3D.new()
+	root.add_child(lane)
+	Kit.hull(lane, Vector3(200, 9, -140), Vector3(40, 2, 450))
+	game.reset()
+	game.player.position = Vector3(200, 10.02, 5)
+	game.player.reset_physics_interpolation()
+	game.cam.reset(game.player.position)
+
+func check(condition: bool, detail: String) -> void:
+	if not condition:
+		valid = false
+		printerr("FAIL ", detail)
+
+func key(code: Key, pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	event.pressed = pressed
+	game.controls.sample(event)
 
 func _physics_process(dt: float) -> bool:
 	if not game:
 		return false
+	var body := game.player
+	var motion := game.motion
 	if tick == 0:
-		start = game.player.position
-	if tick in [0, 1]:
-		var event := InputEventKey.new()
-		event.physical_keycode = KEY_SHIFT
-		event.pressed = tick == 0
-		game.controls.sample(event)
+		start = body.position
+	# Press, release, a press during the cooldown, then a fresh dash into a slide.
+	if tick in [0, 1, 40, 41, SECOND_DASH, SECOND_DASH + 1]:
+		key(KEY_SHIFT, tick in [0, 40, SECOND_DASH])
+	if tick == SLIDE_PRESS:
+		key(KEY_CTRL, true)
+		slide_before = body.velocity.slide(Vector3.UP).length()
 	game.step_local(game.controls.snapshot(), dt)
-	if game.player.rolling != (game.player.roll_time > 0.0):
-		timer_matches_mode = false
-	if game.player.rolling:
-		active_ticks += 1
-	var head_above_belt := game.model.helmet.global_position.y > game.model.belt.global_position.y
-	if tick >= 0 and not head_above_belt:
-		inverted = true
+	if tick >= 0:
+		if not game.model.helmet.global_position.y > game.model.belt.global_position.y:
+			inverted = true
+		if tick < SECOND_DASH:
+			max_rise = maxf(max_rise, absf(body.position.y - start.y))
+	if tick == 0:
+		check(body.dash_started and body.dash_grounded, "Shift on the deck starts a ground dash")
+		check(is_equal_approx(body.dash_time, motion.dash_duration), "dash_time starts at dash_duration (%.4f)" % body.dash_time)
+		check(is_equal_approx(body.ground_dash_cooldown, motion.ground_dash_cooldown), "ground dash enters its cooldown")
+		check(body.dash_ready, "a ground dash keeps the air dash")
+		var speed := body.velocity.slide(Vector3.UP).length()
+		check(absf(speed - motion.dash_speed) < .01, "ground dash bursts to dash_speed (%.3f)" % speed)
+	if tick >= 0 and tick < SECOND_DASH:
+		if body.mode == body.Mode.DASH:
+			dash_ticks += 1
+		elif dash_distance < 0.0:
+			dash_distance = start.distance_to(body.position)
+	if tick == 40:
+		check(not body.dash_started and body.ground_dash_cooldown > 0.0, "cooldown blocks a second ground dash")
+	if tick == SECOND_DASH:
+		check(body.dash_started and body.dash_grounded, "ground dash is ready again after the cooldown")
+	if tick == SLIDE_PRESS:
+		var speed := body.velocity.slide(Vector3.UP).length()
+		check(body.sliding and body.low and body.dash_time == 0.0, "Ctrl during a ground dash enters a slide")
+		check(speed >= slide_before - .5, "dash speed carries into the slide (%.2f -> %.2f)" % [slide_before, speed])
 	tick += 1
-	if tick <= ROLL_TICKS:
+	if tick <= END:
 		return false
-	var distance := start.z - game.player.position.z
-	var ready := game.player.roll_time == 0.0 and game.player.is_on_floor() and head_above_belt
-	var valid := timer_matches_mode and inverted and ready and active_ticks == ROLL_TICKS and absf(distance - 11.76) < 0.02
-	print("Roll ticks=", active_ticks, " distance=", distance, " inverted=", inverted, " recovered=", ready)
+	# 0.17 s at 120 Hz spans 20 full ticks and a partial 21st.
+	var expected_ticks := ceili(motion.dash_duration * 120.0 - .0001)
+	check(absf(dash_ticks - expected_ticks) <= 1, "dash lasts %d ticks (expected %d)" % [dash_ticks, expected_ticks])
+	var low_bound := motion.dash_duration * motion.dash_carry_speed
+	var high_bound := (motion.dash_duration + 2.0 / 120.0) * motion.dash_speed
+	check(dash_distance > low_bound and dash_distance < high_bound,
+		"dash distance %.3f within %.3f..%.3f" % [dash_distance, low_bound, high_bound])
+	check(max_rise < .01, "ground dash stays flat (rise %.4f)" % max_rise)
+	check(not inverted, "the pose never inverts")
+	check(body.is_on_floor(), "the slide stays on the deck")
+	print("Ground dash ticks=", dash_ticks, " distance=", dash_distance, " rise=", max_rise,
+		" slide=", slide_before, " inverted=", inverted)
+	print("PASS" if valid else "FAIL")
 	game.fx.audio.clear()
 	OS.delay_msec(120)
 	quit(0 if valid else 1)

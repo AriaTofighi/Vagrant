@@ -1,0 +1,401 @@
+extends "res://combat/enemy.gd"
+
+const EnemyRig = preload("res://art/enemy_rig.gd")
+
+# Fast ground rusher. Sprints around cover, plants with a Coral ground
+# vector, and lunges along a direction that locks for the last 35% of the
+# windup so any sideways dash, slide turn, kick or swing breaks it.
+enum State { CHASE, LEAP, WINDUP, LUNGE, RECOVER }
+
+const CHASE_SPEED := 14.5
+const CHASE_BOOST_CAP := 1.15
+const LUNGE_SPEED := 36.0
+const LUNGE_DAMAGE := 25
+const LUNGE_RANGE := 16.0
+const LUNGE_RISE := 3.5
+const WINDUP := 0.65
+const WINDUP_MIN := 0.48
+const LOCK_SHARE := 0.35
+const RECOVER_TIME := 0.95
+const COOLDOWN := 1.45
+const CROUCH := 0.80
+const HIT_RADIUS := 1.75
+const HIT_HEIGHT := 1.55
+const LEAP_UP := 14.5
+const LEAP_FLAT := 15.0
+const LEAP_RANGE := 18.0
+const LEAP_LOW := 1.5
+const LEAP_HIGH := 5.5
+const LEAP_COOLDOWN := 4.0
+const HOLD_DISTANCE := 2.6
+const TURN_RATE := 12.0
+const STRIDE_LENGTH := 3.1
+const BODY_CENTER := 1.35
+const BODY_SIZE := Vector3(1.15, 2.50, 0.95)
+const CORE_HEIGHT := 1.85
+const CORE_HALF := Vector3(0.72, 0.72, 0.40)
+const CORE_OFFSET := 0.34
+
+var state := State.CHASE
+var lunge_dir := Vector3.FORWARD
+var lunge_dist := 0.0
+var lunge_locked := false
+var cooldown := 0.0
+var leap_cooldown := 0.0
+var _windup_total := 0.0
+var _air_time := 0.0
+var _stride := 0.0
+var _rng := RandomNumberGenerator.new()
+var _players: Array[Walker] = []
+var _rod: MeshInstance3D
+var _rig: EnemyRig
+var _upper_bone := -1
+var _arm_bones: Array[int] = []
+var _hip_bones: Array[int] = []
+var _knee_bones: Array[int] = []
+var _ankle_bones: Array[int] = []
+var _lean_angle := 0.0
+var _arm_angle := 0.0
+var _edge_material: StandardMaterial3D
+var _edge_glow := -1.0
+
+func _build() -> void:
+	archetype = "STRIDER"
+	base_hp = 750
+	marker_height = 3.4
+	chase_clearance = 0.85
+	_torso = Kit.hull(self, Vector3(0, BODY_CENTER, 0), BODY_SIZE)
+	# The torso floats 0.1 m off the deck; a foot pad keeps the origin on it.
+	Kit.hull(self, Vector3(0, 0.05, 0), Vector3(0.9, 0.1, 0.7))
+	core.position = Vector3(0, CORE_HEIGHT, 0)
+	# Chest and back cores both poke 6.5 cm out of the torso.
+	for side: float in [-1.0, 1.0]:
+		Kit.hull(core, Vector3(0, 0, side * CORE_OFFSET), CORE_HALF)
+	_rig = EnemyRig.new(EnemyRig.STRIDER, shell)
+	if _rig.armor:
+		_flash_parts.append(_rig.armor)
+	if _rig.core:
+		_core_parts.append(_rig.core)
+	_upper_bone = _rig.bone("Upper")
+	_arm_bones = [_rig.bone("ArmL"), _rig.bone("ArmR")]
+	_hip_bones = [_rig.bone("HipL"), _rig.bone("HipR")]
+	_knee_bones = [_rig.bone("KneeL"), _rig.bone("KneeR")]
+	_ankle_bones = [_rig.bone("AnkleL"), _rig.bone("AnkleR")]
+	if not _rig.edges.is_empty():
+		var base_mat := _rig.edges[0].mesh.surface_get_material(0) as StandardMaterial3D
+		_edge_material = (base_mat.duplicate() if base_mat else Kit.material(Kit.CORAL, 1.7).duplicate()) as StandardMaterial3D
+		for edge in _rig.edges:
+			edge.material_override = _edge_material
+	_rod = Kit.rod(self, Kit.CORAL, 2.2)
+	_rod.top_level = true
+
+func _reset_state() -> void:
+	_rng.seed = hash(home) ^ entity_id
+	state = State.CHASE
+	lunge_dir = Vector3.FORWARD
+	lunge_dist = 0.0
+	lunge_locked = false
+	cooldown = 0.8
+	leap_cooldown = 0.0
+	_air_time = 0.0
+	_stride = 0.0
+	_step_distance = 0.0
+	_turn_angle = 0.0
+	facing = Vector3.FORWARD
+	rotation.y = 0.0
+	_lean_angle = 0.0
+	_arm_angle = 0.0
+	stance(1.0)
+	_rod.hide()
+	_set_edges(1.7)
+	_rig.reset_pose()
+	_pose(0.0, 0.0)
+
+func _stand_down() -> void:
+	state = State.CHASE
+	lunge_locked = false
+	cooldown = 0.8
+	_lean_angle = 0.0
+	_arm_angle = 0.0
+	_rod.hide()
+	stance(1.0)
+	_set_edges(1.7)
+	_rig.reset_pose()
+
+func _on_defeated() -> void:
+	state = State.CHASE
+	_rod.hide()
+
+func tick(dt: float, players: Array[Walker], tune: Setup, fx: Effects, peaceful: bool) -> void:
+	_players = players
+	super(dt, players, tune, fx, peaceful)
+
+func stance(height: float) -> void:
+	shell.scale.y = height
+	core.position.y = CORE_HEIGHT * height
+	_torso.position.y = BODY_CENTER * height
+	(_torso.shape as BoxShape3D).size.y = BODY_SIZE.y * height
+
+func chase_speed() -> float:
+	return CHASE_SPEED * minf(1.0 / difficulty.windup_scale, CHASE_BOOST_CAP)
+
+func think(dt: float, victim: Walker, fx: Effects) -> void:
+	cooldown = maxf(0.0, cooldown - dt)
+	leap_cooldown = maxf(0.0, leap_cooldown - dt)
+	var flat := (victim.position - position).slide(Vector3.UP)
+	var distance := flat.length()
+	var rise := victim.position.y - position.y
+	var speed := 0.0
+	match state:
+		State.CHASE:
+			speed = _chase(victim, flat, distance, rise, fx)
+		State.LEAP:
+			_air_time += dt
+		State.WINDUP:
+			timer -= dt
+			if timer > _windup_total * LOCK_SHARE:
+				_aim(victim)
+			elif not lunge_locked:
+				lunge_locked = true
+				_rod_glow(3.2)
+			facing = lunge_dir
+			var a := position + Vector3.UP * 0.14
+			var pulse := 0.17 if lunge_locked else 0.13 + sin(timer * 32.0) * 0.045
+			Kit.span(_rod, a, a + lunge_dir * lunge_dist, pulse)
+			if timer <= 0:
+				_release(fx)
+		State.LUNGE:
+			timer -= dt
+			speed = LUNGE_SPEED
+		State.RECOVER:
+			timer -= dt
+	if state != State.LEAP:
+		if state == State.RECOVER:
+			# Skid to a halt instead of stopping dead.
+			var damp := exp(-12.0 * dt)
+			velocity.x *= damp
+			velocity.z *= damp
+		else:
+			velocity.x = facing.x * speed
+			velocity.z = facing.z * speed
+	velocity.y -= GRAVITY * dt
+	move_and_slide()
+	_keep_inside()
+	match state:
+		State.LEAP:
+			if (is_on_floor() and _air_time > 0.12) or _air_time > 2.5:
+				state = State.CHASE
+				_audio(fx, "stomp", -9)
+		State.LUNGE:
+			_check_hit()
+			if timer <= 0 or is_on_wall():
+				state = State.RECOVER
+				timer = RECOVER_TIME * difficulty.recovery_scale
+				threat_label = ""
+				threat_urgent = false
+		State.RECOVER:
+			if timer <= 0:
+				state = State.CHASE
+				cooldown = COOLDOWN * difficulty.cooldown_scale * _rng.randf_range(0.94, 1.06)
+	_face(dt, fx)
+	_animate(dt)
+
+func _chase(victim: Walker, flat: Vector3, distance: float, rise: float, fx: Effects) -> float:
+	if is_on_floor() and difficulty.strider_cover_leap and leap_cooldown <= 0 \
+			and rise >= LEAP_LOW and rise <= LEAP_HIGH and distance < LEAP_RANGE and _leap(victim, rise, fx):
+		return 0.0
+	if cooldown <= 0 and is_on_floor() and distance < LUNGE_RANGE and absf(rise) < LUNGE_RISE \
+			and _windup(victim, distance, fx):
+		return 0.0
+	var start := position.slide(Vector3.UP)
+	var goal := inside_arena(start + flat)
+	var waypoint := chase_point(start, goal)
+	var direction := (waypoint - start).slide(Vector3.UP).normalized()
+	if not direction.is_zero_approx():
+		facing = direction
+	# Hold just outside contact instead of standing inside the player.
+	if waypoint == goal and distance < HOLD_DISTANCE:
+		return 0.0
+	return chase_speed()
+
+# Ballistic hop onto the player's perch. Waits until the perch is reachable
+# inside the flat speed cap so the jump never falls short into the wall.
+func _leap(victim: Walker, rise: float, fx: Effects) -> bool:
+	var up := maxf(LEAP_UP, sqrt(2.0 * GRAVITY * (rise + 0.9)))
+	var flight := (up + sqrt(maxf(0.0, up * up - 2.0 * GRAVITY * rise))) / GRAVITY
+	var landing := inside_arena(victim.position)
+	var run := (landing - position).slide(Vector3.UP)
+	var needed := run.length() / flight
+	if needed > LEAP_FLAT:
+		return false
+	state = State.LEAP
+	leap_cooldown = LEAP_COOLDOWN
+	_air_time = 0.0
+	if not run.is_zero_approx():
+		facing = run.normalized()
+	velocity = facing * needed + Vector3.UP * up
+	_audio(fx, "jump", -8)
+	_audio(fx, "servo", -12)
+	return true
+
+func _windup(victim: Walker, distance: float, fx: Effects) -> bool:
+	if not cover_line_clear(position + Vector3.UP * 1.6, victim.chest()):
+		return false
+	var direction := (victim.position - position).slide(Vector3.UP).normalized()
+	var run := _lunge_run(direction, clampf(distance + 5.0, 8.0, 19.0))
+	# A wall or the deck edge would stop the lunge before contact.
+	if run < maxf(0.5, distance - 1.5):
+		return false
+	if director and not director.request_token(self, "STRIDER_LUNGE"):
+		return false
+	state = State.WINDUP
+	_windup_total = maxf(WINDUP_MIN, WINDUP * difficulty.windup_scale)
+	timer = _windup_total
+	lunge_locked = false
+	lunge_dir = direction
+	lunge_dist = run
+	_tagged = false
+	_aim(victim)
+	stance(CROUCH)
+	_rod_glow(2.2)
+	_set_edges(2.6)
+	threat_label = "LUNGE"
+	threat_urgent = true
+	_audio(fx, "lock", -7, 1.18)
+	return true
+
+# Lead the player's flat velocity so straight-line strafing gets caught.
+func _aim(victim: Walker) -> void:
+	var offset := (victim.position - position).slide(Vector3.UP)
+	var lead := clampf(offset.length() / LUNGE_SPEED, 0.10, 0.42)
+	var predicted := offset + victim.velocity.slide(Vector3.UP) * lead
+	if predicted.length() < 0.05:
+		return
+	lunge_dir = predicted.normalized()
+	lunge_dist = _lunge_run(lunge_dir, clampf(predicted.length() + 5.0, 8.0, 19.0))
+
+func _release(fx: Effects) -> void:
+	if director:
+		director.release_token(self)
+	state = State.LUNGE
+	lunge_locked = false
+	facing = lunge_dir
+	timer = lunge_dist / LUNGE_SPEED
+	stance(1.0)
+	_rod.hide()
+	_set_edges(5.0)
+	_audio(fx, "dash", -9, 1.15)
+
+func _check_hit() -> void:
+	if _tagged:
+		return
+	for candidate in _players:
+		if candidate.health <= 0:
+			continue
+		var reach := (candidate.position - position).slide(Vector3.UP).length()
+		if reach < HIT_RADIUS and absf(candidate.chest().y - (position.y + BODY_CENTER)) < HIT_HEIGHT:
+			_tagged = true
+			incoming.emit(candidate, scaled_damage(LUNGE_DAMAGE))
+			return
+
+# Like clear_run(), but ignores cover the Strider is already standing on.
+func _lunge_run(direction: Vector3, limit: float) -> float:
+	var low := arena_bounds.position
+	var high := arena_bounds.end
+	var inset := 1.5
+	if absf(direction.x) > 0.001:
+		limit = minf(limit, ((high.x - inset if direction.x > 0 else low.x + inset) - position.x) / direction.x)
+	if absf(direction.z) > 0.001:
+		limit = minf(limit, ((high.z - inset if direction.z > 0 else low.z + inset) - position.z) / direction.z)
+	var start := position.slide(Vector3.UP)
+	for obstacle in obstacles:
+		if obstacle.has_point(start):
+			continue
+		var hit: Variant = obstacle.intersects_segment(start, start + direction * limit)
+		if hit != null:
+			limit = minf(limit, start.distance_to(hit) - 0.6)
+	return maxf(0.0, limit)
+
+func _keep_inside() -> void:
+	var clamped := inside_arena(position, 0.6)
+	if clamped.x != position.x:
+		velocity.x = 0.0
+	if clamped.z != position.z:
+		velocity.z = 0.0
+	position.x = clamped.x
+	position.z = clamped.z
+	if position.y < arena_bounds.position.y - 9.0:
+		# Fell off the deck: return home with every commitment cancelled.
+		position = home
+		stand_down()
+
+func _face(dt: float, fx: Effects) -> void:
+	var heading := atan2(-facing.x, -facing.z)
+	if state == State.CHASE and is_on_floor():
+		var before := rotation.y
+		rotation.y = rotate_toward(rotation.y, heading, TURN_RATE * dt)
+		_turn_angle += absf(angle_difference(before, rotation.y))
+		if _turn_angle > 0.85:
+			_turn_angle = 0.0
+			_audio(fx, "servo", -21)
+		_step_distance += Vector2(velocity.x, velocity.z).length() * dt
+		if _step_distance > STRIDE_LENGTH:
+			_step_distance -= STRIDE_LENGTH
+			_audio(fx, "stomp", -16)
+	else:
+		rotation.y = heading
+
+func _animate(dt: float) -> void:
+	var flat_speed := Vector2(velocity.x, velocity.z).length()
+	var gait := clampf(flat_speed / CHASE_SPEED, 0.0, 1.0) if is_on_floor() and state == State.CHASE else 0.0
+	_stride = fmod(_stride + flat_speed * dt / STRIDE_LENGTH * TAU, TAU)
+	var lean := -0.14 * gait
+	var arm := sin(_stride) * 0.28 * gait
+	match state:
+		State.LEAP:
+			lean = -0.2
+			arm = -0.65
+		State.WINDUP:
+			lean = -0.32
+			arm = -1.1
+			if not lunge_locked:
+				_set_edges(2.8 + 0.9 * sin(timer * 40.0))
+		State.LUNGE:
+			lean = -0.36
+			arm = 0.95
+		State.RECOVER:
+			lean = -0.05
+			arm = 0.2
+	_lean_angle = move_toward(_lean_angle, lean, 6.0 * dt)
+	_arm_angle = move_toward(_arm_angle, arm, (18.0 if state == State.LUNGE else 7.0) * dt)
+	_rig.rotate_bone(_upper_bone, Quaternion(Vector3.RIGHT, _lean_angle))
+	for side in 2:
+		var offset := -_arm_angle if state == State.CHASE and side == 1 else _arm_angle
+		_rig.rotate_bone(_arm_bones[side], Quaternion(Vector3.RIGHT, offset))
+	_pose(_stride, gait)
+	if state == State.RECOVER and timer < 0.3:
+		_set_edges(1.7)
+
+func _pose(stride: float, gait: float) -> void:
+	var tuck := 1.0 if state == State.LEAP else 0.0
+	for side in 2:
+		var swing := stride + PI * side
+		var hip_rot := sin(swing) * 0.52 * gait + tuck * 0.45
+		var knee_rot := -maxf(0.0, cos(swing)) * 0.68 * gait - tuck * 0.85
+		var ankle_rot := -(hip_rot + knee_rot)
+		_rig.rotate_bone(_hip_bones[side], Quaternion(Vector3.RIGHT, hip_rot))
+		_rig.rotate_bone(_knee_bones[side], Quaternion(Vector3.RIGHT, knee_rot))
+		_rig.rotate_bone(_ankle_bones[side], Quaternion(Vector3.RIGHT, ankle_rot))
+
+func _set_edges(glow: float) -> void:
+	if not _edge_material or is_equal_approx(glow, _edge_glow):
+		return
+	_edge_glow = glow
+	_edge_material.emission_energy_multiplier = glow
+
+func _rod_glow(glow: float) -> void:
+	_rod.material_override = Kit.material(Kit.CORAL, glow)
+
+func _audio(fx: Effects, id: String, db: float, pitch := 1.0) -> void:
+	if fx and fx.audio:
+		fx.audio.spatial(id, position, db, &"Enemies", pitch, true)

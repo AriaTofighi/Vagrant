@@ -434,6 +434,20 @@ func kick_wall() -> void:
 	for height: float in [1.0, 4.0]:
 		Kit.box(self, combat_offset + Vector3(9.98, height, -86), Vector3(.05, .11, 11.5), Kit.CYAN, 1.1)
 	sign_text(combat_offset + Vector3(9.96, 2.5, -86), "WALL KICK", .011, -PI / 2)
+	# The west flank mirrors it further back so both sides keep a kick lane
+	# when the Warden denies the floor. The fixed benchmark keeps its layout.
+	if benchmark_runway:
+		return
+	cover(combat_offset + Vector3(-11.25, 3, -102), Vector3(2.5, 6, 12))
+	for height: float in [1.0, 4.0]:
+		Kit.box(self, combat_offset + Vector3(-9.98, height, -102), Vector3(.05, .11, 11.5), Kit.CYAN, 1.1)
+	sign_text(combat_offset + Vector3(-9.96, 2.5, -102), "WALL KICK", .011, PI / 2)
+
+# The full combat deck footprint, from its cyan front edge to the back rim.
+func combat_arena_bounds() -> AABB:
+	var center := combat_offset + Vector3(0, 0, ARENA_FRONT - ARENA_DEPTH * 0.5)
+	var size := Vector3(ARENA_WIDTH, 32.0, ARENA_DEPTH)
+	return AABB(center - Vector3(size.x * 0.5, 0, size.z * 0.5), size)
 
 func cover(at: Vector3, size: Vector3) -> void:
 	register_obstacle(at, size)
