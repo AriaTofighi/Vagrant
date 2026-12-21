@@ -336,7 +336,7 @@ Create `godot/tuning/progression.gd` persisting to `user://progression-v1.dat` (
     - `best_time: float`
     - `best_rank: String` (`"S"`, `"A"`, `"B"`, `"C"`, or `""`)
     - `lowest_damage_taken: int`
-- **Public API (ready for Milestone 2 `Dawn Array` / Milestone 3–4 full multi-level runs):**
+- **Public API (ready for the Loitering Space and full runs in the [roadmap](../ROADMAP.md)):**
   - `load_data()` / `save_data()`
   - `record_run_clear(tier: int, elapsed: float, damage_taken: int, core_ratio: float, tech_chains: int) -> Dictionary`: computes `rank` (`S/A/B/C`), updates `tier_stats[tier]`, and if `tier == highest_unlocked_tier and tier < 5`, unlocks `highest_unlocked_tier = tier + 1` and returns `{unlocked_next: true, rank: ...}`.
   - Note: In **Free Practice**, all 6 tiers remain selectable in the Pause menu for practice/testing without affecting campaign unlock state.

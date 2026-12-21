@@ -8,7 +8,7 @@ Vagrant is a movement shooter set on floating islands. Swing through the arches,
 
 **Practice is playable offline now.** The Windows x64 and universal macOS builds are unsigned.
 
-**Planned for the full game** — Hunt Agents in any order and choose upgrades as you move from one area to the next. Take on a run solo or team up with up to three friends online.
+**Planned for the full game** — Hunt three Agents in any order, choose an upgrade and move on to the next Space, until you reach the Landlord. Take on a run solo or team up with up to three friends online. See the [roadmap](ROADMAP.md).
 
 ## Practice
 
@@ -149,13 +149,16 @@ The downloadable **v0.1.0** build still uses F for grapple, Shift for sprint, bo
 
 ## Progress
 
+The [roadmap](ROADMAP.md) covers the full game, how a run works and what each milestone needs.
+
 | Milestone | Status | Goal |
 | --- | --- | --- |
 | 1 · Practice | In progress | Finish the offline course and tune movement, combat and sound. |
-| 2 · Dawn Array | Proposed | Hunt three Agents in any order in one arena. Keep Practice available. |
-| 2.5 · Online co-op | Planned | Let one player host up to three other players. Keep offline play independent. |
-| 3 · Short run | Planned | Connect two areas and add the first upgrade choice. |
-| 4 · Full run | Planned | Complete the full sequence of areas and upgrades. |
+| 2 · Wave Arena run | Next | Add upgrades, shorter waves and an ending to Wave Arena. |
+| 3 · Loitering | Planned | Hunt three Agents in any order in the first full Space. |
+| 4 · Short run | Planned | Connect two Spaces with upgrades and a choice of contract. |
+| 5 · Full run | Planned | Complete all five Spaces and face the Landlord. |
+| 6 · Online co-op | Planned | Let one player host up to three others. Keep offline play independent. |
 
 ### Available in Practice
 
