@@ -110,6 +110,8 @@ The downloadable **v0.1.0** build still uses F for grapple, Shift for sprint, bo
 
 See the [movement and animation notes](docs/movement-and-animation.md) for the run cycle, diagonal movement, aiming transitions, and checks for future changes.
 
+See the [grapple and momentum notes](docs/grapple-and-momentum.md) for cable tension, air steering, wall jumps, mantles and anchor selection.
+
 ## Ground movement checks
 
 Run `godot --headless --path godot --script res://tools/roll_check.gd` to test Shift with the default controls. The check measures the 72-tick roll from rest, verifies that the helmet passes below the belt and checks that the character stands up again.
