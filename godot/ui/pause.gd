@@ -16,7 +16,7 @@ const MODE_NAMES := ["Combat Trial", "Free Practice", "Traversal Trial"]
 var show_ghost := true
 var show_speed := false
 var enemy_attacks := true
-const OPTIONS := ["practice_mode", "show_ghost", "show_speed", "enemy_attacks", "immortal", "unlimited", "instant_respawn", "practice_hp",
+const OPTIONS := ["practice_mode", "show_ghost", "show_speed", "enemy_attacks", "immortal", "unlimited", "unlimited_hover", "instant_respawn", "practice_hp",
 	"drone_hp", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale"]
 const AUDIO := ["Master", "Hitmarkers", "Weapons", "Impacts", "Movement", "Enemies", "Ambience", "Music"]
 const SETTINGS := ["distance", "shoulder",
@@ -31,6 +31,7 @@ var motion: Motion
 var immortal := false
 var practice_mode := PracticeMode.TRIAL
 var unlimited := false
+var unlimited_hover := false
 var instant_respawn := true
 var practice_hp := 1200
 var drone_hp := 60
@@ -129,6 +130,7 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	options.add_child(combat)
 	check(combat, "Enemy attacks", self, "enemy_attacks")
 	check(combat, "Invulnerable", self, "immortal")
+	check(combat, "Unlimited hover", self, "unlimited_hover")
 	var equipment := HBoxContainer.new()
 	equipment.add_theme_constant_override("separation", 28)
 	options.add_child(equipment)
@@ -157,6 +159,7 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	var options_row := HBoxContainer.new()
 	keys_page.add_child(options_row)
 	check(options_row, "Toggle grapple", controls, "toggle_hook")
+	check(options_row, "Toggle hover", controls, "toggle_hover")
 	check(options_row, "Toggle zoom", controls, "toggle_zoom")
 	check(options_row, "Auto-hop", controls, "auto_hop")
 	var scroll := ScrollContainer.new()

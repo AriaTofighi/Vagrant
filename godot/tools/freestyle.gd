@@ -8,7 +8,8 @@ const Command = preload("res://player/command.gd")
 const Route = preload("res://tools/freestyle_route.gd")
 const HZ := 120
 const ACTIONS := ["jump", "jump_held", "sprint", "dash_pressed", "walk", "auto_hop",
-	"hook", "hook_pressed", "fire", "fire_pressed", "zoom", "reload_pressed", "slide_pressed", "slide_held"]
+	"hook", "hook_pressed", "fire", "fire_pressed", "zoom", "reload_pressed", "slide_pressed", "slide_held",
+	"hover", "hover_pressed"]
 
 var game: Practice
 var route := Route.new()
@@ -17,6 +18,7 @@ var folder: String
 var cap: int
 var header := {}
 var commands: Array = []
+var replay_actions: Array = ACTIONS.duplicate()
 var samples: Array[Dictionary] = []
 var frames := PackedInt64Array()
 var last_frame := 0
@@ -64,7 +66,7 @@ func _initialize() -> void:
 			printerr("Use a new output directory for each run.")
 			quit(2)
 			return
-	header = {"format": 3, "build": args[3], "course": "Practice", "route": "Traversal & Combat",
+	header = {"format": 4, "build": args[3], "course": "Practice", "route": "Traversal & Combat",
 		"physics_hz": HZ, "render_cap": cap, "mode": mode, "platform": OS.get_name()}
 	call_deferred("begin")
 
@@ -73,10 +75,17 @@ func load_commands(path: String) -> bool:
 	if not data is Dictionary or not data.get("header") is Dictionary:
 		return false
 	var version := int(data.header.get("format", 0))
-	if version != 3 or data.header.get("physics_hz") != HZ:
+	if version not in [3, 4] or data.header.get("physics_hz") != HZ:
 		return false
-	if data.header.get("actions") != ACTIONS or not data.get("commands") is Array:
+	var recorded_actions: Variant = data.header.get("actions")
+	if not recorded_actions is Array or recorded_actions.size() > ACTIONS.size():
 		return false
+	for i in recorded_actions.size():
+		if recorded_actions[i] != ACTIONS[i]:
+			return false
+	if not data.get("commands") is Array:
+		return false
+	replay_actions = recorded_actions
 	commands = data.commands
 	for row in commands:
 		if not row is Array or row.size() != 8:
@@ -142,8 +151,8 @@ func command_at(tick: int) -> Command:
 		var row: Array = commands[tick]
 		var cmd := Command.new()
 		cmd.move = Vector2(row[0], row[1])
-		for i in ACTIONS.size():
-			cmd.set(ACTIONS[i], bool(int(row[2]) & (1 << i)))
+		for i in replay_actions.size():
+			cmd.set(replay_actions[i], bool(int(row[2]) & (1 << i)))
 		cmd.weapon_slot = int(row[6])
 		cmd.weapon_steps = int(row[7])
 		cam.yaw = row[3]
@@ -238,7 +247,8 @@ func _physics_process(dt: float) -> bool:
 	var sample := {"tick": tick, "step_us": elapsed, "position": [at.x, at.y, at.z],
 		"velocity": [v.x, v.y, v.z], "dash_ready": body.dash_ready, "ground": body.is_on_floor(),
 		"movement_mode": body.mode, "grapple_phase": hook.phase,
-		"low": body.low, "slide": body.sliding, "dive": body.diving, "roll": body.roll_time,
+		"low": body.low, "slide": body.sliding, "dive": body.diving, "hover": body.hovering,
+		"hover_charge": body.hover_charge, "roll": body.roll_time,
 		"hop_count": body.hop_count, "landing_speed": body.landing_speed,
 		"slide_started": body.slide_started, "slide_gain": body.slide_gain,
 		"roll_cancelled": body.roll_cancelled, "skim_gain": body.skim_gain, "vault": body.vault,

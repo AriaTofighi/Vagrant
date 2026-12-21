@@ -62,7 +62,7 @@ func reset() -> void:
 
 func begin_step(cmd: Command, model: Wanderer) -> void:
 	_before = model.global_position
-	if not started and (not cmd.move.is_zero_approx() or cmd.jump or cmd.dash_pressed or cmd.slide_pressed or cmd.hook):
+	if not started and (not cmd.move.is_zero_approx() or cmd.jump or cmd.dash_pressed or cmd.slide_pressed or cmd.hook or cmd.hover_pressed):
 		started = true
 		_sample(model)
 

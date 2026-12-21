@@ -19,7 +19,7 @@ const VAULT_GRACE := 0.15
 const DASH_PITCH_START := deg_to_rad(6.0)
 const DASH_PITCH_FULL := deg_to_rad(45.0)
 enum Jump { NONE, GROUND, AIR, WALL }
-enum Mode { GROUND, AIR, ROLL, SLIDE, DASH, DIVE, MANTLE }
+enum Mode { GROUND, AIR, ROLL, SLIDE, DASH, DIVE, MANTLE, HOVER }
 enum Vault { NONE, HOP, SLIDE }
 
 var mode := Mode.AIR
@@ -51,6 +51,15 @@ var sliding: bool:
 	get: return mode == Mode.SLIDE
 var diving: bool:
 	get: return mode == Mode.DIVE
+var hovering: bool:
+	get: return mode == Mode.HOVER
+var hover_charge := 1.0
+var hover_unlimited := false
+var hover_started := false
+var hover_ended := false
+var hover_gain := 0.0
+var hover_recharge_rate := 0.0
+var _hover_delay := 0.0
 # A low ceiling can keep the capsule short after a slide ends.
 var low := false
 var eye_height: float:
@@ -145,6 +154,12 @@ func reset() -> void:
 	roll_direction = Vector3.ZERO
 	jump_number = Jump.NONE
 	landing_speed = 0.0
+	hover_charge = 1.0
+	hover_started = false
+	hover_ended = false
+	hover_gain = 0.0
+	hover_recharge_rate = 0.0
+	_hover_delay = 0.0
 	hook.reset()
 	reset_physics_interpolation()
 
@@ -159,11 +174,22 @@ func movement_label() -> String:
 		Mode.ROLL: return "Ground roll"
 		Mode.SLIDE: return "Slide"
 		Mode.DIVE: return "Air dash + dive" if dash_time > 0.0 else "Dive"
+		Mode.HOVER: return "Hover"
 	if low:
 		return "Low"
 	if mode == Mode.GROUND:
 		return "Sprint" if sprinting else "Ground"
 	return "Air"
+
+func tech_triggered() -> bool:
+	return skim_gain > 0.0 or roll_cancelled or vault != Vault.NONE or hook.timed_release or slide_gain > 0.0
+
+func add_hover_charge(amount: float) -> void:
+	if amount <= 0.0 or hover_charge >= 1.0:
+		return
+	var before := hover_charge
+	hover_charge = minf(1.0, hover_charge + amount)
+	hover_gain += hover_charge - before
 
 func chest() -> Vector3:
 	return global_position + Vector3.UP * (0.72 if low else 1.32)
@@ -254,8 +280,10 @@ func prepare_posture(cmd: Command, dt: float) -> void:
 		# Diving changes gravity while the dash still sheds its added speed.
 		if cmd.slide_pressed or (diving and cmd.slide_held):
 			mode = Mode.DIVE
-		else:
-			mode = Mode.DASH if dash_time > 0.0 else Mode.AIR
+		elif dash_time > 0.0:
+			mode = Mode.DASH
+		elif mode != Mode.HOVER:
+			mode = Mode.AIR
 	elif vault == Vault.SLIDE:
 		_start_slide()
 	elif (vault == Vault.HOP or cmd.jump or _jump_buffer > 0.0 or auto_hop) and can_stand():
@@ -437,6 +465,8 @@ func update_wall_contact(motion: Motion, dt: float) -> void:
 	if _grace > dt or jump_number == Jump.WALL:
 		return
 	kick_normal = jump_wall_normal(dt)
+	if hovering:
+		return
 	if kick_normal.is_zero_approx() or diving or dash_time > 0.0 or hook.deployed:
 		return
 	if velocity.dot(kick_normal) > .5:
@@ -534,6 +564,11 @@ func _vault_exit(motion: Motion) -> void:
 
 func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	var braced := wall_distance > 0.0
+	var was_hovering := hovering
+	hover_started = false
+	hover_ended = false
+	hover_gain = 0.0
+	hover_recharge_rate = 0.0
 	kick_normal = Vector3.ZERO
 	wall_distance = 0.0
 	push_normal = Vector3.ZERO
@@ -574,6 +609,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		advance_mantle(dt, cmd.slide_held)
 		if is_on_floor():
 			land()
+		_finish_hover(was_hovering, motion, dt)
 		return
 	var takeoff := false
 	# Do not turn the hold that pulled us up into a hop off the ledge.
@@ -612,6 +648,13 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		_jump_buffer = 0.0
 	if vault != Vault.NONE:
 		_vault_exit(motion)
+	var airborne_now := not grounded or takeoff
+	var can_hover := airborne_now and not mantling and not diving and not dash_started and dash_time <= 0.0 and not hook.active
+	var wants_hover := cmd.hover and ((was_hovering and (hover_unlimited or hover_charge > 0.0)) or hover_unlimited or hover_charge >= motion.hover_min_start)
+	if can_hover and wants_hover:
+		mode = Mode.HOVER
+	elif mode == Mode.HOVER:
+		mode = Mode.DASH if dash_time > 0.0 else (Mode.DIVE if diving else Mode.AIR)
 	sprinting = grounded and cmd.sprint and not low and not cmd.walk and not cmd.zoom and not wish.is_zero_approx()
 	var speed := motion.sprint_speed if sprinting else motion.run_speed
 	if cmd.walk or low:
@@ -636,7 +679,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			flat = ground_velocity(flat, wish, speed, motion, dt)
 	elif not dash_started and jump_number != Jump.WALL and not hook.taut:
 		var incoming_speed := flat.length()
-		flat = steer(flat, wish, motion.steering, speed, dt)
+		flat = steer(flat, wish, motion.steering * (motion.hover_steering_scale if hovering else 1.0), speed, dt)
 		if hop_count > 1 and not hook.active:
 			# The first jump carries the landing. Later jumps bleed excess speed
 			# over the whole flight, with the same curve for taps and auto-hop.
@@ -674,12 +717,18 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	velocity.z = flat.z
 	if not grounded or takeoff:
 		var gravity := motion.fall_gravity if velocity.y < 0.0 else motion.gravity
-		if braced and not diving and not hook.deployed and velocity.y < 0.0:
-			velocity.y = maxf(velocity.y - gravity * dt, minf(velocity.y, -motion.wall_slide_speed))
+		if hovering:
+			if velocity.y < -motion.hover_max_fall:
+				velocity.y = move_toward(velocity.y, -motion.hover_max_fall, motion.hover_fall_brake * dt)
+			else:
+				velocity.y -= gravity * motion.hover_gravity_scale * dt
 		else:
-			velocity.y -= gravity * dt
-		if diving:
-			_apply_dive(mount, motion, dt)
+			if braced and not diving and not hook.deployed and velocity.y < 0.0:
+				velocity.y = maxf(velocity.y - gravity * dt, minf(velocity.y, -motion.wall_slide_speed))
+			else:
+				velocity.y -= gravity * dt
+			if diving:
+				_apply_dive(mount, motion, dt)
 	elif velocity.y < 0:
 		velocity.y = 0.0
 	var excess := velocity.length() - tune.swing_drag_threshold
@@ -693,7 +742,8 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	if approach != exit_velocity and get_slide_collision_count() == 0 and not is_on_floor():
 		velocity = exit_velocity
 	if grounded and not is_on_floor():
-		mode = Mode.AIR
+		if not hovering:
+			mode = Mode.AIR
 		roll_time = 0.0
 		_mantle_ready = true
 		if can_stand():
@@ -725,6 +775,29 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		landing_speed = maxf(0, downward)
 		if slide_on_landing:
 			_land_slide(approach, wish, motion)
+	_finish_hover(was_hovering, motion, dt)
+
+func _finish_hover(was_hovering: bool, motion: Motion, dt: float) -> void:
+	if hovering:
+		if not hover_unlimited:
+			hover_charge = maxf(0.0, hover_charge - motion.hover_drain_rate * dt)
+		_hover_delay = motion.hover_recharge_delay
+		if not hover_unlimited and hover_charge <= 0.000001:
+			hover_charge = 0.0
+			mode = Mode.AIR
+	else:
+		var prev := hover_charge
+		_hover_delay = maxf(0.0, _hover_delay - dt)
+		if _hover_delay <= 0.0:
+			hover_charge = minf(1.0, hover_charge + motion.hover_passive_rate * dt)
+		var moved := get_position_delta().length()
+		hover_charge = minf(1.0, hover_charge + moved * motion.hover_move_rate)
+		if dt > 0.0:
+			hover_recharge_rate = (hover_charge - prev) / dt
+	if tech_triggered():
+		add_hover_charge(motion.hover_tech_bonus)
+	hover_started = hovering and not was_hovering
+	hover_ended = was_hovering and not hovering
 
 func land() -> void:
 	mode = Mode.GROUND

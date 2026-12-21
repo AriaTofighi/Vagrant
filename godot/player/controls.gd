@@ -4,7 +4,7 @@ const Command = preload("res://player/command.gd")
 # Negative codes denote mouse buttons. Each input has a single owner.
 const DEFAULTS := {
 	"Forward": KEY_W, "Back": KEY_S, "Left": KEY_A, "Right": KEY_D,
-	"Jump": KEY_SPACE, "Walk": KEY_C, "Dodge": KEY_SHIFT, "Slide": KEY_CTRL,
+	"Jump": KEY_SPACE, "Walk": KEY_C, "Dodge": KEY_SHIFT, "Slide": KEY_CTRL, "Hover": KEY_ALT,
 	"Hook": -MOUSE_BUTTON_RIGHT, "Zoom": KEY_F, "Fire": -MOUSE_BUTTON_LEFT, "Reload": KEY_R,
 	"Previous": KEY_Q, "Carbine": KEY_1, "Shotgun": KEY_2,
 	"Cycle up": -MOUSE_BUTTON_WHEEL_UP, "Cycle down": -MOUSE_BUTTON_WHEEL_DOWN,
@@ -12,15 +12,17 @@ const DEFAULTS := {
 }
 const WHEEL_ACTIONS := ["Previous", "Carbine", "Shotgun", "Cycle up", "Cycle down",
 	"Dodge", "Reload", "Reset", "Diagnostics"]
-const OPTIONS := ["toggle_hook", "toggle_zoom", "auto_hop"]
+const OPTIONS := ["toggle_hook", "toggle_zoom", "toggle_hover", "auto_hop"]
 var bindings := DEFAULTS.duplicate()
 var toggle_hook := false
 var toggle_zoom := true
+var toggle_hover := false
 var auto_hop := false
 var held := {}
 var edges := {}
 var _hook_on := false
 var _zoom_on := false
+var _hover_on := false
 var _slot := 0
 var _steps := 0
 
@@ -150,8 +152,12 @@ func snapshot() -> Command:
 		_hook_on = not _hook_on
 	if toggle_zoom and int(edges.get("Zoom", 0)) % 2 == 1:
 		_zoom_on = not _zoom_on
+	if toggle_hover and int(edges.get("Hover", 0)) % 2 == 1:
+		_hover_on = not _hover_on
 	cmd.hook_pressed = edges.has("Hook") and (not toggle_hook or _hook_on)
 	cmd.hook = _hook_on if toggle_hook else held.has("Hook") or cmd.hook_pressed
+	cmd.hover_pressed = edges.has("Hover") and (not toggle_hover or _hover_on)
+	cmd.hover = _hover_on if toggle_hover else held.has("Hover") or cmd.hover_pressed
 	cmd.zoom = _zoom_on if toggle_zoom else held.has("Zoom")
 	cmd.sprint = not cmd.walk and not cmd.zoom and cmd.move.y < 0 and -cmd.move.y >= absf(cmd.move.x)
 	cmd.fire_pressed = edges.has("Fire")
@@ -169,10 +175,14 @@ func cancel_hook() -> void:
 	held.erase("Hook")
 	edges.erase("Hook")
 
+func cancel_hover() -> void:
+	_hover_on = false
+
 func clear() -> void:
 	held.clear()
 	edges.clear()
 	_hook_on = false
 	_zoom_on = false
+	_hover_on = false
 	_slot = 0
 	_steps = 0

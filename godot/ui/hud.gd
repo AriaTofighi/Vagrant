@@ -5,6 +5,7 @@ const Walker = preload("res://player/walker.gd")
 const Target = preload("res://combat/target.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Controls = preload("res://player/controls.gd")
+const Motion = preload("res://tuning/motion.gd")
 const DISPLAY = preload("res://art/fonts/ChakraPetch-Bold.ttf")
 const TEXT = preload("res://art/fonts/ChakraPetch-SemiBold.ttf")
 const SHADOW := Color(0.035, 0.05, 0.088, 0.88)
@@ -23,6 +24,7 @@ var pursuer: Target
 var camera: Camera3D
 var weapon: Weapon
 var controls: Controls
+var motion: Motion
 var time := 0.0
 var combat_time := 0.0
 var free_practice := false
@@ -34,6 +36,9 @@ var frame_ms := 0.0
 var _last_tech := ""
 var _tech_speed := ""
 var _tech_left := 0.0
+var _hover_flash := 0.0
+var _hover_flash_from := 0.0
+var _hover_gauge_alpha := 0.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -48,6 +53,9 @@ func clear_tech() -> void:
 	_last_tech = ""
 	_tech_speed = ""
 	_tech_left = 0.0
+	_hover_flash = 0.0
+	_hover_flash_from = 0.0
+	_hover_gauge_alpha = 0.0
 
 # Latch the event on the physics tick. A render frame can span several ticks.
 func track_tech(before: float, dt: float) -> void:
@@ -76,10 +84,19 @@ func track_tech(before: float, dt: float) -> void:
 	_tech_speed = "%.1f → %.1f m/s" % [before, after]
 	_tech_left = TECH_SECONDS
 
+func track_hover(dt: float) -> void:
+	_hover_flash = maxf(0.0, _hover_flash - dt)
+	if player.hover_gain > 0.0001:
+		var base := maxf(0.0, player.hover_charge - player.hover_gain)
+		_hover_flash_from = minf(_hover_flash_from, base) if _hover_flash > 0.0 else base
+		_hover_flash = 0.38
+	var show_gauge := player.hovering or (not player.is_on_floor() and player.hover_charge < 0.999) or _hover_flash > 0.0
+	_hover_gauge_alpha = move_toward(_hover_gauge_alpha, 1.0 if show_gauge else 0.0, dt * (10.0 if show_gauge else 4.0))
+
 func draw_tech(bottom: float) -> void:
 	var alpha := smoothstep(0.0, .24, _tech_left)
 	var x := 20.0 - 12.0 * (1.0 - smoothstep(0.0, .10, TECH_SECONDS - _tech_left))
-	var top := bottom - 119.0
+	var top := bottom - 143.0
 	draw_rect(Rect2(x, top, 250, 64), Color(SHADOW, SHADOW.a * alpha))
 	draw_rect(Rect2(x, top, 4, 64), Color(Kit.CYAN, alpha))
 	words(Vector2(x + 14, top + 27), _last_tech, 23, Color(Kit.CYAN, alpha))
@@ -188,11 +205,30 @@ func _draw() -> void:
 		words(Vector2(x + 142, bottom - 77), "PEAK  %.1f" % peak_speed, 18, Kit.GOLD)
 	if _tech_left > 0.0 and not (trial and trial.finished):
 		draw_tech(bottom)
-	backing(20, bottom-44, 257 if invulnerable else (209 if player.is_on_floor() else 250), 65)
+	backing(20, bottom - 68, 257 if invulnerable else (209 if player.is_on_floor() else 250), 89)
 	backing(size.x-290, bottom-55, 270, 74)
-	draw_rect(Rect2(margin, bottom, 180, 8), Color(1, .94, .86, .7))
-	draw_rect(Rect2(margin, bottom, 1.8 * health, 8), Kit.CORAL if health < 31 else TYPE)
-	words(Vector2(margin, bottom - 12), "%d HP" % health if not invulnerable else "INVULNERABLE", 27, TYPE)
+	draw_rect(Rect2(margin, bottom - 24, 180, 8), Color(1, .94, .86, .7))
+	draw_rect(Rect2(margin, bottom - 24, 1.8 * health, 8), Kit.CORAL if health < 31 else TYPE)
+	words(Vector2(margin, bottom - 36), "%d HP" % health if not invulnerable else "INVULNERABLE", 27, TYPE)
+	var min_start := motion.hover_min_start if motion else 0.15
+	var hover_fraction := 1.0 if player.hover_unlimited else clampf(player.hover_charge, 0.0, 1.0)
+	var hover_ready := player.hover_unlimited or player.hovering or player.hover_charge >= min_start
+	var flash_start := clampf(_hover_flash_from, 0.0, 1.0)
+	var hover_label := "HOVER   FREE" if player.hover_unlimited else "HOVER   " + controls.label("Hover")
+	words(Vector2(margin, bottom + 1), hover_label, 15, Color("007983") if hover_ready else LABEL)
+	var hover_bar := Rect2(margin, bottom + 6, 180, 7)
+	draw_rect(hover_bar, Color(1, .94, .86, .7))
+	var hover_fill := Kit.CYAN if player.hovering else (Color("007983") if hover_ready else Color(.22, .27, .42, .45))
+	if hover_fraction > 0.0:
+		draw_rect(Rect2(hover_bar.position, Vector2(hover_bar.size.x * hover_fraction, hover_bar.size.y)), hover_fill)
+	if not player.hover_unlimited and _hover_flash > 0.0 and hover_fraction > flash_start:
+		var flash_x := hover_bar.position.x + hover_bar.size.x * flash_start
+		var flash_w := hover_bar.size.x * (hover_fraction - flash_start)
+		draw_rect(Rect2(flash_x, hover_bar.position.y, flash_w, hover_bar.size.y), Color(Kit.GOLD, smoothstep(0.0, 0.38, _hover_flash)))
+	if player.hovering:
+		draw_rect(hover_bar.grow(1.0), SHADOW, false, 1.0)
+	if not player.hover_unlimited and not hover_ready:
+		draw_rect(Rect2(hover_bar.position.x + hover_bar.size.x * min_start - 1.0, hover_bar.position.y - 1.0, 2.0, hover_bar.size.y + 2.0), TYPE)
 	var shotgun := weapon.kind == Weapon.Kind.SHOTGUN
 	var left := size.x - 276
 	words(Vector2(left, bottom - 28), "LEVER SHOTGUN" if shotgun else "CARBINE", 20, TYPE)
@@ -253,10 +289,22 @@ func _draw() -> void:
 			stroke(end, end + Vector2(0, -5), Kit.CYAN, 2.5)
 			if hook.release_strength > 0.0:
 				stroke(end, end.lerp(center, hook.release_strength), Kit.GOLD, 2.5)
+	if _hover_gauge_alpha > 0.01:
+		var gauge := Rect2(c + Vector2(-28.0, 38.0), Vector2(56.0, 3.0))
+		draw_rect(gauge.grow(1.0), Color(SHADOW, SHADOW.a * _hover_gauge_alpha))
+		var gauge_fill := Color(Kit.CYAN, _hover_gauge_alpha) if hover_ready else Color(0.42, 0.50, 0.64, _hover_gauge_alpha)
+		if hover_fraction > 0.0:
+			draw_rect(Rect2(gauge.position, Vector2(gauge.size.x * hover_fraction, gauge.size.y)), gauge_fill)
+		if not player.hover_unlimited and _hover_flash > 0.0 and hover_fraction > flash_start:
+			var flash_x := gauge.position.x + gauge.size.x * flash_start
+			var flash_w := gauge.size.x * (hover_fraction - flash_start)
+			draw_rect(Rect2(flash_x, gauge.position.y, flash_w, gauge.size.y), Color(Kit.GOLD, smoothstep(0.0, 0.38, _hover_flash) * _hover_gauge_alpha))
+		if not player.hover_unlimited and not hover_ready:
+			draw_rect(Rect2(gauge.position.x + gauge.size.x * min_start - 1.0, gauge.position.y - 1.0, 2.0, gauge.size.y + 2.0), Color(Kit.WHITE, _hover_gauge_alpha))
 	if not player.is_on_floor():
 		var ready_color := Color("007983") if player.dash_ready else Color(.22,.27,.42,.32)
 		for step in range(2):
-			var tip := Vector2(margin + 201 + 9 * step, bottom + 4)
+			var tip := Vector2(margin + 201 + 9 * step, bottom - 14)
 			draw_polyline(PackedVector2Array([tip + Vector2(-6, -6), tip, tip + Vector2(-6, 6)]), ready_color, 3.0, true)
 	var radius_px := 22.0
 	if shotgun:
@@ -295,10 +343,12 @@ func _draw() -> void:
 		if not hook.active:
 			tension = "Firing" if hook.flying else "Off"
 		var cable_length := player.cable_mount().distance_to(hook.tip) if hook.flying else hook.length
+		var hover_state := "Free" if player.hover_unlimited else ("Active" if player.hovering else ("Ready" if player.hover_charge >= min_start else "Locked"))
 		var lines := [
 			"%.1f m/s    %s" % [player.velocity.length(), state],
 			"Rope    %.1f m    %s" % [cable_length, tension],
 			"Release    %.2f → %.2f m/s" % [hook.speed_before, hook.speed_after],
+			"Hover    %d%%    %s    +%d%%/s" % [roundi(player.hover_charge * 100.0), hover_state, roundi(player.hover_recharge_rate * 100.0)],
 			"Frame    %.2f ms    %d FPS" % [frame_ms, Engine.get_frames_per_second()],
 			"Shots    %d    Mismatch    %d" % [weapon.shots, weapon.mismatches]
 		]

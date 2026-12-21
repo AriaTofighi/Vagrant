@@ -103,6 +103,7 @@ func _ready() -> void:
 	hud.camera = cam
 	hud.weapon = weapon
 	hud.controls = controls
+	hud.motion = motion
 	overlay.add_child(hud)
 	overlay.add_child(menu)
 	menu.build(tune, motion, controls, load_saved_settings)
@@ -279,6 +280,7 @@ func configure_practice(restart := false) -> void:
 	hud.free_practice = free_practice
 	hud.invulnerable = free_practice and menu.immortal
 	weapon.unlimited = free_practice and menu.unlimited
+	player.hover_unlimited = free_practice and menu.unlimited_hover
 	var hp := menu.practice_hp if free_practice else tune.pursuer_health
 	var drone_hp := menu.drone_hp if free_practice else tune.drone_health
 	restart = restart or menu.reset_targets or hp != pursuer.maximum or drone_hp != drone.maximum
@@ -465,6 +467,8 @@ func step_local(cmd: Command, dt: float) -> void:
 		fx.audio.play("hook")
 	if player.dash_started or (player.mantling and cmd.hook) or player.hook.missed:
 		controls.cancel_hook()
+	if player.hover_ended or player.is_on_floor() or player.diving or player.mantling:
+		controls.cancel_hover()
 	if not trial and player.is_on_floor():
 		_retry = course.retry_at(player.position, _retry)
 	# Keep deep grapples available on the outer island routes.
@@ -503,6 +507,7 @@ func step_local(cmd: Command, dt: float) -> void:
 		fx.audio.play("slingshot" if trial.finished else "anchor", -17, &"Movement", 1.12)
 	fx.advance_tracers(dt, cam.global_position)
 	fire_weapon(cmd, dt)
+	hud.track_hover(dt)
 	if trial:
 		return
 	update_combat()
@@ -545,8 +550,9 @@ func present_movement(cmd: Command, dt: float) -> void:
 			_snap_delay = 0.16
 			fx.audio.play("tight")
 	var grounded := player.is_on_floor()
+	var hover_thrust := lerpf(0.30, 0.78, player.hover_charge) if player.hovering else 0.0
 	fx.audio.motion(player.velocity.length(), player.hook.taut, player.hook.boost_power,
-		player.pump_strength, player.diving, player.sliding and grounded, dt)
+		player.pump_strength, player.diving, player.sliding and grounded, dt, hover_thrust)
 	if player.slide_gain > 0.0:
 		var transfer := clampf(player.slide_gain / maxf(motion.dive_bonus_limit, .001), 0.0, 1.0)
 		fx.audio.play("dive_slide", -21 + 11 * transfer, &"Movement", 1.12 - .28 * transfer)
@@ -580,6 +586,10 @@ func present_movement(cmd: Command, dt: float) -> void:
 				fx.dust.scuff(hit.position, hit.normal, player.velocity, 6)
 	elif player.jump_number != Walker.Jump.NONE:
 		fx.audio.play("jump", -15, &"Movement", 1.18 if player.vault == Walker.Vault.HOP else 1.0)
+	if player.hover_started:
+		fx.audio.play("release", -20, &"Movement", 1.28)
+	elif player.hover_ended and player.hover_charge <= 0.0:
+		fx.audio.play("release", -18, &"Movement", 0.72)
 	cam.follow(player, cmd.zoom, tune, dt)
 	var stride := model.stride
 	pose_local(dt, weapon.wants_fire(cmd), cmd.zoom)
@@ -629,6 +639,16 @@ func fire_weapon(cmd: Command, dt: float) -> void:
 	if not shot:
 		return
 	weapon.apply_damage(shot)
+	if not shot.hits.is_empty():
+		var dealt := 0
+		var kills := 0
+		for victim: Target in shot.hits:
+			var total := shot.hits[victim]
+			dealt += total.amount
+			if total.lethal:
+				kills += 1
+		var refund := minf(motion.hover_damage_cap, dealt * motion.hover_damage_rate) + kills * motion.hover_kill_bonus
+		player.add_hover_charge(refund)
 	shot_fired.emit(shot)
 	present_shot(shot)
 

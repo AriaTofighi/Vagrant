@@ -34,3 +34,18 @@ var air_jump := 0.0
 @export var wall_brake := 125.0
 @export var grace := 0.09
 @export var buffer := 0.11
+
+@export_group("Hover")
+@export_range(0.0, 1.0, 0.01) var hover_gravity_scale := 0.12
+@export var hover_max_fall := 2.2
+@export var hover_fall_brake := 72.0
+@export var hover_steering_scale := 1.25
+@export var hover_drain_rate := 1.0 / 2.75
+@export_range(0.0, 1.0, 0.01) var hover_min_start := 0.15
+@export var hover_recharge_delay := 0.35
+@export var hover_passive_rate := 0.08
+@export var hover_move_rate := 0.0045
+@export var hover_damage_rate := 0.0012
+@export var hover_damage_cap := 0.30
+@export var hover_kill_bonus := 0.25
+@export var hover_tech_bonus := 0.12

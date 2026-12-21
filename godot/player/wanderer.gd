@@ -110,6 +110,7 @@ var _stock_kick := 0.0
 var _muzzle_rise := 0.0
 var _time := 0.0
 var _hang := 0.0
+var _hover := 0.0
 var _dive := DivePose.new()
 var _slide := SlidePose.new()
 var _wall := WallPose.new()
@@ -359,6 +360,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 	if dt == 0:
 		_prints = [Footprint.new(), Footprint.new()]
 		_hang = 0.0
+		_hover = 0.0
 		_run = 0.0
 		_stride_direction = Vector3.ZERO
 		_stride_length = 0.0
@@ -386,7 +388,9 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 		_inertia = Vector3.ZERO
 		_time = 0.0
 	_time += dt
-	boosters.update_jets(maxf(body.hook.boost_power, smoothstep(0.0, 0.17, body.dash_time)), _time)
+	_hover = move_toward(_hover, float(body.hovering), dt * (16.0 if body.hovering else 10.0))
+	var hover_jet := _hover * lerpf(0.35, 0.72, body.hover_charge)
+	boosters.update_jets(maxf(maxf(body.hook.boost_power, smoothstep(0.0, 0.17, body.dash_time)), hover_jet), _time)
 	_dash.advance(body, basis, firing, dt)
 	var roll := _dash.roll
 	var dash := _dash.weight
@@ -450,6 +454,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 	var skim := _wall.skim
 	_skim_hand = skim * (1.0 - busy)
 	var brace := _wall.weight
+	var hover_pose := _hover * (1.0 - maxf(maxf(dash, dive), maxf(_mantle, maxf(slide, brace))))
 	var wall_turn := _wall.frame.get_euler().y
 	var wall_carry := brace * (1.0 - busy)
 	var gait := _run * (1.0 - _hang) * (1.0 - dash) * (1.0 - slide) * (1.0 - _tuck)
@@ -506,6 +511,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 	belt.position += _wall.frame * Vector3((.25 - .035 * _wall.compression) * _wall.away,
 		-.075 - .09 * _wall.compression + .025 * _wall.extension, .015) * brace
 	belt.position += (_wall.skim_away * .12 + Vector3.DOWN * .065) * skim
+	belt.position.y += (0.03 + 0.015 * sin(_time * 4.5)) * hover_pose
 	var tilt := -0.92 * maxf(0.0, _dash.trail.z) * _dash.dive * air
 	tilt -= _dive.pitch * dive
 	hip_turn += _dive.twist * dive
@@ -538,6 +544,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 	lean -= (0.25 + 0.38 * _press - 0.34 * _step_over) * _mantle
 	lean = lerpf(lean, -.54 + .27 * raised_weight, maxf(_tuck, _swing_over))
 	lean = lerpf(lean, .38 * _wall.skim_forward.z, skim * (1.0 - .7 * busy))
+	lean = lerpf(lean, 0.06 - 0.04 * raised_weight, hover_pose * 0.65)
 	spine.position = belt.position
 	# Let the hips load the planted leg before the chest rolls back across it.
 	var rock := cos(stride - 0.44) * shoulder_weight
@@ -889,6 +896,11 @@ func pose_leg(i: int, travel: Vector3, gait: float, stride_scale: float, grounde
 	foot = foot.lerp(air, _hang)
 	var pole := heading * Vector3(side * 0.12 + travel.x * gait * 0.52, 0, -1)
 	pitch += -0.38 * _hang
+	var hover_leg := _hover * (1.0 - maxf(maxf(_dash.weight, _dive.weight), maxf(_mantle, maxf(_slide.weight, _wall.weight))))
+	if hover_leg > 0.0:
+		var hover_foot := Vector3(side * 0.145, 0.24 - side * 0.055 + 0.015 * sin(_time * 4.5 + side), 0.08 + side * 0.11)
+		foot = foot.lerp(hover_foot, hover_leg)
+		pitch = lerpf(pitch, -0.52, hover_leg)
 	if _push_time > 0.0:
 		var elapsed := 0.18 - _push_time
 		var lead := maxf(0.0, -side * _push_side)
@@ -1142,6 +1154,7 @@ func streamers(v: Vector3, speed: float) -> void:
 			-1.0 + flow * 0.95 - v.y * 0.023, 0.12 + flow * 0.81)
 		wind += Vector3(side * .18, 1.38 - .75 * _dive.brace, .44) * _dive.weight
 		wind += Vector3(side * .26, .48, .70) * _slide.weight
+		wind += Vector3(side * .12, .28, .42) * _hover
 		for i in 17:
 			var t := i / 16.0
 			var phase := t * 8.5 - pace + side * 0.72
