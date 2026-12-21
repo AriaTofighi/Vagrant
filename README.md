@@ -12,15 +12,13 @@ Vagrant is a movement shooter set on floating islands. Swing through the arches,
 
 ## Practice
 
-Select **Practice** from the main menu. Choose **Combat Trial**, **Free Practice**, or **Traversal Trial** to start a run. Use the mouse or the arrow keys and Enter. The menu remembers your last choice. Solo and Multiplayer are not available yet.
+Select **Practice** from the main menu. Choose **Free Practice** or **Traversal Trial**. Use the mouse or the arrow keys and Enter. The menu remembers your last choice. Solo and Multiplayer are not available yet.
 
 Open **Settings** to adjust controls, camera, display, audio, or practice options. During a run, press **Esc** to pause. Select **Resume** to continue or **Main Menu** to leave the run. You can also change modes under **Practice → Mode** while paused. This restarts the course when you resume.
 
-**Combat Trial** starts the course timer at spawn. Enemy attacks start over the far combat deck. The fight timer counts time in that area once the Pursuer detects you or takes damage. Defeat it to stop both timers. Pauses do not count.
+**Free Practice** has no timer. Enemy attacks start over the far combat deck. Turn off **Enemy attacks** to practice across the entire arena with passive targets. You can also enable invulnerability, unlimited ammunition, unlimited hover and immediate enemy respawns. Adjust the Pursuer and drone HP independently. Changing either HP value resets the targets. Select **Reset targets and resume** to restore all targets without moving your character.
 
-**Free Practice** has no timer. Turn off **Enemy attacks** to practice on the entire arena with passive targets. You can also enable invulnerability, unlimited ammunition and immediate enemy respawns. Adjust the Pursuer and drone HP independently. Changing either HP value resets the targets. Select **Reset targets and resume** to restore all targets without moving your character. These options do not change Combat Trial.
-
-In either arena mode, turn right at spawn for the firing range. The gold platform gives you the shotgun. The cyan platform gives you the carbine.
+In Free Practice, turn right at spawn for four distance lanes and a fifth bay for shooting over low cover. The gold weapon pad gives you the shotgun. The cyan pad gives you the carbine. For movement drills, take the right turn closer to the launch edge. This path stays clear of the firing lanes.
 
 **Traversal Trial** is a separate circuit without enemy attacks. Move, jump, slide, dash or grapple to start the clock. Cross the ten gates in order. Gold marks the current gate and cyan marks the next one. Choose your own route between them. Press T to restart. A fall below the circuit also restarts the run. Pauses do not count.
 
@@ -40,12 +38,17 @@ To practice one swing at a time, land on each deck and jump again at the gold st
 | --- | --- |
 | Left, high lane | Climb the 3.0, 3.3 and 3.6 m steps. Turn toward the arches. Use the final hanging socket to swing onto the left side of the combat deck. |
 | Left, low lane | Turn at **WALL KICKS**. Jump between the two walls, then grapple the cyan socket at the exit. Jump and air dash across the two 17 m gaps. |
-| Right, slide lane | Cross the firing range to the 32 m ramp. Slide between the cyan lines and under the beam. Fire at the plates beyond it. |
+| Right, hover lane | Jump toward the first landing. Near the top of the jump, hold Alt and shoot the two raised plates. Hits restore hover charge. Release Alt to land. |
+| Right, slide lane | Follow the arrows to the 32 m ramp. Slide between the cyan lines and under the beam. Fire at the plates beyond it. |
 | Right, dive lane | Jump from the 8 m drop beside the ramp. Press Ctrl in the air and hold it through landing. Aim for the staggered dash platforms and follow the ramp up to combat. |
 
-After a fall in the arena, you return to the last exercise deck you stood on. A flyover does not set a retry point. The outer islands retain the deeper fall limit. Press **T** to restart from spawn. To travel back without a reset, turn around at either **RETURN** marking and follow the gold sockets.
+Follow the gold arrows before each dash gap. They point toward the next landing. Cyan corners mark its near edge.
 
-Enable **Esc → Practice → Show horizontal speed and peak** to see current and peak speed above the weapon display. The peak survives a fall and clears when the course restarts.
+Press **T** to restart from spawn in either mode. You can change the restart key under **Controls**.
+
+After a fall in the arena, you return to the last exercise deck you stood on. A flyover does not set a retry point. The outer islands retain the deeper fall limit. To travel back without a reset, turn around at either **RETURN** marking and follow the gold sockets.
+
+Speed is hidden by default. Enable **Settings → Practice → Show horizontal speed and peak** to see current speed in white and peak speed in gold above the weapon display. The peak survives a fall and clears when the course restarts.
 
 ### Combat deck
 
@@ -55,7 +58,7 @@ When **DASH** appears, move across the marked path. The Pursuer locks its direct
 
 ### Weapons and armor
 
-The Combat Trial Pursuer has 1,200 HP. Cyan hit markers indicate front armor, white indicates a body hit and gold indicates a core hit. A mixed shot shows gold if any pellet hits the core. Each pellet uses the multiplier for the face it hits. The game adds the damage for each target before rounding.
+The Pursuer starts with 1,200 HP by default. Silver hit markers with flat tips indicate front armor. White indicates a body hit and gold indicates a core hit. A mixed shot shows gold if any pellet hits the core. Each pellet uses the multiplier for the face it hits. The game adds the damage for each target before rounding.
 
 | Hit location | Multiplier | Carbine | All 13 shotgun pellets at full damage |
 | --- | ---: | ---: | ---: |
@@ -77,9 +80,10 @@ The six-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern
 | Jump and mantle | Press Space to jump or wall jump. Hold it to mantle. |
 | Roll and air dash | Press Shift on the ground for the 0.60-second roll from v0.1.0. In the air, Shift spends a dash charge and releases an attached cable. |
 | Slide and dive | Hold Ctrl to slide. Press Ctrl in the air to dive. Keep it down through landing to slide. |
+| Hover | Hold Alt in the air. Enable Toggle hover in Controls to use a single press. |
 | Change weapons | Q or mouse wheel to swap. Press 1 for the carbine or 2 for the shotgun. |
 | Reload | R |
-| Practice | T to restart. F3 for diagnostics. Esc to pause. |
+| Both modes | T to restart. F3 for diagnostics. Esc to pause. |
 
 During a swing, use W to accelerate when facing forward. Turn to look back and use S to continue in the same direction. Space stays available for a mantle. A dash from a swing requires a fresh grapple input to catch again.
 
@@ -98,7 +102,7 @@ Keep steering through touchdown to turn while you slow down. Pull back to brake.
 
 All four moves work without a grapple. If you swing toward a wall, release the cable before the wall kick. You can also press Space or Ctrl up to 0.15 seconds after your feet reach the deck to vault. Holding Space through the climb gives a normal mantle, even with automatic hopping enabled.
 
-Look above your health bar for the move name and horizontal speed before and after the move. The result stays visible for 1.5 seconds. Link different moves in that window to increase the chain count. Timed releases and dive-to-slide transfers count too. The count gives no speed or score bonus. Press F3 to see the last result until another move replaces it or you reset.
+Look above your health bar for the move name. If the speed display is on, you also see your horizontal speed before and after the move. The result stays visible for 1.5 seconds. Link different moves in that window to increase the chain count. Timed releases and dive-to-slide transfers count too. The count gives no speed or score bonus. Press F3 to see the last result until another move replaces it or you reset.
 
 ### Grappling
 
@@ -114,8 +118,8 @@ For a long launch, release the grapple at the bottom or during the first 40° of
 
 The hook preserves motion across the cable. The first pull builds over 0.15 seconds. The next new anchor in the air gives up to 40% of a full pull. A fast pass needs less assistance. A wall jump restores one dash and keeps your current pull strength. Landing restores the full pull.
 
-- The open corners mark the next anchor. A cyan dot indicates an unused anchor. A smaller dot indicates a partial pull.
-- The closed diamond marks the attached hook. When the cable takes the load, the diamond turns cyan and the two marks below the sight appear. A new anchor restores a spent air dash at this point.
+- The open corners mark the next anchor. A gold dot indicates an unused anchor. A smaller dot indicates a partial pull.
+- The closed diamond marks the attached hook. When the cable takes the load, the diamond turns gold and the two marks below the sight appear. A new anchor restores a spent air dash at this point.
 - Release when the two gold bars meet for the strongest bonus. Returning to the same arch or nearby points on the same wall before landing gives no extra pull, dash or release bonus.
 
 ### Practice controls
@@ -145,7 +149,7 @@ The downloadable **v0.1.0** build still uses F for grapple, Shift for sprint, bo
 ### Available in Practice
 
 - Third-person camera, grappling, wall jumps, mantles, air dashes, and swing boosters.
-- Floating islands, four firing lanes, moving plates, a timed arena, and two weapons with separate reloads and recoil.
+- Floating islands, four distance lanes, a cover bay, a hover drill, a timed traversal circuit, and two weapons with separate reloads and recoil.
 - Music, spatial effects, saved controls and settings, replay tools, and a benchmark.
 - A separate loopback tool for network development. Online play is still pending.
 
@@ -154,9 +158,11 @@ The downloadable **v0.1.0** build still uses F for grapple, Shift for sprint, bo
 - Check swing timing, braking, low catches, landing speed and camera clearance.
 - Check mantles, island routes, arena edges and the fall warning.
 - Check pellet hits, weapon changes, reloads, hit sounds, movement audio, the music loop and saved levels.
-- Check the victory panel with long key names. Compare the same route on Windows x64 and Apple Silicon.
+- Check the Traversal Trial results with long key names. Compare the same route on Windows x64 and Apple Silicon.
 
 ## Movement and animation
+
+See the [arena and HUD design guide](docs/arena-and-hud.md) for platform materials, route markings, retry points and HUD priorities.
 
 See the [movement and animation notes](docs/movement-and-animation.md) for the run cycle, diagonal movement, aiming transitions, and checks for future changes.
 
@@ -203,7 +209,7 @@ Open `godot/project.godot` in Godot 4.8 stable. Install the matching export temp
 
 ## License and credits
 
-The [MIT license](LICENSE) covers the original code and assets. Chakra Petch uses the [SIL Open Font License](godot/art/fonts/OFL.txt). The following Freesound excerpts in `art/foley` are CC0.
+The [MIT license](LICENSE) covers the original code and assets. [Chakra Petch](godot/art/fonts/OFL.txt) and [Barlow Semi Condensed](godot/art/fonts/Barlow-OFL.txt) use the SIL Open Font License. The following Freesound excerpts in `art/foley` are CC0.
 
 - [Ar15-Real Recording.wav by SuperPhat](https://freesound.org/people/SuperPhat/sounds/432366/) supplied report.wav (75–135 ms). This is the first attack of the processed rifle burst.
 - [carbine single.wav by cognito perceptu](https://freesound.org/people/cognito%20perceptu/sounds/46655/) supplied carbine.wav (400–1400 ms) for the crack and outdoor reflections.

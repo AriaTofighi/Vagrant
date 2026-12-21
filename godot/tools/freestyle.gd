@@ -112,6 +112,9 @@ func begin() -> void:
 	game.set_process_input(false)
 	game.menu.frame_limit = game.menu.LIMITS.find(cap)
 	game.menu.vsync = false
+	# Record a single encounter even if the route continues past the kill.
+	game.menu.instant_respawn = false
+	game.pursuer.defeated.connect(func() -> void: game.menu.enemy_attacks = false)
 	game.apply_settings()
 	game.shot_fired.connect(on_shot)
 	header.setup = settings(game.tune)
@@ -199,7 +202,7 @@ func record_combat(tick: int) -> void:
 		return
 	if encounter_start < 0:
 		encounter_start = tick
-	if game.run_state == Practice.RunState.VICTORY or game.player.health <= 0:
+	if enemy.hp <= 0 or game.player.health <= 0:
 		encounter_end = tick
 	var body := game.player
 	combat.dashes += int(body.dash_started)
@@ -348,13 +351,14 @@ func finish() -> void:
 	header.ticks = samples.size()
 	header.actions = ACTIONS
 	commands.resize(samples.size())
+	var course_ticks := encounter_end + 1 if encounter_end >= 0 else samples.size()
 	var report := {"encounter_start": encounter_start, "encounter_end": encounter_end,
 		"player_defeated": game.player.health <= 0,
 		"taut_ticks": taut_ticks, "jet_ticks": jet_ticks,
 		"catches": catches, "crossed_three_airborne": crossed_three,
 		"arch_z": arches, "shot_back": shot_back, "released": released_after_shot,
 		"grounded_before_kick": grounded_before_kick, "wall_jump": wall_jump, "landed": landed,
-		"shots": game.weapon.shots, "blocked": game.weapon.mismatches, "course_seconds": game.elapsed}
+		"shots": game.weapon.shots, "blocked": game.weapon.mismatches, "course_seconds": course_ticks / float(HZ)}
 	if encounter_end >= 0 and encounter_start >= 0:
 		report.encounter_seconds = (encounter_end - encounter_start + 1) / float(HZ)
 	combat.lateral_seconds = combat.lateral_ticks / float(HZ)

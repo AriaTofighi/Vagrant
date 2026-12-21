@@ -8,6 +8,8 @@ uniform vec3 hunter_feet;
 uniform vec3 left_sole;
 uniform vec3 right_sole;
 instance uniform bool range_floor = false;
+instance uniform float bay_width = 7.0;
+instance uniform vec2 deck_half = vec2(10.0);
 varying vec3 world;
 varying vec3 local;
 varying vec3 local_normal;
@@ -37,34 +39,25 @@ void fragment() {
 	float bolt = 1.0 - smoothstep(.023 - aa, .023 + aa, length(edge - vec2(.124)));
 	float fine = grain(floor(p * 62.0)) * (1.0 - smoothstep(.004, .012, aa));
 	float weather = sin(p.x * 2.1 + sin(p.y)) * sin(p.y * 1.3 + sin(p.x * 1.7));
-	vec3 paint = vec3(.535,.551,.585) * (.79 + .145 * grain(tile) + .017 * weather + .019 * fine);
+	vec3 paint = vec3(.57,.565,.55) * (.82 + .085 * grain(tile) + .017 * weather + .019 * fine);
 	paint = mix(paint * .42, paint, seam) + vec3(.065 * bevel - .095 * bolt);
-	float x = abs(p.x);
-	float lane = 1. - smoothstep(.086-aa,.086+aa,abs(x-2.27));
-	float ink = 1. - smoothstep(.034-aa,.034+aa,abs(x-2.13));
-	float gap = smoothstep(.65-aa,.65+aa,abs(mod(p.y,4.)-2.));
-	float strip = (1.-smoothstep(.53-aa,.53+aa,abs(x-7.5)));
-	float channel = 1.-smoothstep(.397-aa,.397+aa,abs(x-7.5));
-	float trim = 1.-smoothstep(.032-aa,.032+aa,abs(abs(x-7.5)-.451));
-	float tick = 1.-smoothstep(.045-aa,.045+aa,abs(mod(p.y,1.)-.5));
-	float ring = abs(length(p)-12.5);
-	float inlay = (1.-smoothstep(.07-aa,.07+aa,ring)) * smoothstep(3.,4.,x) * step(50.,-MODEL_MATRIX[3].z);
+	// Frame the actual footprint. A chamfered inset keeps the middle
+	// unmarked for route paint, even on narrow or rotated platforms.
+	vec2 rim = deck_half - abs(p);
+	float inset = min(min(rim.x, rim.y), (rim.x + rim.y - 1.12) * .707);
+	float strip = 1. - smoothstep(.34-aa, .34+aa, inset);
+	float trim = 1. - smoothstep(.034-aa, .034+aa, abs(inset-.44));
+	float collar = 1. - smoothstep(.13-aa, .13+aa, abs(inset-.47));
+	paint = mix(paint, vec3(.075,.088,.12), .86 * strip);
+	paint = mix(paint, vec3(.16,.18,.215), .6 * collar);
+	paint = mix(paint, vec3(.56,.31,.125), .92 * trim);
 	if (range_floor) {
-		float border = abs(mod(p.y + 3.5, 7.) - 3.5);
-		lane = 1. - smoothstep(.13-aa, .13+aa, abs(p.x+22.));
-		ink = 1. - smoothstep(.27-aa, .27+aa, abs(p.x+22.));
-		gap = 1.;
-		strip = 1. - smoothstep(.14-aa, .14+aa, border);
-		channel = 1. - smoothstep(.09-aa, .09+aa, border);
-		trim = 0.;
-		tick = 1. - smoothstep(.085-aa, .085+aa, abs(mod(p.x+2.5, 5.) - 2.5));
-	}
-	paint = mix(paint,vec3(.115,.132,.168),strip*.80 + ink*.78);
-	paint = mix(paint, vec3(.061,.078,.137),channel*(.84-tick*.15));
-	paint = mix(paint,vec3(.68,.233,.051),max(max(lane*gap, inlay*.8), trim*.85));
-	EMISSION = vec3(.17,.85,1.) * channel * tick * (1.-gap) * (1.-smoothstep(.012,.065,aa));
-	if (range_floor) {
-		EMISSION = vec3(.17,.85,1.) * channel * tick;
+		float border = abs(mod(p.y + deck_half.y + .5*bay_width, bay_width) - .5*bay_width);
+		float bay = 1. - smoothstep(.11-aa,.11+aa,border);
+		float fire_line = abs(p.x + deck_half.x - 2.);
+		float tick = 1. - smoothstep(.08-aa,.08+aa,abs(mod(p.x + deck_half.x + .5, 5.) - 2.5));
+		paint = mix(paint, vec3(.046,.056,.088), .88 * max(bay, 1.-smoothstep(.26-aa,.26+aa,fire_line)));
+		paint = mix(paint, vec3(.98,.54,.09), max(bay*tick, 1.-smoothstep(.11-aa,.11+aa,fire_line)));
 	}
 	float shade = texture(occlusion_map,(world.xz-map_start)/map_size).r;
 	vec3 a = (world-player_feet) * vec3(1.62,1.15,1.62);
@@ -80,5 +73,5 @@ void fragment() {
 	paint *= mix(vec3(.08,.09,.16),vec3(1.),shade);
 	ALBEDO = mix(vec3(.176,.168,.231), paint, step(.8, local_normal.y));
 	ROUGHNESS = clamp(.78 + .10 * grain(tile) + .027 * weather - .14*strip, .53, .92);
-	METALLIC = .025 + strip*.17 + lane*.19;
+	METALLIC = .025 + strip*.17 + trim*.42;
 }

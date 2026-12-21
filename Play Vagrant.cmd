@@ -9,6 +9,7 @@ if not exist "%editor%" (
 set "needs_import="
 for %%A in (wanderer pursuer drone) do if not exist "%~dp0godot\.godot\imported\%%A.glb-*.scn" set "needs_import=1"
 for %%A in (cloud_light twill_normal brushed_roughness) do if not exist "%~dp0godot\.godot\imported\%%A.png-*.ctex" set "needs_import=1"
+for %%A in ("%~dp0godot\art\fonts\*.ttf") do if not exist "%~dp0godot\.godot\imported\%%~nxA-*.fontdata" set "needs_import=1"
 for %%A in ("%~dp0godot\audio\*.wav") do if not exist "%~dp0godot\.godot\imported\%%~nxA-*.sample" set "needs_import=1"
 if not exist "%~dp0godot\.godot\imported\slipstream.ogg-*.oggvorbisstr" set "needs_import=1"
 rem Replacing a WAV keeps the same cache filename. Check Godot's source hashes too.

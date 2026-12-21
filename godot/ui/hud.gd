@@ -6,18 +6,23 @@ const Target = preload("res://combat/target.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Controls = preload("res://player/controls.gd")
 const Motion = preload("res://tuning/motion.gd")
-const DISPLAY = preload("res://art/fonts/ChakraPetch-Bold.ttf")
-const TEXT = preload("res://art/fonts/ChakraPetch-SemiBold.ttf")
-const SHADOW := Color(0.035, 0.05, 0.088, 0.88)
-const TYPE := Color("1e223e")
-const LABEL := Color("82381f")
+const DISPLAY = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
+const SHADOW := Color(0, 0, 0, .94)
+const MUTED := Color("bdc3cc")
+const TRACK := Color("414756")
+const HEALTH := Color("f34449")
+const DANGER := Color("ff8171")
+const GUTTER := 38.0
+const WIDTH := 276.0
 const TECH_SECONDS := 1.5
 const Trial = preload("res://traversal_trial.gd")
+var _display := FontVariation.new()
+var _unit := 1.0
+var _recent_hp := 0.0
 var trial: Trial
 var show_speed := false
 var peak_speed := 0.0
 var combat_active := false
-var attacks_enabled := true
 var _chain := 0
 var player: Walker
 var pursuer: Target
@@ -25,10 +30,6 @@ var camera: Camera3D
 var weapon: Weapon
 var controls: Controls
 var motion: Motion
-var time := 0.0
-var combat_time := 0.0
-var free_practice := false
-var victory := false
 var invulnerable := false
 var diagnostics := false
 var hurt := 0.0
@@ -40,15 +41,42 @@ var _hover_flash := 0.0
 var _hover_flash_from := 0.0
 var _hover_gauge_alpha := 0.0
 
+# Profiles face inward. Coordinates are local to a 104 × 32 drawing.
+var _carbine := PackedVector2Array([
+	Vector2(0, 9), Vector2(18, 9), Vector2(18, 6), Vector2(46, 6),
+	Vector2(49, 1), Vector2(59, 1), Vector2(59, 6), Vector2(70, 6),
+	Vector2(74, 10), Vector2(90, 10), Vector2(95, 7), Vector2(104, 7),
+	Vector2(104, 23), Vector2(99, 23), Vector2(88, 16), Vector2(73, 16),
+	Vector2(78, 29), Vector2(70, 29), Vector2(64, 19), Vector2(53, 19),
+	Vector2(49, 31), Vector2(39, 29), Vector2(43, 17), Vector2(20, 17),
+	Vector2(18, 14), Vector2(0, 14)
+])
+var _shotgun := PackedVector2Array([
+	Vector2(0, 5), Vector2(56, 5), Vector2(59, 3), Vector2(68, 3),
+	Vector2(72, 8), Vector2(85, 10), Vector2(100, 7), Vector2(104, 9),
+	Vector2(104, 26), Vector2(98, 26), Vector2(75, 16), Vector2(66, 18),
+	Vector2(48, 18), Vector2(46, 15), Vector2(5, 15), Vector2(5, 11),
+	Vector2(0, 11)
+])
+
 func _ready() -> void:
+	# Tabular digits keep the clock and counters steady as values change.
+	var tabular := TextServerManager.get_primary_interface().name_to_tag("tnum")
+	_display.base_font = DISPLAY
+	_display.opentype_features = {tabular: 1}
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _process(delta: float) -> void:
 	frame_ms = lerpf(frame_ms, delta * 1000, 0.1)
+	if player and is_visible_in_tree():
+		if hurt <= 0.0:
+			_recent_hp -= delta * 75.0
+		_recent_hp = maxf(player.health, _recent_hp)
 	queue_redraw()
 
 func clear_tech() -> void:
+	_recent_hp = 0.0
 	_chain = 0
 	_last_tech = ""
 	_tech_speed = ""
@@ -95,26 +123,41 @@ func track_hover(dt: float) -> void:
 
 func draw_tech(bottom: float) -> void:
 	var alpha := smoothstep(0.0, .24, _tech_left)
-	var x := 20.0 - 12.0 * (1.0 - smoothstep(0.0, .10, TECH_SECONDS - _tech_left))
-	var top := bottom - 143.0
-	draw_rect(Rect2(x, top, 250, 64), Color(SHADOW, SHADOW.a * alpha))
-	draw_rect(Rect2(x, top, 4, 64), Color(Kit.CYAN, alpha))
-	words(Vector2(x + 14, top + 27), _last_tech, 23, Color(Kit.CYAN, alpha))
+	var baseline := bottom - (152 if show_speed else 127)
+	words(Vector2(GUTTER, baseline), _last_tech, 23, Color(Kit.GOLD, alpha))
 	if _chain > 1:
-		words(Vector2(x + 201, top + 27), "×%d" % _chain, 20, Color(Kit.GOLD, alpha))
-	words(Vector2(x + 14, top + 52), _tech_speed, 19, Color(Color.WHITE, alpha))
+		words(Vector2(GUTTER + WIDTH, baseline), "×%d" % _chain, 23, Color(Kit.WHITE, alpha), HORIZONTAL_ALIGNMENT_RIGHT)
+	if show_speed:
+		words(Vector2(GUTTER, bottom - 127), _tech_speed, 18, Color(Kit.WHITE, alpha))
 
-func words(at: Vector2, title: String, points: int, color := Color.WHITE, center := false) -> void:
-	var font: Font = DISPLAY if points >= 23 else TEXT
-	if center:
-		at.x -= font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x * 0.5
-	draw_string(font, at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, points, color)
+# Convert layout units before rasterization. Scaling a cached glyph texture
+# with the canvas transform makes the strokes soft at fractional scales.
+func font_pixels(points: int) -> int:
+	return maxi(14, roundi(points * _unit))
 
-func warning_text(at: Vector2, title: String, color := Color("ff7960")) -> void:
-	var w := DISPLAY.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
+func label_width(title: String, points: int) -> float:
+	return _display.get_string_size(title.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_pixels(points)).x / _unit
+
+func words(at: Vector2, title: String, points: int, color := Kit.WHITE, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	viewport_text(at * _unit, title, points, color, align)
+
+func viewport_text(at: Vector2, title: String, points: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	var pixels := font_pixels(points)
+	title = title.to_upper()
+	if align != HORIZONTAL_ALIGNMENT_LEFT:
+		var width := _display.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+		at.x -= width if align == HORIZONTAL_ALIGNMENT_RIGHT else width * .5
+	at = at.round()
+	# Drop small shadows straight down so they leave the letter spacing clear.
+	var drift := smoothstep(20.0, 34.0, points)
+	var offset := Vector2(pixels * .035 * drift, maxf(1.6 * _unit, pixels * .055)).round()
+	draw_string(_display, at + offset, title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, Color(SHADOW, .78 * color.a))
+	draw_string(_display, at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
+
+func warning_text(at: Vector2, title: String, color := DANGER) -> void:
+	var w := label_width(title, 24) * _unit
 	at.x = clampf(at.x, w / 2 + 16, size.x - w / 2 - 16)
-	draw_rect(Rect2(at.x - w / 2 - 10, at.y - 25, w + 20, 33), SHADOW)
-	words(at, title, 24, color, true)
+	viewport_text(at, title, 24, color, HORIZONTAL_ALIGNMENT_CENTER)
 
 func stroke(a: Vector2, b: Vector2, color: Color, width := 2.0) -> void:
 	draw_line(a, b, SHADOW, width + 2.5, true)
@@ -125,16 +168,132 @@ func clock(seconds: float) -> String:
 	var hundredths := roundi(seconds * 100.0)
 	return "%02d:%02d.%02d" % [floori(hundredths / 6000.0), floori(hundredths / 100.0) % 60, hundredths % 100]
 
-func backing(x: float, y: float, w: float, h: float) -> void:
-	var p := Vector2(x,y)
-	draw_colored_polygon(PackedVector2Array([p, p + Vector2(w,0), p + Vector2(w,h-11),
-		p + Vector2(w-11,h), p + Vector2(0,h)]), Color(.98,.955,.92,.73))
+func meter(rect: Rect2, fraction: float, tint: Color, alpha := 1.0) -> void:
+	rect = Rect2(rect.position.round(), rect.size.round())
+	draw_rect(rect, Color(TRACK, alpha))
+	if fraction > 0.0:
+		draw_rect(Rect2(rect.position, Vector2(roundf(rect.size.x * minf(fraction, 1.0)), rect.size.y)), Color(tint, alpha))
+
+func resource_bar(origin: Vector2, fraction: float, cells: int, tint: Color, trail := 0.0) -> void:
+	var at := (origin * _unit).round()
+	var height := roundf(12 * _unit)
+	var gap := roundf((1.25 if cells > 10 else 2.0) * _unit)
+	var pitch := (roundf(WIDTH * _unit) + gap) / cells
+	# Round each boundary independently. Leave the gaps clear even during damage.
+	for i in cells:
+		var left := roundf(i * pitch)
+		var width := roundf((i + 1) * pitch) - gap - left
+		var rect := Rect2(at.x + left, at.y, width, height)
+		var fill := clampf(fraction * cells - i, 0.0, 1.0)
+		meter(rect, fill, tint)
+		var recent := clampf(trail * cells - i, 0.0, 1.0)
+		if recent > fill:
+			var start := roundf(width * fill)
+			var length := roundf(width * recent) - start
+			draw_rect(Rect2(rect.position.x + start, at.y, length, height), Color(Kit.WHITE, .65))
+
+func draw_vitals(bottom: float) -> void:
+	var right := GUTTER + WIDTH
+	var health_color := DANGER if player.health <= 30 and not invulnerable else Kit.WHITE
+	if invulnerable:
+		words(Vector2(GUTTER, bottom - 63), "Invulnerable", 23)
+	else:
+		var hp := str(player.health)
+		words(Vector2(GUTTER, bottom - 62), hp, 46, health_color)
+		words(Vector2(GUTTER + label_width(hp, 46) + 8, bottom - 63), "HP", 18, health_color)
+	if not player.is_on_floor():
+		var dash_tint := Kit.GOLD if player.dash_ready else MUTED
+		words(Vector2(right - 26, bottom - 64), "Dash" if player.dash_ready else "Used", 18, dash_tint, HORIZONTAL_ALIGNMENT_RIGHT)
+		for i in range(2 if player.dash_ready else 1):
+			var tip := (Vector2(right - i * 9, bottom - 70) * _unit).round()
+			var arrow := PackedVector2Array([tip - Vector2(6, 6) * _unit, tip, tip + Vector2(-6, 6) * _unit])
+			draw_polyline(arrow, SHADOW, 6 * _unit, true)
+			draw_polyline(arrow, dash_tint, 3 * _unit, true)
+	resource_bar(Vector2(GUTTER, bottom - 51), player.health / 100.0, 10, HEALTH, _recent_hp / 100.0)
+	var available := player.hover_unlimited or player.hovering or player.hover_charge >= motion.hover_min_start
+	var label := "Hover" if available else "Recharging"
+	words(Vector2(GUTTER, bottom - 15), label, 17, Kit.WHITE if available else MUTED)
+	if player.hover_unlimited:
+		words(Vector2(right, bottom - 15), "Free", 17, Kit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	draw_hover_meter(Rect2(Vector2(GUTTER, bottom - 7) * _unit, Vector2(WIDTH, 7) * _unit), 1.0)
+
+func draw_hover_meter(rect: Rect2, alpha: float) -> void:
+	rect = Rect2(rect.position.round(), rect.size.round())
+	var charge := 1.0 if player.hover_unlimited else clampf(player.hover_charge, 0.0, 1.0)
+	var available := player.hovering or charge >= motion.hover_min_start
+	var tint := Kit.GOLD if available else MUTED
+	meter(rect, charge, tint, alpha)
+	if not player.hover_unlimited and _hover_flash > 0.0 and charge > _hover_flash_from:
+		var start := rect.position.x + roundf(rect.size.x * _hover_flash_from)
+		var width := rect.position.x + roundf(rect.size.x * charge) - start
+		draw_rect(Rect2(start, rect.position.y, width, rect.size.y), Color(Kit.WHITE, smoothstep(0.0, .38, _hover_flash) * alpha))
+	if not available:
+		var threshold := rect.position.x + rect.size.x * motion.hover_min_start
+		draw_rect(Rect2(threshold - 1, rect.position.y - 1, 2, rect.size.y + 2), Color(Kit.WHITE, alpha))
+
+func draw_weapon_icon(origin: Vector2, shotgun: bool) -> void:
+	var transform_px := Transform2D(0.0, Vector2.ONE * _unit, 0.0, (origin * _unit).round())
+	var offset := (Vector2(2, 3) * _unit).round()
+	draw_weapon_shape(transform_px.translated(offset), shotgun, Color(SHADOW, .64))
+	draw_weapon_shape(transform_px, shotgun, Kit.WHITE)
+
+func draw_weapon_shape(transform_px: Transform2D, shotgun: bool, tint: Color) -> void:
+	if shotgun:
+		var lever := transform_px * PackedVector2Array([
+			Vector2(52, 16), Vector2(56, 23), Vector2(74, 28), Vector2(80, 26), Vector2(76, 15)
+		])
+		draw_polyline(lever, tint, 3 * _unit, true)
+	var profile := transform_px * (_shotgun if shotgun else _carbine)
+	draw_colored_polygon(profile, tint)
+
+func draw_equipment(right: float, bottom: float) -> void:
+	var x := right - WIDTH
+	if show_speed:
+		var speed := player.velocity.slide(Vector3.UP).length()
+		words(Vector2(x + 83, bottom - 126), "%.1f" % speed, 34, Kit.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+		words(Vector2(x + 91, bottom - 127), "m/s", 17, MUTED)
+		words(Vector2(right, bottom - 127), "Peak  %.1f" % peak_speed, 18, Kit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	var shotgun := weapon.kind == Weapon.Kind.SHOTGUN
+	var low := not weapon.unlimited and weapon.ammo * 4 <= weapon.capacity
+	var tint := DANGER if low else Kit.WHITE
+	draw_weapon_icon(Vector2(x, bottom - 92), shotgun)
+	if weapon.unlimited:
+		words(Vector2(right, bottom - 62), "Free", 34, Kit.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	else:
+		var capacity := "/ %d" % weapon.capacity
+		var rounds_x := right - label_width(capacity, 20) - 8
+		words(Vector2(rounds_x, bottom - 62), str(weapon.ammo), 46, tint, HORIZONTAL_ALIGNMENT_RIGHT)
+		words(Vector2(right, bottom - 63), capacity, 20, MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
+	resource_bar(Vector2(x, bottom - 51), float(weapon.ammo) / weapon.capacity, weapon.capacity, DANGER if low else Kit.GOLD)
+
+	# Keep each loaded shell visible throughout a reload. Time runs on a separate strip.
+	var progress := -1.0
+	var prompt := ""
+	if weapon.switching:
+		progress = 1.0 - weapon.switch_left / Weapon.SWITCH_TIME
+		prompt = "Switching"
+	elif weapon.reloading:
+		progress = weapon.reload_progress
+		prompt = "Reloading"
+	elif shotgun and weapon.cooldown > 0.0:
+		progress = weapon.lever_progress
+		prompt = "Cycling"
+	elif not weapon.unlimited and weapon.ammo < weapon.capacity:
+		prompt = controls.label("Reload") + "   Reload"
+	var weapon_name := "Lever shotgun" if shotgun else "Carbine"
+	# A long custom binding takes priority over the redundant weapon name.
+	if prompt.is_empty() or label_width(weapon_name, 17) + label_width(prompt, 17) + 12 <= WIDTH:
+		words(Vector2(x, bottom - 15), weapon_name, 17)
+	if not prompt.is_empty():
+		words(Vector2(right, bottom - 15), prompt, 17, Kit.GOLD if progress >= 0.0 else tint, HORIZONTAL_ALIGNMENT_RIGHT)
+	if progress >= 0.0:
+		meter(Rect2(Vector2(x, bottom - 7) * _unit, Vector2(WIDTH, 7) * _unit), progress, Kit.GOLD)
 
 func draw_trial() -> void:
 	var n := trial.splits.size()
 	var total := Trial.Route.GATES.size()
 	var pb := "—" if trial.best.is_empty() else clock(trial.best[-1])
-	var reset := controls.label("Reset") + "   Retry"
+	var reset := controls.label("Reset") + "   Restart"
 	var title := "TRAVERSAL   /   %02d OF %02d" % [n, total]
 	var detail := "Move to start     •     " + reset
 	if trial.finished:
@@ -148,118 +307,46 @@ func draw_trial() -> void:
 		if absf(angle) > .65:
 			turn = "LEFT   " if angle < 0.0 else "RIGHT   "
 		detail = "%s%s    %d m" % [turn, Trial.Route.NAMES[n], roundi(to_gate.length())]
-	draw_rect(Rect2(20, 18, 371, 148 if n else 112), SHADOW)
-	draw_rect(Rect2(20, 18, 4, 148 if n else 112), Kit.GOLD)
-	words(Vector2(36, 45), title, 19, Kit.CYAN)
-	words(Vector2(36, 82), clock(trial.time), 34)
-	words(Vector2(218, 79), "PB   " + pb, 19, Kit.GOLD)
-	words(Vector2(36, 113), detail, 20)
-	if n:
-		words(Vector2(36, 146), "Split %02d    %s" % [n, clock(trial.splits[-1])], 19)
-		if trial.has_delta:
-			words(Vector2(242, 146), "%+.2f s" % trial.delta, 19, Kit.CYAN if trial.delta <= 0 else Kit.CORAL)
+	var right := GUTTER + 344
+	words(Vector2(GUTTER, 46), title, 18, Kit.GOLD)
+	words(Vector2(GUTTER, 94), clock(trial.time), 44)
+	words(Vector2(right, 92), "PB   " + pb, 18, Kit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	words(Vector2(GUTTER, 125), detail, 20)
 	if trial.finished:
-		draw_rect(Rect2(20, 170, 371, 254), SHADOW)
 		for i in n:
-			var y := 194 + 24 * i
-			words(Vector2(36, y), Trial.Route.NAMES[i], 17)
-			words(Vector2(175, y), clock(trial.splits[i]), 17)
+			var y := 168 + 26 * i
+			words(Vector2(GUTTER, y), Trial.Route.NAMES[i], 17)
+			words(Vector2(GUTTER + 232, y), clock(trial.splits[i]), 18, Kit.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 			if trial.has_delta:
 				var gap := trial.differences[i]
-				words(Vector2(288, y), "%+.2f" % gap, 17, Kit.CYAN if gap <= 0 else Kit.CORAL)
+				words(Vector2(right, y), "%+.2f" % gap, 18, Kit.GOLD if gap <= 0 else DANGER, HORIZONTAL_ALIGNMENT_RIGHT)
+	elif n:
+		words(Vector2(GUTTER, 156), "Split %02d    %s" % [n, clock(trial.splits[-1])], 18, MUTED)
+		if trial.has_delta:
+			words(Vector2(right, 156), "%+.2f s" % trial.delta, 19, Kit.GOLD if trial.delta <= 0 else DANGER, HORIZONTAL_ALIGNMENT_RIGHT)
 
 func _draw() -> void:
 	if not player:
 		return
 	var c := size * 0.5
-	var margin := 34.0
 	if hurt > 0:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(1, 0.13, 0.08, hurt * 0.65), false, 32)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(DANGER, hurt * 0.65), false, 32)
+	_unit = maxf(.8, minf(size.x / 1440.0, size.y / 810.0))
+	var area := size / _unit
 	if trial:
 		draw_trial()
-	elif free_practice:
-		backing(20, 18, 310, 65)
-		words(Vector2(margin, 46), "FREE PRACTICE", 24, TYPE)
-		words(Vector2(margin, 70), "Esc    Practice settings" if attacks_enabled else "Enemy attacks off", 18, LABEL)
-	elif not victory:
-		backing(20, 18, 415, 81)
-		words(Vector2(margin, 46), "TRIAL   " + clock(time), 20, LABEL)
-		if combat_time > 0.0:
-			words(Vector2(margin + 198, 46), "FIGHT   " + clock(combat_time), 20, TYPE)
-		words(Vector2(margin, 85), "DEFEAT THE PURSUER", 34, TYPE)
-	else:
-		backing(20, 18, 415, 109)
-		words(Vector2(margin, 46), "PURSUER DEFEATED", 29, LABEL)
-		words(Vector2(margin, 79), "TRIAL   " + clock(time), 20, TYPE)
-		words(Vector2(margin + 198, 79), "FIGHT   " + clock(combat_time), 20, TYPE)
-		words(Vector2(margin, 113), controls.label("Reset") + "    Reset course", 21, TYPE)
-	if combat_active and pursuer.visible:
-		mark_agent()
-	var health := player.health
-	var bottom := size.y - 42
-	if show_speed:
-		var speed := player.velocity.slide(Vector3.UP).length()
-		var x := size.x - 290.0
-		draw_rect(Rect2(x, bottom - 105, 270, 41), SHADOW)
-		words(Vector2(x + 14, bottom - 77), "%.1f m/s" % speed, 22, Kit.CYAN)
-		words(Vector2(x + 142, bottom - 77), "PEAK  %.1f" % peak_speed, 18, Kit.GOLD)
+	var bottom := area.y - 32
 	if _tech_left > 0.0 and not (trial and trial.finished):
 		draw_tech(bottom)
-	backing(20, bottom - 68, 257 if invulnerable else (209 if player.is_on_floor() else 250), 89)
-	backing(size.x-290, bottom-55, 270, 74)
-	draw_rect(Rect2(margin, bottom - 24, 180, 8), Color(1, .94, .86, .7))
-	draw_rect(Rect2(margin, bottom - 24, 1.8 * health, 8), Kit.CORAL if health < 31 else TYPE)
-	words(Vector2(margin, bottom - 36), "%d HP" % health if not invulnerable else "INVULNERABLE", 27, TYPE)
-	var min_start := motion.hover_min_start if motion else 0.15
-	var hover_fraction := 1.0 if player.hover_unlimited else clampf(player.hover_charge, 0.0, 1.0)
-	var hover_ready := player.hover_unlimited or player.hovering or player.hover_charge >= min_start
-	var flash_start := clampf(_hover_flash_from, 0.0, 1.0)
-	var hover_label := "HOVER   FREE" if player.hover_unlimited else "HOVER   " + controls.label("Hover")
-	words(Vector2(margin, bottom + 1), hover_label, 15, Color("007983") if hover_ready else LABEL)
-	var hover_bar := Rect2(margin, bottom + 6, 180, 7)
-	draw_rect(hover_bar, Color(1, .94, .86, .7))
-	var hover_fill := Kit.CYAN if player.hovering else (Color("007983") if hover_ready else Color(.22, .27, .42, .45))
-	if hover_fraction > 0.0:
-		draw_rect(Rect2(hover_bar.position, Vector2(hover_bar.size.x * hover_fraction, hover_bar.size.y)), hover_fill)
-	if not player.hover_unlimited and _hover_flash > 0.0 and hover_fraction > flash_start:
-		var flash_x := hover_bar.position.x + hover_bar.size.x * flash_start
-		var flash_w := hover_bar.size.x * (hover_fraction - flash_start)
-		draw_rect(Rect2(flash_x, hover_bar.position.y, flash_w, hover_bar.size.y), Color(Kit.GOLD, smoothstep(0.0, 0.38, _hover_flash)))
-	if player.hovering:
-		draw_rect(hover_bar.grow(1.0), SHADOW, false, 1.0)
-	if not player.hover_unlimited and not hover_ready:
-		draw_rect(Rect2(hover_bar.position.x + hover_bar.size.x * min_start - 1.0, hover_bar.position.y - 1.0, 2.0, hover_bar.size.y + 2.0), TYPE)
-	var shotgun := weapon.kind == Weapon.Kind.SHOTGUN
-	var left := size.x - 276
-	words(Vector2(left, bottom - 28), "LEVER SHOTGUN" if shotgun else "CARBINE", 20, TYPE)
-	var rounds := "%d / %d" % [weapon.ammo, weapon.capacity]
-	if weapon.unlimited:
-		rounds = "FREE"
-	words(Vector2(size.x - 78, bottom - 28), rounds, 23, LABEL if weapon.ammo <= weapon.capacity / 4 else TYPE, true)
-	var progress := float(weapon.ammo) / weapon.capacity
-	if weapon.switching:
-		progress = 1.0 - weapon.switch_left / Weapon.SWITCH_TIME
-	elif weapon.reloading:
-		progress = weapon.reload_progress
-	elif shotgun:
-		progress = 1.0 - clampf(weapon.cooldown / Weapon.CYCLE, 0, 1)
-	draw_rect(Rect2(left, bottom - 21, 240, 4), SHADOW)
-	draw_rect(Rect2(left, bottom - 21, 240 * progress, 4), LABEL)
-	var prompt := controls.label("Previous") + "    Switch weapon"
-	if weapon.switching:
-		prompt = "SWITCHING"
-	elif weapon.reloading:
-		prompt = "RELOADING"
-	elif weapon.ammo == 0:
-		prompt = "EMPTY"
-	elif weapon.ammo < weapon.capacity:
-		prompt = controls.label("Reload") + "    Reload"
-	words(Vector2(left, bottom + 5), prompt, 19, TYPE)
+	draw_vitals(bottom)
+	draw_equipment(area.x - GUTTER, bottom)
+	if combat_active and pursuer.visible:
+		mark_agent()
 	var hook := player.hook
 	if hook.has_candidate and not camera.is_position_behind(hook.candidate):
 		var preview := camera.unproject_position(hook.candidate)
 		if Rect2(Vector2.ZERO, size).grow(-14).has_point(preview):
-			var tint := Kit.CYAN if hook.candidate_fresh else Kit.WHITE
+			var tint := Kit.GOLD if hook.candidate_fresh else Kit.WHITE
 			for i in range(4):
 				var corner := Vector2.UP.rotated(i * PI / 2) * 11.0
 				stroke(preview + corner, preview + corner * 0.6 + corner.orthogonal() * 0.4, tint, 1.5)
@@ -271,7 +358,7 @@ func _draw() -> void:
 	if hook.flying and not camera.is_position_behind(hook.point):
 		var destination := camera.unproject_position(hook.point)
 		draw_arc(destination, 7, 0, TAU, 24, SHADOW, 4, true)
-		draw_arc(destination, 7, 0, TAU, 24, Kit.CYAN, 1.5, true)
+		draw_arc(destination, 7, 0, TAU, 24, Kit.GOLD, 1.5, true)
 	if hook.active and not camera.is_position_behind(hook.point):
 		var anchor := camera.unproject_position(hook.point)
 		anchor = anchor.clamp(Vector2(22, 22), size - Vector2(22, 22))
@@ -279,71 +366,15 @@ func _draw() -> void:
 		for i in range(4):
 			stroke(anchor + Vector2.UP.rotated(i * PI / 2) * radius,
 				anchor + Vector2.UP.rotated((i + 1) * PI / 2) * radius,
-				Kit.CYAN if hook.taut else Kit.WHITE)
-	# A loaded cable stays readable even when the anchor is behind the camera.
-	# The two gold segments meet at the maximum available release bonus.
-	if hook.taut:
-		var center := c + Vector2.DOWN * 29
-		for side: int in [-1, 1]:
-			var end := center + Vector2(side * 17, 0)
-			stroke(end, end + Vector2(0, -5), Kit.CYAN, 2.5)
-			if hook.release_strength > 0.0:
-				stroke(end, end.lerp(center, hook.release_strength), Kit.GOLD, 2.5)
-	if _hover_gauge_alpha > 0.01:
-		var gauge := Rect2(c + Vector2(-28.0, 38.0), Vector2(56.0, 3.0))
-		draw_rect(gauge.grow(1.0), Color(SHADOW, SHADOW.a * _hover_gauge_alpha))
-		var gauge_fill := Color(Kit.CYAN, _hover_gauge_alpha) if hover_ready else Color(0.42, 0.50, 0.64, _hover_gauge_alpha)
-		if hover_fraction > 0.0:
-			draw_rect(Rect2(gauge.position, Vector2(gauge.size.x * hover_fraction, gauge.size.y)), gauge_fill)
-		if not player.hover_unlimited and _hover_flash > 0.0 and hover_fraction > flash_start:
-			var flash_x := gauge.position.x + gauge.size.x * flash_start
-			var flash_w := gauge.size.x * (hover_fraction - flash_start)
-			draw_rect(Rect2(flash_x, gauge.position.y, flash_w, gauge.size.y), Color(Kit.GOLD, smoothstep(0.0, 0.38, _hover_flash) * _hover_gauge_alpha))
-		if not player.hover_unlimited and not hover_ready:
-			draw_rect(Rect2(gauge.position.x + gauge.size.x * min_start - 1.0, gauge.position.y - 1.0, 2.0, gauge.size.y + 2.0), Color(Kit.WHITE, _hover_gauge_alpha))
-	if not player.is_on_floor():
-		var ready_color := Color("007983") if player.dash_ready else Color(.22,.27,.42,.32)
-		for step in range(2):
-			var tip := Vector2(margin + 201 + 9 * step, bottom - 14)
-			draw_polyline(PackedVector2Array([tip + Vector2(-6, -6), tip, tip + Vector2(-6, 6)]), ready_color, 3.0, true)
-	var radius_px := 22.0
-	if shotgun:
-		var focal_length := c.y / tan(deg_to_rad(camera.fov) * .5)
-		radius_px = focal_length * weapon.sight_spread
-		for i in 8:
-			var angle := (i + .5) * TAU / 8
-			draw_arc(c, radius_px, angle - .18, angle + .18, 10, SHADOW, 3.5, true)
-			draw_arc(c, radius_px, angle - .18, angle + .18, 10, Kit.WHITE, 1.5, true)
-	if not player.kick_normal.is_zero_approx():
-		var hint := controls.label("Jump") + "   WALL KICK"
-		var pos := c + Vector2.UP * (radius_px + 40.0)
-		var width := TEXT.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-		draw_rect(Rect2(pos.x - width * .5 - 10, pos.y - 20, width + 20, 28), SHADOW)
-		words(pos, hint, 18, Kit.CYAN, true)
-	if weapon.focus != null and weapon.focus.hp > 0 and weapon.focus.kind != Target.Kind.PLATE:
-		draw_rect(Rect2(c.x - 42, c.y - radius_px - 20, 84, 5), SHADOW)
-		draw_rect(Rect2(c.x - 42, c.y - radius_px - 20, 84.0 * weapon.focus.hp / weapon.focus.maximum, 5), Kit.GOLD)
-	var hit_color := Kit.GOLD if weapon.weak else (Kit.CYAN if weapon.armored else Kit.WHITE)
-	if weapon.damage_time > 0:
-		var at := c + Vector2(radius_px + 12, -6)
-		var amount := str(weapon.last_damage)
-		draw_string_outline(TEXT, at, amount, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, 5, SHADOW)
-		words(at, amount, 21, hit_color)
-	draw_circle(c, 4, SHADOW)
-	draw_circle(c, 2.35, Color.WHITE)
-	if weapon.obstructed:
-		stroke(c + Vector2(-5, 5), c + Vector2(5, -5), Kit.CORAL, 2.5)
-	if weapon.hit_time > 0:
-		for i in range(4):
-			var d := Vector2.RIGHT.rotated(PI / 4 + i * PI / 2)
-			stroke(c + d * 6, c + d * (21 if weapon.lethal else 14), hit_color, 2.6)
+				Kit.GOLD if hook.taut else Kit.WHITE)
+	draw_sight(c)
 	if diagnostics:
 		var state := player.movement_label()
 		var tension := "Taut" if hook.taut else "Slack"
 		if not hook.active:
 			tension = "Firing" if hook.flying else "Off"
 		var cable_length := player.cable_mount().distance_to(hook.tip) if hook.flying else hook.length
-		var hover_state := "Free" if player.hover_unlimited else ("Active" if player.hovering else ("Ready" if player.hover_charge >= min_start else "Locked"))
+		var hover_state := "Free" if player.hover_unlimited else ("Active" if player.hovering else ("Ready" if player.hover_charge >= motion.hover_min_start else "Locked"))
 		var lines := [
 			"%.1f m/s    %s" % [player.velocity.length(), state],
 			"Rope    %.1f m    %s" % [cable_length, tension],
@@ -356,17 +387,58 @@ func _draw() -> void:
 		if not _last_tech.is_empty():
 			lines.append("Last tech    " + _last_tech)
 			lines.append("Horizontal    " + _tech_speed)
-		draw_rect(Rect2(size.x - 382, 24, 358, 28 + 30 * lines.size()), SHADOW)
 		for i in range(lines.size()):
-			words(Vector2(size.x - 364, 57 + 30 * i), lines[i], 20, Kit.CYAN if i == tech_row else Color.WHITE)
+			words(Vector2(area.x - GUTTER, 46 + 26 * i), lines[i], 18, Kit.GOLD if i == tech_row else Kit.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+
+func draw_sight(c: Vector2) -> void:
+	# The spread is projected from the weapon, independent of the HUD scale.
+	var radius_px := 22.0 * _unit
+	if weapon.kind == Weapon.Kind.SHOTGUN:
+		var focal_length := c.y / tan(deg_to_rad(camera.fov) * .5)
+		radius_px = focal_length * weapon.sight_spread
+		for i in 8:
+			var angle := (i + .5) * TAU / 8
+			draw_arc(c, radius_px, angle - .18, angle + .18, 10, SHADOW, 3.5 * _unit, true)
+			draw_arc(c, radius_px, angle - .18, angle + .18, 10, Kit.WHITE, 1.5 * _unit, true)
+	var clearance := maxf(radius_px, 20.0 * _unit)
+	# Keep both bars below the spread ring even while zooming.
+	var hook := player.hook
+	if hook.taut:
+		var center := c + Vector2.DOWN * (clearance + 12 * _unit)
+		for side: int in [-1, 1]:
+			var end := center + Vector2(side * 17, 0) * _unit
+			draw_line(end, end + Vector2(0, -5) * _unit, Kit.WHITE, 2.5 * _unit, true)
+			if hook.release_strength > 0.0:
+				draw_line(end, end.lerp(center, hook.release_strength), Kit.GOLD, 2.5 * _unit, true)
+	if _hover_gauge_alpha > 0.01:
+		var gauge := Rect2(c + Vector2(-29 * _unit, clearance + 22 * _unit), Vector2(58, 4) * _unit)
+		draw_hover_meter(gauge, _hover_gauge_alpha)
+	if weapon.focus != null and weapon.focus.hp > 0 and weapon.focus.kind != Target.Kind.PLATE:
+		var bar := Rect2(c + Vector2(-42 * _unit, -clearance - 20 * _unit), Vector2(84, 5) * _unit)
+		meter(bar, float(weapon.focus.hp) / weapon.focus.maximum, Kit.GOLD)
+	var hit_color := Kit.GOLD if weapon.weak else (MUTED if weapon.armored else Kit.WHITE)
+	if weapon.damage_time > 0:
+		var at := c + Vector2(clearance + 12 * _unit, -6 * _unit)
+		viewport_text(at, str(weapon.last_damage), 22, Color(hit_color, smoothstep(0.0, .12, weapon.damage_time)))
+	draw_circle(c, 4 * _unit, SHADOW, true, -1, true)
+	draw_circle(c, 2.35 * _unit, Color.WHITE, true, -1, true)
+	if weapon.obstructed:
+		stroke(c + Vector2(-5, 5) * _unit, c + Vector2(5, -5) * _unit, DANGER, 2.5 * _unit)
+	if weapon.hit_time > 0:
+		for i in range(4):
+			var d := Vector2.RIGHT.rotated(PI / 4 + i * PI / 2) * _unit
+			var tip := c + d * (21 if weapon.lethal else 14)
+			stroke(c + d * 6, tip, hit_color, 2.6 * _unit)
+			if weapon.armored and not weapon.weak:
+				stroke(tip - d.orthogonal() * 3, tip + d.orthogonal() * 3, hit_color, 2 * _unit)
 
 func mark_agent() -> void:
 	var at := pursuer.position + Vector3.UP * 3.65
 	var local := camera.to_local(at)
 	var pos := camera.unproject_position(at) if local.z < -0.01 else size * 0.5 + Vector2(local.x, 1.0).normalized() * size.length()
-	pos = pos.clamp(Vector2(32, 49), size - Vector2(32, 55))
+	pos = pos.clamp(Vector2(32, 32 * _unit + 20), size - Vector2(32, 55))
 	var warning := pursuer.phase == Target.Phase.WINDUP
-	var color := Kit.CORAL if warning else Kit.GOLD
+	var color := DANGER if warning else Kit.GOLD
 	for s: int in [-1, 1]:
 		stroke(pos + Vector2(s * 12, -7), pos, color, 4.0)
 	if warning:

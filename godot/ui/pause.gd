@@ -1,6 +1,7 @@
 extends ColorRect
 
 const Controls = preload("res://player/controls.gd")
+const Kit = preload("res://art/kit.gd")
 const Motion = preload("res://tuning/motion.gd")
 const Setup = preload("res://tuning/setup.gd")
 const DISPLAY = preload("res://art/fonts/ChakraPetch-Bold.ttf")
@@ -11,12 +12,14 @@ const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1
 const LIMITS := [0, 30, 60, 120, 144, 240]
 const QUALITY_NAMES := ["Low", "Balanced", "High"]
 enum DisplayMode { BORDERLESS, WINDOWED }
-enum PracticeMode { TRIAL, FREE, TRAVERSAL }
-const MODE_NAMES := ["Combat Trial", "Free Practice", "Traversal Trial"]
+enum PracticeMode { FREE, TRAVERSAL }
+const MODE_NAMES := ["Free Practice", "Traversal Trial"]
+# Keep the original config IDs. The retired ID 0 falls back to Free Practice.
+const SAVED_MODE_IDS := [1, 2]
 var show_ghost := true
 var show_speed := false
 var enemy_attacks := true
-const OPTIONS := ["practice_mode", "show_ghost", "show_speed", "enemy_attacks", "immortal", "unlimited", "unlimited_hover", "instant_respawn", "practice_hp",
+const OPTIONS := ["show_ghost", "show_speed", "enemy_attacks", "immortal", "unlimited", "unlimited_hover", "instant_respawn", "practice_hp",
 	"drone_hp", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale"]
 const AUDIO := ["Master", "Hitmarkers", "Weapons", "Impacts", "Movement", "Enemies", "Ambience", "Music"]
 const SETTINGS := ["distance", "shoulder",
@@ -29,7 +32,7 @@ var tune: Setup
 var controls: Controls
 var motion: Motion
 var immortal := false
-var practice_mode := PracticeMode.TRIAL
+var practice_mode := PracticeMode.FREE
 var unlimited := false
 var unlimited_hover := false
 var instant_respawn := true
@@ -62,7 +65,6 @@ var heading: Label
 var main_button := Button.new()
 var close_button := Button.new()
 var mode_choice: OptionButton
-var trial_hint: Label
 var circuit := VBoxContainer.new()
 var options := VBoxContainer.new()
 var restart := Button.new()
@@ -80,9 +82,9 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	theme.default_font_size = 19
 	theme.set_font("font", "Button", DISPLAY)
 	theme.set_font("font", "TabBar", DISPLAY)
-	theme.set_color("font_selected_color", "TabBar", Color("51eef3"))
+	theme.set_color("font_selected_color", "TabBar", Kit.GOLD)
 	theme.set_icon("unchecked", "CheckButton", switch_icon("93a6ba", 11))
-	theme.set_icon("checked", "CheckButton", switch_icon("51eef3", 31))
+	theme.set_icon("checked", "CheckButton", switch_icon(Kit.GOLD.to_html(false), 31))
 	hide()
 	if load_saved:
 		config.load(PATH)
@@ -93,8 +95,8 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 		restore(tune, "setup", key)
 	for key: String in OPTIONS:
 		restore(self, "options", key)
-	if practice_mode < 0 or practice_mode >= MODE_NAMES.size():
-		practice_mode = PracticeMode.TRIAL
+	var saved_mode := SAVED_MODE_IDS.find(config.get_value("options", "practice_mode", 0))
+	practice_mode = maxi(0, saved_mode) as PracticeMode
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	column.custom_minimum_size.x = 794
@@ -119,7 +121,6 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	mode_choice = choice(practice, "Mode", MODE_NAMES, practice_mode)
 	slider(practice, "Air steering (m/s²)", motion, "steering", 10, 65, 1)
 	check(practice, "Show horizontal speed and peak", self, "show_speed")
-	trial_hint = label(practice, "Cross the three arches or take a side route. Flank the Pursuer.")
 	practice.add_child(circuit)
 	label(circuit, "Move to start. Cross the gold gates in order. Reset to retry.")
 	check(circuit, "Race personal best ghost", self, "show_ghost")
@@ -174,7 +175,8 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	for action: String in controls.bindings:
 		var action_label: String = {
 			"Jump": "Jump / mantle", "Walk": "Precision walk", "Dodge": "Roll / air dash",
-			"Slide": "Slide / dive", "Hook": "Grapple", "Previous": "Swap weapons"
+			"Slide": "Slide / dive", "Hook": "Grapple", "Previous": "Swap weapons",
+			"Reset": "Restart course"
 		}.get(action, action)
 		label(grid, action_label)
 		var button := Button.new()
@@ -221,7 +223,6 @@ func select_mode(index: int) -> void:
 	practice_mode = index as PracticeMode
 	mode_choice.select(index)
 	options.visible = practice_mode == PracticeMode.FREE
-	trial_hint.visible = practice_mode == PracticeMode.TRIAL
 	circuit.visible = practice_mode == PracticeMode.TRAVERSAL
 
 func open(from_home: bool) -> void:
@@ -268,6 +269,7 @@ func restore(object: Object, section: String, key: String) -> void:
 func save() -> void:
 	controls.save_bindings(config)
 	config.set_value("motion", "steering", motion.steering)
+	config.set_value("options", "practice_mode", SAVED_MODE_IDS[practice_mode])
 	for key: String in SETTINGS:
 		config.set_value("setup", key, tune.get(key))
 	for key: String in OPTIONS:

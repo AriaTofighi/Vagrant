@@ -1,12 +1,14 @@
 extends RefCounted
 
 const Finish = preload("res://art/architecture.gdshader")
+const Kit = preload("res://art/kit.gd")
 const IVORY := Color("f4e7cf")
 const SHALE := Color("49526a")
 const INK := Color("24283b")
 const BRASS := Color("dc9252")
 const AMBER := Color("ffad54")
 const LENS := Color("52e8ed")
+const DECK_END_PANEL_DEPTH := .18
 
 # Build each repeated assembly once. All its finishes share one draw.
 var _material := ShaderMaterial.new()
@@ -180,8 +182,10 @@ func pylon(_parent: Node3D, base: Vector3, side: int) -> void:
 	_block(Vector3.UP * 11.16, Vector3(1.49, .085, 1.49), SHALE, .04)
 	_bake("pylon")
 
-func backstop(body: StaticBody3D) -> void:
-	if not _place("backstop", body.transform):
+func backstop(body: StaticBody3D, width: float) -> void:
+	var frame := body.transform
+	frame.basis.z *= width / 7.0
+	if not _place("backstop", frame):
 		return
 	_block(Vector3.ZERO, Vector3(1.25,6,6.98), INK,.1)
 	_block(Vector3(-.6,1.44,0), Vector3(.17,2.04,6.44), SHALE,.07)
@@ -194,9 +198,58 @@ func backstop(body: StaticBody3D) -> void:
 	_block(Vector3(-.6,2.71,0), Vector3(.24,.16,6.3), LENS,.037)
 	_bake("backstop")
 
+func hover_mount(at: Vector3) -> void:
+	if not _place("hover_mount", Transform3D(Basis.IDENTITY, at)):
+		return
+	# Keep the support inside the plate silhouette, below the scoring area.
+	_block(Vector3(0, -.11, 0), Vector3(1.43, .25, .78), IVORY, .08)
+	_block(Vector3(0, -.29, 0), Vector3(1.12, .16, .63), INK, .05)
+	_block(Vector3(0, -.39, 0), Vector3(.72, .09, .46), LENS, .035)
+	for side: int in [-1, 1]:
+		_block(Vector3(side * .47, -.10, 0), Vector3(.10, .27, .81), BRASS, .02)
+	_bake("hover_mount")
+
+func kick_panels(body: StaticBody3D) -> void:
+	if not _place("kick_panels", body.transform):
+		return
+	# Recess the dark core behind both end caps. The side panels must also
+	# stop short of the caps because both share the same outer side plane.
+	const LENGTH := 22.0
+	const CAP_DEPTH := .18
+	const PANEL_RUN := LENGTH - 2.0 * CAP_DEPTH
+	const PITCH := PANEL_RUN / 5.0
+	_block(Vector3.ZERO, Vector3(.94, 12, LENGTH - .12), INK, .085)
+	for tier in 4:
+		var y := tier * 3.0 - 4.5
+		for bay in 5:
+			_block(Vector3(0, y - .04, (bay - 2) * PITCH), Vector3(1, 2.78, PITCH - .08), SHALE, .055)
+		for side: int in [-1, 1]:
+			_block(Vector3(side * .48, y + 1.38, 0), Vector3(.055, .11, PANEL_RUN - .09), LENS, .02)
+			_block(Vector3(0, y, side * (LENGTH - CAP_DEPTH) * .5), Vector3(1, 2.92, CAP_DEPTH), IVORY, .045)
+			_block(Vector3(0, y + 1.16, side * (LENGTH * .5 - .01)), Vector3(.68, .16, .04), BRASS, .012)
+	_bake("kick_panels")
+
+func slide_frame(at: Vector3) -> void:
+	if not _place("slide_frame", Transform3D(Basis.IDENTITY, at)):
+		return
+	_block(Vector3(0, 1.70, 0), Vector3(5.6, .76, 2.6), INK, .07)
+	for side: int in [-1, 1]:
+		var x := side * 2.55
+		_block(Vector3(x, .66, 0), Vector3(.50, 1.32, 2.60), IVORY, .065)
+		_block(Vector3(x, .15, 0), Vector3(.51, .30, 2.61), SHALE, .04)
+		_block(Vector3(x, 1.19, 0), Vector3(.51, .10, 2.61), BRASS, .025)
+		_block(Vector3(0, 1.39, side * 1.3), Vector3(4.6, .085, .045), LENS, .017)
+		_block(Vector3(x, 1.70, 0), Vector3(.37, .77, 2.61), SHALE, .065)
+	_bake("slide_frame")
+
 func cover(body: StaticBody3D, size: Vector3) -> void:
+	# Run the straps across the broad face, including east-facing bays.
+	var frame := body.transform
+	if size.x < size.z:
+		size = Vector3(size.z, size.y, size.x)
+		frame.basis = frame.basis * Basis(Vector3.UP, PI / 2)
 	var key := "cover_%s" % size
-	if not _place(key, body.transform):
+	if not _place(key, frame):
 		return
 	var h := size.y
 	_block(Vector3.ZERO, size - Vector3(.06, 0, .085), INK, .11)
@@ -208,11 +261,23 @@ func cover(body: StaticBody3D, size: Vector3) -> void:
 		_block(Vector3(0, -h * .34, s * size.z * .5), Vector3(size.x - 1.64, .074, .062), INK, .018)
 	_bake(key)
 
-func deck(body: StaticBody3D, width: float, depth: float) -> void:
-	var key := "deck_%s_%s" % [width, depth]
+func deck(body: StaticBody3D, width: float, depth: float, paving: ShaderMaterial, shallow := false) -> MeshInstance3D:
+	var size := Vector3(width, 2, depth)
+	Kit.hull(body, Vector3.DOWN, size)
+	var surface := Kit.box(body, Vector3.DOWN, size, Kit.PEARL)
+	surface.material_override = paving
+	surface.set_instance_shader_parameter("deck_half", Vector2(width, depth) * .5)
+	_deck_shell(body, width, depth, shallow)
+	return surface
+
+func _deck_shell(body: StaticBody3D, width: float, depth: float, shallow: bool) -> void:
+	var key := "deck_%s_%s_%s" % [width, depth, shallow]
 	if not _place(key, body.transform):
 		return
-	_block(Vector3.DOWN * 2.72, Vector3(width - 1.2, 1.44, depth - 1.4), INK, .16)
+	if shallow:
+		_block(Vector3.DOWN * 2.4, Vector3(width - .4, .95, depth - .4), INK, .12)
+	else:
+		_block(Vector3.DOWN * 2.72, Vector3(width - 1.2, 1.44, depth - 1.4), INK, .16)
 	var runs := ceili(depth / 4.0)
 	var pitch := depth / runs
 	for side: int in [-1, 1]:
@@ -223,11 +288,23 @@ func deck(body: StaticBody3D, width: float, depth: float) -> void:
 			var z := (j + .5) * pitch - depth * .5
 			_block(Vector3(side * (edge - .255), -.57, z), Vector3(.56, 1.19, pitch - .056), IVORY, .068)
 			_block(Vector3(side * edge, -1.59, z), Vector3(.09, .69, pitch - .12), SHALE, .042)
-			_block(Vector3(side * (edge - .62), -2.53, z), Vector3(.32, 1.4, .86), SHALE, .078)
-		if is_zero_approx(body.position.y):
-			var lip := side * (depth * .5 + .01)
-			_block(Vector3(0, -.52, lip), Vector3(width - 1.3, .46, .11), INK, .045)
-			_block(Vector3(0, -.52, lip + side * .052), Vector3(width - 1.56, .096, .064), AMBER, .023)
+			if not shallow:
+				_block(Vector3(side * (edge - .62), -2.53, z), Vector3(.32, 1.4, .86), SHALE, .078)
+		# The same segmented fascia wraps both ends at every elevation.
+		# Keep it below the playing surface so flush deck joins stay clear.
+		var lip := side * depth * .5
+		var bays := maxi(1, roundi(width / 4.0))
+		var span := (width - .16) / bays
+		for j in bays:
+			var x := (j + .5 - bays * .5) * span
+			_block(Vector3(x, -.56, lip), Vector3(span - .09, 1.03, DECK_END_PANEL_DEPTH), IVORY, .071)
+			_block(Vector3(x, -1.52, lip), Vector3(span - .18, .62, .13), SHALE, .05)
+			if j == 0 or j == bays - 1:
+				_block(Vector3(x, -.55, lip + side * DECK_END_PANEL_DEPTH * .5), Vector3(1.58, .49, .09), INK, .038)
+				for s: int in [-1, 1]:
+					_block(Vector3(x + s * .33, -.55, lip + side * .14), Vector3(.53, .19, .055), AMBER, .02)
+		if shallow:
+			continue
 		for j in int(width / 2):
 			var x := -width * .5 + 1.3 + j * 2
 			var fin := Vector3(x, -3.2, side * (depth * .5 - 1.2))

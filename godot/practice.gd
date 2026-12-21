@@ -23,8 +23,6 @@ var trial: Trial
 
 signal shot_fired(shot: Weapon.Shot)
 
-enum RunState { RUNNING, VICTORY }
-
 var tune: Setup = Defaults.duplicate()
 var motion := Motion.new()
 var controls := Controls.new()
@@ -44,10 +42,6 @@ var menu := Pause.new()
 var targets: Array[Target] = []
 var pursuer: Target
 var drone: Target
-var free_practice := false
-var combat_elapsed := 0.0
-var elapsed := 0.0
-var run_state := RunState.RUNNING
 # IDs belong to this world and survive a course reset or benchmark detour.
 var _next_entity_id := 1
 var simulation_tick := 0
@@ -75,14 +69,16 @@ func _ready() -> void:
 	add_child(fx)
 	fx.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(projectiles)
-	add_target(Target.Kind.PLATE, Vector3(-5, 4, -9) if course.benchmark_runway else Vector3(-16, 0, -51))
-	add_target(Target.Kind.PLATE, Vector3(6, 4, -10) if course.benchmark_runway else Vector3(11, 0, -51))
-	add_target(Target.Kind.PLATE, Vector3(-8, 0, -37) if course.benchmark_runway else Vector3(-11, 0, -51))
+	if course.benchmark_runway:
+		add_target(Target.Kind.PLATE, Vector3(-5, 4, -9))
+		add_target(Target.Kind.PLATE, Vector3(6, 4, -10))
+		add_target(Target.Kind.PLATE, Vector3(-8, 0, -37))
+	else:
+		range_plate(course.lane_center(Course.DISTANCES.size()) + Vector3.RIGHT * 12)
 	drone = add_target(Target.Kind.DRONE, course.combat_offset + Vector3(0, 5.2, -58))
 	pursuer = add_target(Target.Kind.PURSUER, course.combat_offset + Vector3(0, 0.01, -84))
 	pursuer.arena_front = Course.ARENA_FRONT + course.combat_offset.z
 	pursuer.obstacles = course.chase_obstacles
-	pursuer.defeated.connect(finish)
 	for i in Course.DISTANCES.size():
 		var distance := Course.DISTANCES[i]
 		var at := course.lane_center(i) + Vector3.RIGHT * distance
@@ -219,6 +215,8 @@ func apply_window_mode() -> void:
 func apply_settings() -> void:
 	hud.show_speed = menu.show_speed
 	course.slide_sign.text = controls.label("Slide") + "    /    SLIDE"
+	if course.hover_sign:
+		course.hover_sign.text = controls.label("Hover") + "    /    HOVER"
 	if not automated:
 		menu.apply_audio()
 	Engine.max_fps = menu.LIMITS[menu.frame_limit]
@@ -268,21 +266,19 @@ func close_settings(to_main := false) -> void:
 		return
 	hud.show()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	if (free_practice != (menu.practice_mode == Pause.PracticeMode.FREE)
-			or (trial != null) != (menu.practice_mode == Pause.PracticeMode.TRAVERSAL)):
+	if (trial != null) != (menu.practice_mode == Pause.PracticeMode.TRAVERSAL):
 		reset()
 	elif trial:
 		trial.show_ghost = menu.show_ghost
-	elif free_practice:
+	else:
 		configure_practice()
 
 func configure_practice(restart := false) -> void:
-	hud.free_practice = free_practice
-	hud.invulnerable = free_practice and menu.immortal
-	weapon.unlimited = free_practice and menu.unlimited
-	player.hover_unlimited = free_practice and menu.unlimited_hover
-	var hp := menu.practice_hp if free_practice else tune.pursuer_health
-	var drone_hp := menu.drone_hp if free_practice else tune.drone_health
+	hud.invulnerable = not trial and menu.immortal and not automated
+	weapon.unlimited = not trial and menu.unlimited
+	player.hover_unlimited = not trial and menu.unlimited_hover
+	var hp := tune.pursuer_health if trial else menu.practice_hp
+	var drone_hp := tune.drone_health if trial else menu.drone_hp
 	restart = restart or menu.reset_targets or hp != pursuer.maximum or drone_hp != drone.maximum
 	menu.reset_targets = false
 	pursuer.maximum = hp
@@ -295,15 +291,14 @@ func update_combat() -> void:
 	# Enter the fight at the cyan edge, including a pass above the deck.
 	var depth := pursuer.arena_front - player.position.z
 	var inside := depth >= 0.0 and depth <= Course.ARENA_DEPTH and absf(player.position.x) <= Course.ARENA_WIDTH * .5
-	var enabled := not trial and (not free_practice or menu.enemy_attacks)
-	var active := enabled and (course.benchmark_runway or inside) and run_state == RunState.RUNNING
+	var enabled := not trial and menu.enemy_attacks
+	var active := enabled and (course.benchmark_runway or inside)
 	if _combat_active and not active:
 		projectiles.clear()
 		fx.audio.warning.stop()
 		drone.cancel_warning()
 		pursuer.stand_down()
 	_combat_active = active
-	hud.attacks_enabled = enabled
 	hud.combat_active = active
 
 func reset_targets() -> void:
@@ -351,7 +346,6 @@ func reset() -> void:
 	reset_requested = false
 	_retry = Transform3D.IDENTITY
 	hud.peak_speed = 0.0
-	free_practice = menu.practice_mode == Pause.PracticeMode.FREE
 	_snap_delay = 0.0
 	_preview_delay = 0.0
 	controls.clear()
@@ -359,6 +353,7 @@ func reset() -> void:
 	if menu.practice_mode == Pause.PracticeMode.TRAVERSAL:
 		if not trial:
 			trial = Trial.new()
+			trial.route.paving = course.paving
 			trial.build(self)
 		trial.show_ghost = menu.show_ghost
 		trial.reset()
@@ -380,14 +375,10 @@ func reset() -> void:
 	model.reset_physics_interpolation()
 	cam.reset_physics_interpolation()
 	fx.clear()
-	run_state = RunState.RUNNING
 	configure_practice(true)
-	elapsed = 0.0
-	combat_elapsed = 0.0
 	player.health = 100
 	player.protection = 0.5
 	hud.hurt = 0.0
-	update_clock()
 
 func reset_view() -> void:
 	cam.reset(player.position)
@@ -396,7 +387,7 @@ func reset_view() -> void:
 		cam.place()
 
 func hurt(victim: Walker, amount: int) -> void:
-	if run_state == RunState.VICTORY or (victim == player and (free_practice or automated) and menu.immortal):
+	if victim == player and not trial and menu.immortal:
 		return
 	if not victim.take_damage(amount) or victim != player:
 		return
@@ -405,17 +396,6 @@ func hurt(victim: Walker, amount: int) -> void:
 	fx.audio.play("hurt", -10, &"Enemies")
 	if victim.health == 0:
 		reset_requested = true
-
-func update_clock() -> void:
-	hud.time = elapsed
-	hud.combat_time = combat_elapsed
-	hud.victory = run_state == RunState.VICTORY
-
-func finish() -> void:
-	if free_practice or trial:
-		return
-	run_state = RunState.VICTORY
-	update_combat()
 
 func _physics_process(dt: float) -> void:
 	if at_home or menu.visible:
@@ -439,16 +419,13 @@ func step_local(cmd: Command, dt: float) -> void:
 	if player.low != was_low:
 		cam.fit_posture(player, tune, 0.0)
 	cmd.view = Transform3D(cam.aim, cam.global_position)
-	if free_practice and menu.instant_respawn:
+	if not trial and menu.instant_respawn:
 		for enemy: Target in [drone, pursuer]:
 			if enemy.hp == 0:
 				enemy.reset()
 				enemy.reset_physics_interpolation()
 	if trial:
 		trial.begin_step(cmd, model)
-	var timed := not trial and not free_practice and run_state == RunState.RUNNING
-	if timed:
-		elapsed += dt
 	hud.hurt = maxf(0.0, hud.hurt - dt)
 	for body in players:
 		body.protection = maxf(0, body.protection - dt)
@@ -472,8 +449,7 @@ func step_local(cmd: Command, dt: float) -> void:
 	if not trial and player.is_on_floor():
 		_retry = course.retry_at(player.position, _retry)
 	# Keep deep grapples available on the outer island routes.
-	var nearby := player.position.x > -84 and player.position.x < 52 and player.position.z < 16
-	var quick := nearby and _retry != Transform3D.IDENTITY
+	var quick := course.near_course(player.position) and _retry != Transform3D.IDENTITY
 	var fall_limit := Course.RETRY_HEIGHT if quick else Course.RESET_HEIGHT
 	if player.position.y < fall_limit and not player.hook.deployed:
 		player.reset()
@@ -508,6 +484,8 @@ func step_local(cmd: Command, dt: float) -> void:
 	fx.advance_tracers(dt, cam.global_position)
 	fire_weapon(cmd, dt)
 	hud.track_hover(dt)
+	course.contacts(player.position, pursuer.position if pursuer.visible else Vector3.DOWN * 100,
+		model.sole_center(0), model.sole_center(1))
 	if trial:
 		return
 	update_combat()
@@ -516,8 +494,6 @@ func step_local(cmd: Command, dt: float) -> void:
 		if enemy.kind == Target.Kind.PLATE:
 			enemy.fade_plate(cam, player.chest())
 	projectiles.tick(dt)
-	if timed and _combat_active and pursuer.awake:
-		combat_elapsed += dt
 	for bolt in projectiles.bolts:
 		if bolt.ttl <= 0:
 			continue
@@ -525,9 +501,6 @@ func step_local(cmd: Command, dt: float) -> void:
 		var along := offset.dot(bolt.velocity)
 		if along <= 0 and along > -dt * bolt.velocity.length_squared() and offset.length_squared() < 12:
 			fx.audio.crossfire(bolt.position)
-	update_clock()
-	course.contacts(player.position, pursuer.position if pursuer.visible else Vector3.DOWN * 100,
-		model.sole_center(0), model.sole_center(1))
 
 func present_movement(cmd: Command, dt: float) -> void:
 	if player.hook.released:

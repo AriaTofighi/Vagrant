@@ -1,6 +1,9 @@
 extends Node3D
 
 const Kit = preload("res://art/kit.gd")
+const Architecture = preload("res://art/architecture.gd")
+var paving: ShaderMaterial
+var _architecture := Architecture.new()
 const DISPLAY = preload("res://art/fonts/ChakraPetch-Bold.ttf")
 # Keep the circuit outside the range of the arena camera and grapple.
 const START := Vector3(800, 4, 0)
@@ -55,6 +58,7 @@ func _ready() -> void:
 	_mark_turn(Vector3(0, 0, -140), Vector3.RIGHT)
 	_mark_turn(Vector3(112, 3.4, -140), Vector3.BACK)
 	_mark_turn(Vector3(112, 0, 0), Vector3.LEFT)
+	_architecture.finish(self)
 
 func _block(at: Vector3, size: Vector3, tint: Color) -> StaticBody3D:
 	var block := StaticBody3D.new()
@@ -65,15 +69,11 @@ func _block(at: Vector3, size: Vector3, tint: Color) -> StaticBody3D:
 	return block
 
 func _deck(x: float, z: float, width: float, depth: float, y := 0.0) -> void:
-	var at := Vector3(x, y, z)
-	var base := _block(at + Vector3.DOWN, Vector3(width, 2, depth), Kit.PEARL)
-	Kit.box(base, Vector3.DOWN * 1.4, Vector3(width - .4, .95, depth - .4), Kit.INK)
-	var long_x := width > depth
-	var edge := Vector3(width - .6, .018, .14) if long_x else Vector3(.14, .018, depth - .6)
-	for side in [-1, 1]:
-		var offset := Vector3.BACK * (depth * .5 - .42) if long_x else Vector3.RIGHT * (width * .5 - .42)
-		Kit.box(self, at + offset * side, edge, Kit.COPPER)
-		Kit.box(self, at + offset * side + Vector3.DOWN * 2, edge + Vector3(.04, .22, .04), Kit.CYAN, 1.1)
+	var body := StaticBody3D.new()
+	add_child(body)
+	body.position = Vector3(x, y, z)
+	# Keep the timed route's original two-metre collision slab.
+	_architecture.deck(body, width, depth, paving, true)
 
 func _wall(at: Vector3, reverse: bool) -> void:
 	var wall := _block(at + Vector3.UP * 4, Vector3(30, 8, 1), Kit.STEEL)
@@ -109,7 +109,7 @@ func _mark_turn(at: Vector3, forward: Vector3) -> void:
 	for i in range(-1, 2):
 		for side in [-1, 1]:
 			var mark := Kit.box(self, at + frame * Vector3(side * .88, .025, i * 2.6),
-				Vector3(2.6, .03, .44), Kit.INK)
+				Vector3(2.6, .03, .44), Kit.GOLD, .85)
 			mark.basis = frame * Basis(Vector3.UP, -.8 * side)
 
 func _gate(i: int) -> void:

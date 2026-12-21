@@ -3,8 +3,7 @@ extends VBoxContainer
 const Benchmark = preload("res://tools/benchmark.gd")
 const DISPLAY = preload("res://art/fonts/ChakraPetch-Bold.ttf")
 const MUTED := Color("b5c5d9")
-const CYAN := Color("51eef3")
-const GOLD := Color("ffc576")
+const Kit = preload("res://art/kit.gd")
 signal back
 signal again
 
@@ -26,9 +25,9 @@ func _init(run: Benchmark) -> void:
 
 	var rates := HBoxContainer.new()
 	add_child(rates)
-	rate(rates, "AVERAGE FPS", run.average_fps(), CYAN)
+	rate(rates, "AVERAGE FPS", run.average_fps(), Kit.GOLD)
 	rate(rates, "1% LOW", run.wall.low_fps(.01), Color.WHITE)
-	rate(rates, "0.1% LOW", run.wall.low_fps(.001), GOLD)
+	rate(rates, "0.1% LOW", run.wall.low_fps(.001), Color.WHITE)
 	add_child(HSeparator.new())
 
 	var table := GridContainer.new()
@@ -37,7 +36,7 @@ func _init(run: Benchmark) -> void:
 	add_child(table)
 	for heading: String in ["FRAME TIMES (ms)", "Mean", "Median", "P95", "P99"]:
 		cell(table, heading, MUTED)
-	timing(table, "Total frame", run.wall, CYAN)
+	timing(table, "Total frame", run.wall, Kit.GOLD)
 	timing(table, "CPU · viewport", run.cpu)
 	timing(table, "GPU · viewport", run.gpu)
 	timing(table, "Simulation", run.simulation)

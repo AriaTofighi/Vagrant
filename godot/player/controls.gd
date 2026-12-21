@@ -32,7 +32,8 @@ func restore_bindings(config: ConfigFile) -> void:
 	var saved := {}
 	if config.has_section("keys_v2"):
 		for action: String in DEFAULTS:
-			saved[action] = config.get_value("keys_v2", action, DEFAULTS[action])
+			if config.has_section_key("keys_v2", action):
+				saved[action] = config.get_value("keys_v2", action)
 	elif config.has_section("keys"):
 		# The previous version wrote every default to disk. Migrate only edits.
 		var old := {"Sprint": KEY_SHIFT, "Ground roll": KEY_C, "Dive": KEY_CTRL,

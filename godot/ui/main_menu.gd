@@ -3,7 +3,6 @@ extends Control
 const Kit = preload("res://art/kit.gd")
 const Pause = preload("res://ui/pause.gd")
 const DESCRIPTIONS := [
-	"Defeat the Pursuer against the clock.",
 	"Explore the arena and set up your own drills.",
 	"Race through ten gates to beat your best time.",
 ]
@@ -118,7 +117,7 @@ func _layout() -> void:
 			var button: Button = group[i]
 			button.position = Vector2(_left, top + i * 75 * _unit).round()
 			button.size = Vector2(404, 62) * _unit
-	_detail.position = Vector2(_left, top + 320 * _unit).round()
+	_detail.position = Vector2(_left, top + (75 * _modes.size() + 20) * _unit).round()
 	_detail.add_theme_font_size_override("font_size", maxi(15, roundi(21 * _unit)))
 	queue_redraw()
 

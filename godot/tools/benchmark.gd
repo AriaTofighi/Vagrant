@@ -59,7 +59,14 @@ func _init(arena: Practice) -> void:
 	game = arena
 	game.set_physics_process(false)
 	game.set_process_input(false)
-	game.menu.practice_mode = Practice.Pause.PracticeMode.TRIAL
+	# Keep saved Free Practice options out of the reference route.
+	game.menu.select_mode(Practice.Pause.PracticeMode.FREE)
+	game.menu.enemy_attacks = true
+	game.menu.instant_respawn = false
+	game.menu.unlimited = false
+	game.menu.unlimited_hover = false
+	game.menu.practice_hp = game.tune.pursuer_health
+	game.menu.drone_hp = game.tune.drone_health
 	game.menu.immortal = true
 	game.menu.vsync = false
 	game.menu.frame_limit = 0
@@ -74,7 +81,6 @@ func _init(arena: Practice) -> void:
 	game.tune.swing_acceleration = 0.0
 	game.tune.swing_drag_threshold = 60.0
 	game.apply_settings()
-	game.hud.invulnerable = false
 	game.tune.distance = 5
 	game.tune.shoulder = .78
 	game.tune.fov = 85
