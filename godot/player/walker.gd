@@ -16,6 +16,8 @@ const MANTLE_REACH := 1.65
 const MIN_MANTLE_SPEED := 10.0
 const MAX_MANTLE_LIFT := 18.0
 const VAULT_GRACE := 0.15
+const DASH_PITCH_START := deg_to_rad(6.0)
+const DASH_PITCH_FULL := deg_to_rad(45.0)
 enum Jump { NONE, GROUND, AIR, WALL }
 enum Mode { GROUND, AIR, ROLL, SLIDE, DASH, DIVE, MANTLE }
 enum Vault { NONE, HOP, SLIDE }
@@ -30,6 +32,7 @@ var dash_started := false
 var dash_ready := true
 var dash_time := 0.0
 var dash_direction := Vector3.ZERO
+var dash_climb := 0.0
 var mantling: bool:
 	get: return mode == Mode.MANTLE
 var mantle_target: Vector3:
@@ -133,6 +136,7 @@ func reset() -> void:
 	dash_started = false
 	sprinting = false
 	dash_time = 0.0
+	dash_climb = 0.0
 	roll_started = false
 	roll_cancelled = false
 	roll_time = 0.0
@@ -348,6 +352,19 @@ func _dash_carry(flat: Vector3, direction: Vector3, motion: Motion) -> float:
 	var fraction := lerpf(motion.dash_side_carry, 1.0, maxf(0.0, alignment))
 	return flat.length() * fraction * smoothstep(-1.0, 0.0, alignment)
 
+func _dash_climb_factor(direction: Vector3, cmd: Command) -> float:
+	if diving:
+		return 0.0
+	var aim_forward := -cmd.view.basis.z
+	var pitch := asin(clampf(aim_forward.y, -1.0, 1.0))
+	var elevation := clampf((pitch - DASH_PITCH_START) / (DASH_PITCH_FULL - DASH_PITCH_START), 0.0, 1.0)
+	if elevation <= 0.0:
+		return 0.0
+	# Only forward and forward-diagonal dashes pitch upward. Sideways and
+	# backward dashes stay flat so evasive dodges never launch upward.
+	var forward := Vector3.FORWARD.rotated(Vector3.UP, cmd.yaw)
+	return elevation * smoothstep(0.0, 0.7, direction.dot(forward))
+
 func _track_hops(grounded: bool, dt: float) -> void:
 	# A few late ticks at touchdown must not bypass the repeat-jump friction.
 	if dash_started or jump_number == Jump.WALL or hook.taut:
@@ -471,6 +488,7 @@ func try_mantle(normal: Vector3, approach: Vector3, wish := Vector3.ZERO) -> voi
 	_wall_grace = 0.0
 	_jump_buffer = 0.0
 	dash_time = 0.0
+	dash_climb = 0.0
 	# A valid climb takes over without a timed release bonus.
 	if hook.deployed:
 		velocity = approach
@@ -627,17 +645,20 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			var rate := motion.hop_friction * (hop_count - 1)
 			flat = flat.limit_length(limit + excess_speed * exp(-rate * dt))
 	if dash_started:
-		# A small lift arrests a fall. Never stack it on top of an ascending jump.
-		velocity.y = maxf(velocity.y, motion.dash_lift)
 		dash_direction = wish.normalized()
 		if dash_direction.is_zero_approx():
 			dash_direction = Vector3.FORWARD.rotated(Vector3.UP, cmd.yaw)
 			if was_attached and flat.length() > 0.1:
 				dash_direction = flat.normalized()
+		dash_climb = _dash_climb_factor(dash_direction, cmd)
+		var lift := lerpf(motion.dash_lift, maxf(motion.dash_lift, motion.dash_climb), dash_climb)
+		# Arrest a fall or climb along an upward aim. Never stack onto an ascending jump.
+		velocity.y = maxf(velocity.y, lift)
 		dash_time = motion.dash_duration
-		# The dash can spend only its own burst during recovery.
+		# Trade part of the dash's own burst for upward climb without cutting faster carried momentum.
+		var burst := motion.dash_speed * lerpf(1.0, motion.dash_climb_horizontal, dash_climb)
 		var carried := _dash_carry(flat, dash_direction, motion)
-		var entry := maxf(motion.dash_speed, carried)
+		var entry := maxf(burst, carried)
 		_dash_excess = maxf(0.0, entry - maxf(dash_exit, carried))
 		flat = dash_direction * entry
 	elif dash_time > 0:
@@ -645,8 +666,10 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		var loss := _dash_excess * minf(dt, dash_time) / motion.dash_duration
 		flat -= dash_direction * minf(loss, maxf(0.0, flat.dot(dash_direction) - dash_exit))
 		dash_time = maxf(0.0, dash_time - dt)
-		if mode == Mode.DASH and dash_time == 0.0:
-			mode = Mode.AIR
+		if dash_time == 0.0:
+			dash_climb = 0.0
+			if mode == Mode.DASH:
+				mode = Mode.AIR
 	velocity.x = flat.x
 	velocity.z = flat.z
 	if not grounded or takeoff:
@@ -711,6 +734,7 @@ func land() -> void:
 	hook.land()
 	dash_ready = true
 	dash_time = 0.0
+	dash_climb = 0.0
 
 func steer(flat: Vector3, wish: Vector3, strength: float, speed: float, dt: float) -> Vector3:
 	if wish.is_zero_approx():

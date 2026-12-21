@@ -386,7 +386,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 		_inertia = Vector3.ZERO
 		_time = 0.0
 	_time += dt
-	boosters.update_jets(body.hook.boost_power, _time)
+	boosters.update_jets(maxf(body.hook.boost_power, smoothstep(0.0, 0.17, body.dash_time)), _time)
 	_dash.advance(body, basis, firing, dt)
 	var roll := _dash.roll
 	var dash := _dash.weight

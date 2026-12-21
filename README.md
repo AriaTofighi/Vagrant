@@ -83,7 +83,7 @@ The six-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern
 
 During a swing, use W to accelerate when facing forward. Turn to look back and use S to continue in the same direction. Space stays available for a mantle. A dash from a swing requires a fresh grapple input to catch again.
 
-After release, use W+A or W+D to turn in the air at high speed. Press Shift with a direction to turn more sharply. A sideways air dash carries 88% of your horizontal speed or gives you the normal dash burst, whichever is faster.
+After release, use W+A or W+D to turn in the air at high speed. Press Shift with a direction to turn more sharply. Look upward on a forward or forward-diagonal air dash to climb toward higher grapple angles while trading a portion of the flat dash burst; sideways and backward dashes stay level. A sideways air dash carries 88% of your horizontal speed or gives you the normal dash burst, whichever is faster.
 
 Keep steering through touchdown to turn while you slow down. Pull back to brake. At a ledge, move toward the lip and press Space to climb. If the ledge is too high or the path is blocked, you can still kick off the wall.
 

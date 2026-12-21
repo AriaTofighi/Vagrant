@@ -74,6 +74,7 @@ var roll := Transform3D.IDENTITY
 var _direction := Vector3.FORWARD
 var _yaw := 0.0
 var _unfold := 0.0
+var _climb := 0.0
 
 func sample(keys: Array[Vector3]) -> Vector3:
 	var last := keys.size() - 1
@@ -106,12 +107,14 @@ func advance(body: Walker, facing: Basis, firing: bool, dt: float) -> void:
 		aimed = false
 		curl = 0.0
 		brace = 0.0
+		_climb = 0.0
 		return
 	if body.roll_started or body.dash_started:
 		ground = body.roll_started
 		_contact = INF
 		time = 0.0
 		aimed = false
+		_climb = 0.0 if ground else body.dash_climb
 		_direction = body.roll_direction if ground else body.dash_direction.slide(Vector3.UP).normalized()
 		if _direction.is_zero_approx():
 			_direction = -facing.z
@@ -136,7 +139,7 @@ func advance(body: Walker, facing: Basis, firing: bool, dt: float) -> void:
 		air_pose.y = -trail.x * deg_to_rad(air_pose.y)
 		var hip_turn := -0.72 if trail.z > 0.0 else 0.78
 		air_pose.y *= lerpf(1.0, hip_turn, diagonal)
-		dive = smoothstep(0.0, 3.6, time) * (1.0 - smoothstep(4.0, 11.0, time))
+		dive = smoothstep(0.0, 3.6, time) * (1.0 - smoothstep(4.0, 11.0, time)) * lerpf(1.0, 0.5, _climb)
 		air_pose.z = lerpf(deg_to_rad(air_pose.z), -0.68 * dive, maxf(trail.z, 0.0))
 		if trail.z > 0.0:
 			air_pose.z = lerpf(air_pose.z, -0.60 * dive, diagonal)
