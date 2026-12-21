@@ -24,6 +24,7 @@ var _distance := 5.0
 var _probe := SphereShape3D.new()
 var _pivot := Vector3.ZERO
 var _shoulder := 0.0
+var _shoulder_room := 1.0
 var _roll := 0.0
 var _skim_time := 0.0
 var _skim_side := 0.0
@@ -56,6 +57,7 @@ func reset(at: Vector3) -> void:
 	_magnification = 1.0
 	_last_velocity = Vector3.ZERO
 	_distance = 5.0
+	_shoulder_room = 1.0
 	eye = at + Vector3.UP * 1.65
 	_duck = 0.0
 	_pivot = at + Vector3.UP * PIVOT_HEIGHT
@@ -191,11 +193,17 @@ func fit_posture(body: Walker, tune: Setup, dt: float) -> void:
 	var space := get_world_3d().direct_space_state
 	_pivot = eye.lerp(_pivot, space.cast_motion(query)[0])
 	query.transform = Transform3D(Basis.IDENTITY, _pivot)
-	query.motion = camera_arm(tune.shoulder, tune.distance)
+	# Slide the lens inward beside a wall before shortening the whole boom.
+	# Sweep the final arm as well, so a corner behind the player still blocks it.
+	query.motion = aim.x * tune.shoulder
+	var room := space.cast_motion(query)[0] if absf(tune.shoulder) > .001 else 1.0
+	_shoulder_room = minf(room, _shoulder_room + dt * 5.0)
+	var offset := tune.shoulder * _shoulder_room
+	query.motion = camera_arm(offset, tune.distance)
 	var clearance := tune.distance * space.cast_motion(query)[0]
 	if clearance <= _distance:
 		_distance = clearance
 	else:
 		_distance = minf(_distance + dt * 9.0, lerpf(_distance, clearance, 1.0 - exp(-dt * 10.0)))
-	_shoulder = tune.shoulder * _distance / tune.distance
+	_shoulder = offset * _distance / tune.distance
 	place()

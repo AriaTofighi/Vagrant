@@ -446,14 +446,19 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 	_slide.advance(body, basis, travel, dt, _dive.landed, busy)
 	var slide := _slide.weight
 	var dive := _dive.weight
-	_wall.advance(body, basis, dt, maxf(maxf(dash, _mantle), maxf(slide, dive)))
+	_wall.advance(body, basis, dt, maxf(maxf(dash, _mantle), maxf(slide, dive)), busy)
 	var skim := _wall.skim
 	_skim_hand = skim * (1.0 - busy)
+	var brace := _wall.weight
+	var wall_turn := _wall.frame.get_euler().y
+	var wall_carry := brace * (1.0 - busy)
 	var gait := _run * (1.0 - _hang) * (1.0 - dash) * (1.0 - slide) * (1.0 - _tuck)
 	var free_run := gait * (1.0 - _reach)
 	_running.advance(_stride_direction, gait, aiming or reaching, dt)
 	var legs_yaw := _running.legs
 	var chest_yaw := _running.chest
+	legs_yaw = lerp_angle(legs_yaw, wall_turn + 1.44 * _wall.away, brace)
+	chest_yaw = lerp_angle(chest_yaw, wall_turn + .55 * _wall.away, wall_carry)
 	var step_direction := _stride_direction.rotated(Vector3.UP, -legs_yaw)
 	var drive := free_run * maxf(0.0, -step_direction.z) * (1.0 - 0.62 * shoulder_aim)
 	var shoulder_weight := free_run * (1.0 - shoulder_aim)
@@ -498,6 +503,8 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 	belt.position = Vector3(turn * 0.082, lerpf(height, dash_height, dash), 0)
 	belt.position += Vector3.LEFT.rotated(Vector3.UP, hip_turn) * sway
 	belt.position += _slide.hip_shift * slide * (1.0 - dash)
+	belt.position += _wall.frame * Vector3((.25 - .035 * _wall.compression) * _wall.away,
+		-.075 - .09 * _wall.compression + .025 * _wall.extension, .015) * brace
 	belt.position += (_wall.skim_away * .12 + Vector3.DOWN * .065) * skim
 	var tilt := -0.92 * maxf(0.0, _dash.trail.z) * _dash.dive * air
 	tilt -= _dive.pitch * dive
@@ -527,6 +534,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 	var dive_lean := _dive.pitch + .18 - .16 * _dive.brace
 	lean -= lerpf(dive_lean, minf(.75, dive_lean), raised_weight) * dive
 	lean = lerpf(lean, dash_lean, dash)
+	lean = lerpf(lean, -.22 - .11 * _wall.compression, wall_carry)
 	lean -= (0.25 + 0.38 * _press - 0.34 * _step_over) * _mantle
 	lean = lerpf(lean, -.54 + .27 * raised_weight, maxf(_tuck, _swing_over))
 	lean = lerpf(lean, .38 * _wall.skim_forward.z, skim * (1.0 - .7 * busy))
@@ -542,6 +550,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 	var bank := -clampf(across * 0.009, -0.32, 0.32) * (1.0 - shoulder_aim * gait)
 	bank += -0.035 * weight + 0.125 * rock + _flinch * 0.15
 	bank += sprint_bank
+	bank = lerpf(bank, (.33 - .32 * _wall.extension) * _wall.away, wall_carry)
 	bank = lerpf(bank, -.48 * _wall.skim_away.x, skim * (1.0 - .66 * busy))
 	# The rifle stays on the right shoulder when the feet kick left.
 	var twist := minf(turn * 0.29, -0.36 * air)
@@ -564,6 +573,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 	nod -= .23 * dive * (1.0 - raised_weight) * (1.0 - _dive.brace)
 	nod -= .16 * slide * (1.0 - raised_weight)
 	var look := _running.look_yaw(chest_turn, dt)
+	look = lerp_angle(look, wall_turn - .54 * _wall.away, wall_carry)
 	helmet.rotation = Vector3(lerpf(nod, 0.43 - 1.63 * _dash.curl, dash - air),
 		look + 0.035 * breath + 0.21 * _dash.curl + turn * 0.13, torso.rotation.z * (0.65 - 0.36 * free_run))
 	var lowered := (1.0 - raised_weight) * 0.09
@@ -591,6 +601,10 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 		var socket := Vector3(side * 0.106, 0.24, 0)
 		var shoulder := Vector3(0, 0.035 * swing + 0.065 * shoulder_drive + side * 0.31 * _dash.curl,
 			0.022 * weight + side * 0.18 * _dash.curl)
+		if i == _wall.limb:
+			var lift := _wall.hand * (1.0 - _wall.release)
+			shoulder.z += side * .58 * lift
+			socket.y += .035 * lift
 		clavicles[i].transform = torso.transform * Transform3D(Basis.from_euler(shoulder), socket)
 	var stock_position := torso.transform * Vector3(0.182, 0.217, 0.016)
 	gun.position = gun.position.lerp(stock_position + gun.basis.z * setback, gait)
@@ -615,6 +629,13 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 	if body.low and firing:
 		pad.y = minf(pad.y, body.chest().y - body.global_position.y)
 	gun.position = gun.position.lerp(pad + gun.basis.z * setback * .55, mount)
+	if wall_carry > 0.0:
+		# Keep the barrel outside the planted arm and clear of the wall.
+		var holding := 1 - _wall.limb
+		var carry_frame := _wall.frame * Basis.from_euler(Vector3(-.46, -.21 * _wall.away, -.23 * _wall.away))
+		var carry_grip := shoulder_position(holding) + _wall.frame * Vector3(.075 * _wall.away, -.25, -.27)
+		var carry_pose := Transform3D(carry_frame, carry_grip - carry_frame * GRIPS[holding])
+		gun.transform = gun.transform.interpolate_with(carry_pose, wall_carry)
 	if loading.weight > 0.0:
 		var grip := gun.transform * GRIPS[1]
 		var cant := Vector3(.68, -.31, loading.cant * .78) * loading.weight
@@ -939,6 +960,15 @@ func pose_leg(i: int, travel: Vector3, gait: float, stride_scale: float, grounde
 		foot = foot.lerp(ankle, _slide.weight)
 		boot_frame = boot_frame.slerp(frame, _slide.weight)
 		toe_pose.basis = toe_pose.basis.slerp(Basis.IDENTITY, _slide.weight)
+	var lead_leg := i == _wall.limb
+	var plant_weight := _wall.weight * (1.0 if lead_leg else _wall.trail)
+	if plant_weight > 0.0:
+		foot = foot.lerp(_wall.ankle(lead_leg), plant_weight)
+		var bend := Vector3(-.85 * _wall.away, .68, .22 if lead_leg else -.22)
+		pole = pole.lerp(_wall.frame * bend, plant_weight)
+		heading = heading.slerp(_wall.frame * Basis(Vector3.UP, PI * .5 * _wall.away), plant_weight)
+		boot_frame = boot_frame.slerp(_wall.boot(), plant_weight)
+		toe_pose.basis = toe_pose.basis.slerp(Basis.IDENTITY, plant_weight)
 	if _wall.skim > 0.0:
 		var near_wall := i == _wall.skim_limb
 		var stride_axis := _wall.skim_forward
@@ -953,6 +983,13 @@ func pose_leg(i: int, travel: Vector3, gait: float, stride_scale: float, grounde
 		toe_pose.basis = toe_pose.basis.slerp(Basis.IDENTITY, _wall.skim)
 	boots[i].position = solve_leg(i, hip, foot, pole, heading)
 	boots[i].basis = boot_frame
+	if plant_weight > 0.0:
+		# Align the shin guard with the toe without changing either joint.
+		var up := shins[i].basis.y.normalized()
+		var forward := -boot_frame.z.slide(up)
+		if forward.length_squared() > .01:
+			var aligned := Basis.looking_at(forward.normalized(), up)
+			shins[i].basis = shins[i].basis.orthonormalized().slerp(aligned, plant_weight)
 	if _dash.weight > 0 and _dash.ground:
 		_dash.roll_leg(i, thighs[i], shins[i], boots[i])
 	# Keep the sole above the floor as the stride resumes after a landing or roll.
@@ -1006,6 +1043,9 @@ func fit_step(hip: Vector3, foot: Vector3, clearance: float, roll: Vector3, cont
 func sole_center(i: int) -> Vector3:
 	return boots[i].to_global((HEEL + BALL) * 0.5)
 
+func wall_sole() -> Vector3:
+	return toes[_wall.limb].to_global(TOE_TIP)
+
 func shoulder_position(i: int) -> Vector3:
 	return clavicles[i].transform * Vector3(-0.149 if i == 0 else 0.149, 0.015, 0)
 
@@ -1047,6 +1087,20 @@ func pose_arm(i: int, cable_direction: Vector3, free_run: float, carry_weight: f
 	var elbow_swing := sin(stride + 0.16)
 	pole.x += carry_weight * (0.18 * elbow_swing if i == 0 else 0.83 - 0.40 * elbow_swing)
 	pole = clavicles[i].basis * pole
+	if i == _wall.limb and _wall.hand > 0.0:
+		# Open the arm in front of the chest. A straight blend to the
+		# opposite grip would pull the wrist through the ribs on push-off.
+		var reach := shoulder + _wall.frame * Vector3(.09 * side, -.09, -.43)
+		var high := _wall.palm
+		var span := (high - shoulder).slide(Vector3.UP).length_squared()
+		var length := .586 - .012 * _wall.compression
+		high.y = shoulder.y + sqrt(maxf(0.0, length * length - span))
+		var target := high.lerp(reach, _wall.release)
+		var swing := 4.0 * _wall.hand * (1.0 - _wall.hand)
+		wrist = wrist.lerp(target, _wall.hand) + _wall.frame * Vector3(side * (.035 + .125 * _wall.release), 0, -.20) * swing
+		var bend := Vector3(.12 * _wall.away, .04, -.44).lerp(Vector3(.35 * side, -.65, -.16), _wall.release)
+		pole = pole.lerp(_wall.frame * bend, _wall.hand)
+		pole += _wall.frame.x * _wall.away * swing * (1.0 - _wall.release) * .85
 	if i == 0 and _skim_hand > 0.0:
 		wrist = wrist.lerp(shoulder + _wall.skim_hand(), _skim_hand)
 		pole = pole.lerp(Vector3(-.68, -.4, .25), _skim_hand)
@@ -1062,6 +1116,13 @@ func pose_arm(i: int, cable_direction: Vector3, free_run: float, carry_weight: f
 	# Blend rotations only. A rolled weapon and a nearly straight arm can
 	# accumulate enough scale error to invalidate the quaternion conversion.
 	gloves[i].basis = grip_frame.orthonormalized().slerp(forearms[i].basis.orthonormalized(), free)
+	if i == _wall.limb and _wall.weight > 0.0:
+		# The glove mesh points down its local Y axis. Follow the forearm
+		# through the release instead of folding the wrist back to face the wall.
+		var plant := _wall.frame * Basis(Vector3.BACK, -PI * _wall.away)
+		var aligned := Basis(Quaternion(plant.y, forearms[i].basis.y.normalized())) * plant
+		aligned = aligned.slerp(plant, _wall.hand * (1.0 - _wall.release) * .82)
+		gloves[i].basis = gloves[i].basis.slerp(aligned, _wall.weight * (1.0 - _shooting))
 
 func streamers(v: Vector3, speed: float) -> void:
 	scarf.clear_surfaces()

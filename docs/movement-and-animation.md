@@ -51,6 +51,14 @@ The sprint covers about 7.34 m per cycle. That distance sets the speed of the ba
 
 Raise the barrel on the trigger tick. Allow about 0.1 s for the chest to turn. The pose holds aim for at least 0.10 s on input. A shot sets the hold to 0.15 s for the carbine or 0.54 s for the shotgun. Check these timers if the gun drops between shots.
 
+## Wall contact and release
+
+The [walker](../godot/player/walker.gd) checks the next jump window after movement. A nearby wall can permit a kick before the boot touches it. The key prompt follows that window. Only a surface within 4.5 cm of the capsule can slow the descent. Upward speed and travel along the wall stay independent of the brake.
+
+The [wall pose](../godot/player/wall_pose.gd) raises the near arm above the shoulder. The hips turn toward the wall and the knees bend together. Both boots press into the surface at the toes, with a 5 cm height difference. The pose keeps the same lead side if the camera turns. Separate checks at the glove and second boot detect short ledges and corners. The hand returns to the weapon for aiming or reloading. Both legs extend on release. The kick applies immediately, even if the player jumps before the pose settles.
+
+For review, approach both sides of the kick wall and a diagonal face. Turn the camera during descent, fire, kick and grapple. Check the boot against the dust trail. Check that the prompt goes away after the kick and that a passing grapple does not slow down.
+
 ## Advanced movement poses
 
 Use the [Practice controls](../README.md#advanced-movement) and compare the pose with the move name above the health bar. F3 keeps the latest result. The movement code determines success. The rig can start to prepare for a vault while the player is still climbing.

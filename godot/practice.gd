@@ -432,6 +432,9 @@ func present_movement(cmd: Command, dt: float) -> void:
 		fx.audio.play("step", -18 if player.sprinting else -23)
 	var contact := model.sole_center(foot) if step else player.global_position
 	fx.dust.contact(player, contact, player.sliding, step and not cmd.walk, dt)
+	var descent := -player.get_position_delta().y if player.wall_distance > 0.0 else 0.0
+	if descent > 0.0:
+		fx.dust.scrape(model.wall_sole(), player.kick_normal, descent)
 
 func pose_local(dt: float, firing: bool, zooming := false) -> void:
 	model.fade_near_camera(cam.position.distance_to(player.chest()))

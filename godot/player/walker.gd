@@ -59,6 +59,9 @@ var _grace := 0.0
 var _wall_grace := 0.0
 var _wall_normal := Vector3.ZERO
 var _last_wall := Plane()
+# The kick window includes grace and near misses. Only a planted boot brakes.
+var kick_normal := Vector3.ZERO
+var wall_distance := 0.0
 var push_normal := Vector3.ZERO
 var _jump_buffer := 0.0
 var hop_count := 0
@@ -79,6 +82,7 @@ var _vault_grace := 0.0
 var _shape := CollisionShape3D.new()
 var _capsule := CapsuleShape3D.new()
 var _wall_probe := SphereShape3D.new()
+var _wall_query := PhysicsShapeQueryParameters3D.new()
 
 func _ready() -> void:
 	collision_layer = 8
@@ -87,6 +91,7 @@ func _ready() -> void:
 	floor_constant_speed = true
 	_capsule.radius = 0.4
 	_wall_probe.radius = _capsule.radius + 0.28
+	_wall_query.shape = _wall_probe
 	_capsule.height = HEIGHT
 	_shape.position.y = HEIGHT * 0.5
 	_shape.shape = _capsule
@@ -107,6 +112,8 @@ func reset() -> void:
 	_grace = 0.0
 	_wall_grace = 0.0
 	_wall_normal = Vector3.ZERO
+	kick_normal = Vector3.ZERO
+	wall_distance = 0.0
 	push_normal = Vector3.ZERO
 	_last_wall = Plane()
 	_jump_buffer = 0.0
@@ -140,6 +147,8 @@ func reset() -> void:
 func movement_label() -> String:
 	if pump_strength > 0.0:
 		return "Swing pump"
+	if wall_distance > 0.0:
+		return "Wall slide" if velocity.y < 0.0 else "Wall brace"
 	match mode:
 		Mode.MANTLE: return "Mantle"
 		Mode.DASH: return "Air dash"
@@ -358,17 +367,15 @@ func usable_wall(normal: Vector3) -> bool:
 	# A second kick requires another wall or a landing. Ignore seams in one face.
 	return _last_wall.normal.dot(normal) < 0.95 or absf(_last_wall.distance_to(global_position)) > 1.0
 
-func jump_wall_normal() -> Vector3:
-	var normal := _wall_normal if _wall_grace > 0.0 else Vector3.ZERO
+func jump_wall_normal(ahead := 0.0) -> Vector3:
+	var normal := _wall_normal if _wall_grace > ahead else Vector3.ZERO
 	if normal.is_zero_approx():
 		# Each contact pair gives a point on the probe and one on the wall.
 		# Their separation points out of the wall, including on diagonal faces.
 		var space := get_world_3d().direct_space_state
-		var query := PhysicsShapeQueryParameters3D.new()
-		query.shape = _wall_probe
-		query.collision_mask = collision_mask
-		query.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * _wall_probe.radius)
-		var contacts := space.collide_shape(query)
+		_wall_query.collision_mask = collision_mask
+		_wall_query.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * _wall_probe.radius)
+		var contacts := space.collide_shape(_wall_query)
 		var deepest := 0.0
 		for i in range(0, contacts.size(), 2):
 			var separation: Vector3 = contacts[i + 1] - contacts[i]
@@ -405,6 +412,28 @@ func wall_jump(normal: Vector3, wish: Vector3, motion: Motion) -> void:
 			push = reduced
 	velocity += normal * (push - outward)
 	velocity.y = maxf(velocity.y, motion.jump)
+
+func update_wall_contact(motion: Motion, dt: float) -> void:
+	if is_on_floor() or low or mantling or hook.active or motion.wall_push <= 0.0:
+		return
+	# Match the next input tick, including the last frame of ground grace.
+	if _grace > dt or jump_number == Jump.WALL:
+		return
+	kick_normal = jump_wall_normal(dt)
+	if kick_normal.is_zero_approx() or diving or dash_time > 0.0 or hook.deployed:
+		return
+	if velocity.dot(kick_normal) > .5:
+		return
+	# A short probe below the hip rejects air gaps and the underside of ledges.
+	var ankle := global_position + Vector3.UP * .49
+	var hit := Kit.ray(get_world_3d().direct_space_state, ankle,
+		ankle - kick_normal * (_capsule.radius + .045), collision_mask)
+	if hit.is_empty() or kick_normal.dot(hit.normal) < .97:
+		return
+	wall_distance = ankle.distance_to(hit.position)
+	# Preserve ascent and travel along the wall. Ease into a controlled descent.
+	if velocity.y < -motion.wall_slide_speed:
+		velocity.y = move_toward(velocity.y, -motion.wall_slide_speed, motion.wall_brake * dt)
 
 func try_mantle(normal: Vector3, approach: Vector3, wish := Vector3.ZERO) -> void:
 	if normal.y < -0.2:
@@ -486,6 +515,9 @@ func _vault_exit(motion: Motion) -> void:
 	velocity = flat + Vector3.UP * lift
 
 func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
+	var braced := wall_distance > 0.0
+	kick_normal = Vector3.ZERO
+	wall_distance = 0.0
 	push_normal = Vector3.ZERO
 	var grounded := is_on_floor()
 	slide_gain = 0.0
@@ -619,7 +651,10 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	velocity.z = flat.z
 	if not grounded or takeoff:
 		var gravity := motion.fall_gravity if velocity.y < 0.0 else motion.gravity
-		velocity.y -= gravity * dt
+		if braced and not diving and not hook.deployed and velocity.y < 0.0:
+			velocity.y = maxf(velocity.y - gravity * dt, minf(velocity.y, -motion.wall_slide_speed))
+		else:
+			velocity.y -= gravity * dt
 		if diving:
 			_apply_dive(mount, motion, dt)
 	elif velocity.y < 0:
@@ -660,6 +695,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	elif not is_on_floor() and is_on_wall() and usable_wall(get_wall_normal()):
 		_wall_normal = get_wall_normal()
 		_wall_grace = motion.grace
+	update_wall_contact(motion, dt)
 	if not grounded and is_on_floor():
 		var slide_on_landing := diving and cmd.slide_held
 		land()

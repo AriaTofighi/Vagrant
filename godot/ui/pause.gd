@@ -66,6 +66,8 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	theme.set_font("font", "Button", DISPLAY)
 	theme.set_font("font", "TabBar", DISPLAY)
 	theme.set_color("font_selected_color", "TabBar", Color("51eef3"))
+	theme.set_icon("unchecked", "CheckButton", switch_icon("93a6ba", 11))
+	theme.set_icon("checked", "CheckButton", switch_icon("51eef3", 31))
 	hide()
 	if load_saved:
 		config.load(PATH)
@@ -155,8 +157,6 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 		button.pressed.connect(begin_binding.bind(action))
 		key_buttons[action] = button
 		grid.add_child(button)
-	label(keys_page, "Sprint forward automatically. Hold Jump to mantle. Steer to power the jets.")
-	label(keys_page, "Select a control, then press a key or mouse button. Esc cancels.")
 	var display := page(tabs, "Display")
 	var mode_picker := choice(display, "Display mode", ["Borderless windowed", "Windowed"], display_mode)
 	var resolutions: Array[String] = []
@@ -308,6 +308,15 @@ func choice(parent: Control, title: String, items: Array, index: int) -> OptionB
 	list.select(index)
 	row(parent, title).add_child(list)
 	return list
+
+func switch_icon(track_color: String, knob_x: int) -> Texture2D:
+	var svg := """<svg xmlns="http://www.w3.org/2000/svg" width="42" height="22">
+		<rect width="42" height="22" rx="11" fill="#%s"/>
+		<circle cx="%d" cy="11" r="8" fill="#101b29"/>
+	</svg>""" % [track_color, knob_x]
+	var icon := Image.new()
+	icon.load_svg_from_string(svg)
+	return ImageTexture.create_from_image(icon)
 
 func check(parent: Control, title: String, object: Object, key: String) -> void:
 	var toggle := CheckButton.new()

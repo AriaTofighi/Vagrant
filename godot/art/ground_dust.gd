@@ -16,6 +16,7 @@ class Puff:
 var _pool: Array[Puff] = []
 var _count := 0
 var _distance := 0.0
+var _wall_travel := 0.0
 var _side := 1.0
 var _rng := RandomNumberGenerator.new()
 
@@ -50,12 +51,15 @@ func _ready() -> void:
 	clear()
 
 func clear() -> void:
+	_wall_travel = 0.0
 	_count = 0
 	_distance = 0.0
 	_side = 1.0
 	multimesh.visible_instance_count = 0
 
 func contact(body: CharacterBody3D, sole: Vector3, sliding: bool, step: bool, dt: float) -> void:
+	if body.is_on_floor():
+		_wall_travel = 0.0
 	if not sliding:
 		_distance = 0.0
 	if not body.is_on_floor() or not (sliding or step):
@@ -122,6 +126,17 @@ func dive_slide(body: CharacterBody3D, strength: float) -> void:
 			var drift := spread - forward * _rng.randf_range(1.0, 4.0) + normal * _rng.randf_range(.7, 2.0)
 			var tint := Color(.58, .61, .68, .52) if i % 2 else Color(1, .88, .68, .66)
 			_emit(point + across * side * .18, frame, drift * (.65 + strength), size, tint, .2 + .14 * strength)
+
+func scrape(sole: Vector3, normal: Vector3, descent: float) -> void:
+	_wall_travel += descent
+	if _wall_travel < .21:
+		return
+	_wall_travel = fmod(_wall_travel, .21)
+	var frame := Basis(Vector3.UP.cross(normal), Vector3.UP, normal)
+	var at := sole + normal * .018
+	_emit(at, frame, Vector3.ZERO, Vector2(.13, .44), Color(.10, .15, .24, .48), .19)
+	var drift := normal * .82 + Vector3.DOWN * .6 + frame.x * _rng.randf_range(-.6, .6)
+	_emit(at, frame, drift, Vector2(.32, .22), Color(1, .88, .68, .64), .24)
 
 func _emit(at: Vector3, frame: Basis, drift: Vector3, size: Vector2, tint: Color, duration: float) -> void:
 	if _count == CAPACITY:

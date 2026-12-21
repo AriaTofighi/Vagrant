@@ -200,6 +200,12 @@ func _draw() -> void:
 			var angle := (i + .5) * TAU / 8
 			draw_arc(c, radius_px, angle - .18, angle + .18, 10, SHADOW, 3.5, true)
 			draw_arc(c, radius_px, angle - .18, angle + .18, 10, Kit.WHITE, 1.5, true)
+	if not player.kick_normal.is_zero_approx():
+		var hint := controls.label("Jump") + "   WALL KICK"
+		var pos := c + Vector2.UP * (radius_px + 40.0)
+		var width := TEXT.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+		draw_rect(Rect2(pos.x - width * .5 - 10, pos.y - 20, width + 20, 28), SHADOW)
+		words(pos, hint, 18, Kit.CYAN, true)
 	if weapon.focus != null and weapon.focus.hp > 0 and weapon.focus.kind != Target.Kind.PLATE:
 		draw_rect(Rect2(c.x - 42, c.y - radius_px - 20, 84, 5), SHADOW)
 		draw_rect(Rect2(c.x - 42, c.y - radius_px - 20, 84.0 * weapon.focus.hp / weapon.focus.maximum, 5), Kit.GOLD)

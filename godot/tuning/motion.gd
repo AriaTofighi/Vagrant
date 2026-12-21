@@ -28,5 +28,7 @@ extends Resource
 # The scripted benchmark supplies its original second jump to keep the route stable.
 var air_jump := 0.0
 @export var wall_push := 13.3
+@export var wall_slide_speed := 4.5
+@export var wall_brake := 125.0
 @export var grace := 0.09
 @export var buffer := 0.11
