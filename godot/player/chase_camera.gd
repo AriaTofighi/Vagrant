@@ -147,9 +147,12 @@ func follow(body: Walker, zooming: bool, tune: Setup, dt: float) -> void:
 	_roll_drop = move_toward(_roll_drop, drop, dt * (3.0 if drop > 0.0 else 1.6))
 	_speed_blend = lerpf(_speed_blend, smoothstep(13.0, 40.0, velocity.length()), 1.0 - exp(-dt * 7.0))
 	_magnification = move_toward(_magnification, ZOOM if zooming else 1.0, dt * (ZOOM - 1.0) / ZOOM_SECONDS)
+	update_fov(tune)
+	fit_posture(body, tune, dt)
+
+func update_fov(tune: Setup) -> void:
 	var horizontal := tune.fov + tune.speed_fov * _speed_blend
 	fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(horizontal) * 0.5) * 9.0 / 16.0 / _magnification))
-	fit_posture(body, tune, dt)
 
 # Lower the camera only for a low passage. Look ahead on entry, then wait
 # for the full boom to clear the beam before lifting the camera again.

@@ -6,9 +6,10 @@ const Benchmark = preload("res://tools/benchmark.gd")
 const VIEWS := [
 	["runway", Vector3(0,4.01,8), 0.0, -1.0],
 	["approach", Vector3(-3,.01,-43), -8.0, 5.0],
-	["overlook", Vector3(27,11.22,-89), 149.0, -15.0],
-	["arena", Vector3(9,.01,-70), 24.0, -4.0],
-	["edge", Vector3(-25,.01,-78), 76.0, -8.0],
+	["second-landing", Vector3(-2,-1.99,-97), -10.0, 5.0],
+	["overlook", Practice.Course.ARENA_SHIFT + Vector3(27,11.22,-89), 149.0, -15.0],
+	["arena", Practice.Course.ARENA_SHIFT + Vector3(9,.01,-70), 24.0, -4.0],
+	["edge", Practice.Course.ARENA_SHIFT + Vector3(-25,.01,-78), 76.0, -8.0],
 ]
 var run: Benchmark
 var game: Practice

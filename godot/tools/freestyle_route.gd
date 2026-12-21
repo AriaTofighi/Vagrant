@@ -6,9 +6,10 @@ const Walker = preload("res://player/walker.gd")
 
 # Aim for the crowns of the runway and arena arches. Only the initial recording
 # uses this driver. Replaying its commands never corrects for route drift.
-const ARCHES := [Practice.Course.FIRST_SOCKET, Vector3(-7, 17.765, -106), Vector3(15, 11.94, -126)]
+const ARCHES := Practice.Course.ROUTE_SOCKETS
+const COMBAT_SOCKET := Practice.Course.ARENA_SHIFT + Vector3(-7, 17.765, -106)
 const LIP_TICK := 126 # 60 ticks at rest, then 0.55 s of sprint.
-const WALL := Vector3(36, 5, -116) # East pylon, 10 m tall.
+const WALL := Practice.Course.ARENA_SHIFT + Vector3(36, 5, -116)
 var arch := 0
 var catch_tick := -1
 var release_tick := -1
@@ -79,23 +80,31 @@ func next_command(game: Practice, tick: int) -> Command:
 		elif distance < 2.5:
 			cmd.jump = tick % 6 == 0
 		return cmd
-	if hook.active and absf(hook.point.z - ARCHES[arch].z) < 2.0:
+	# The three measured swings end before the fight. Continue to the
+	# combat crown so the return shot still has the Pursuer behind us.
+	var combat := arch == ARCHES.size()
+	var socket: Vector3 = COMBAT_SOCKET if combat else ARCHES[arch]
+	if hook.active and absf(hook.point.z - socket.z) < 2.0:
 		if catch_tick < 0:
 			catch_tick = tick
-		if arch == 2:
+		if combat:
+			if body.position.z > game.pursuer.position.z - 2.0:
+				aim(game, socket)
+				cmd.move = Vector2.UP
+				cmd.hook = true
+				return cmd
 			aim(game, game.pursuer.position + Vector3.UP * 1.5)
 			cmd.move = Vector2.DOWN # Maintain thrust while looking back.
 			cmd.fire = true
-			cmd.fire_pressed = tick == catch_tick
-			cmd.hook = tick - catch_tick < 66
+			cmd.fire_pressed = game.weapon.shots == 0
+			cmd.hook = body.position.z > socket.z - 5.0 and tick - catch_tick < 240
 			if not cmd.hook:
 				release_tick = tick
 			return cmd
 		# Look through the arch instead of turning back to brake under it.
-		aim(game, ARCHES[arch + 1])
-		var past: float = ARCHES[arch].z - body.position.z
-		var rise := body.velocity.y >= (23.0 if arch == 0 else 4.0)
-		if past > 0.0 and ((hook.taut and rise) or past >= 8.0):
+		aim(game, ARCHES[arch + 1] if arch + 1 < ARCHES.size() else COMBAT_SOCKET)
+		var past := socket.z - body.position.z
+		if past > 0.0 and ((hook.taut and body.velocity.y >= 10.0) or past >= 8.0):
 			arch += 1
 			catch_tick = -1
 			return cmd
@@ -106,15 +115,10 @@ func next_command(game: Practice, tick: int) -> Command:
 	elif hook.active:
 		# Release an unintended socket before retrying the next arch.
 		return cmd
-	aim(game, ARCHES[arch])
+	aim(game, socket)
 	cmd.jump = tick == LIP_TICK
 	cmd.move = Vector2.UP
 	cmd.sprint = true
-	# Use the available dash to break the fall across the longest gap.
-	# Fire on the next tick so the second cable can restore the spent charge.
-	if arch == 1 and not hook.flying and not body.is_on_floor() and body.dash_ready:
-		cmd.dash_pressed = body.velocity.y < 0.0 and (body.position.y < 7.0 or body.position.z < -89.0)
-		return cmd
 	cmd.hook = true
 	cmd.hook_pressed = not hook.deployed
 	return cmd

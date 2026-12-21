@@ -12,6 +12,7 @@ const METAL := Color("373858")
 const NIGHT := Color("232844")
 
 var crossings: Array[Vector3] = []
+var arena_offset := Vector3.ZERO
 var rng := RandomNumberGenerator.new()
 var rotor := Node3D.new()
 var hoop := Node3D.new()
@@ -55,6 +56,8 @@ func cloud_banks() -> void:
 			bank.material_override = cloud
 			bank.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			bank.position = ORIGIN + axis * radius + Vector3.UP * height
+			# Keep the near cloud sheets behind the extended combat deck.
+			bank.position += arena_offset * smoothstep(.38, .84, -axis.z)
 			bank.rotation.y = -angle
 			bank.rotation.x = -.18 * layer
 			add_child(bank)

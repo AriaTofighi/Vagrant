@@ -16,6 +16,7 @@ const WeaponPad = preload("res://art/weapon_pad.gd")
 const Effects = preload("res://combat/effects.gd")
 const Volley = preload("res://combat/volley.gd")
 const Hud = preload("res://ui/hud.gd")
+const MainMenu = preload("res://ui/main_menu.gd")
 const Pause = preload("res://ui/pause.gd")
 const Trial = preload("res://traversal_trial.gd")
 var trial: Trial
@@ -37,6 +38,8 @@ var pads: Array[WeaponPad] = []
 var fx := Effects.new()
 var projectiles := Volley.new()
 var hud := Hud.new()
+var home: MainMenu
+var at_home := false
 var menu := Pause.new()
 var targets: Array[Target] = []
 var pursuer: Target
@@ -55,6 +58,8 @@ var automated := false
 var load_saved_settings := true
 var _snap_delay := 0.0
 var _preview_delay := 0.0
+var _retry := Transform3D.IDENTITY
+var _combat_active := false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -70,11 +75,12 @@ func _ready() -> void:
 	add_child(fx)
 	fx.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(projectiles)
-	add_target(Target.Kind.PLATE, Vector3(-5, 4, -9) if course.benchmark_runway else Vector3(-12, 0, -51))
-	add_target(Target.Kind.PLATE, Vector3(6, 4, -10) if course.benchmark_runway else Vector3(8, 0, -51))
-	add_target(Target.Kind.PLATE, Vector3(-8, 0, -37) if course.benchmark_runway else Vector3(-8, 0, -51))
-	drone = add_target(Target.Kind.DRONE, Vector3(0, 5.2, -58))
-	pursuer = add_target(Target.Kind.PURSUER, Vector3(0, 0.01, -84))
+	add_target(Target.Kind.PLATE, Vector3(-5, 4, -9) if course.benchmark_runway else Vector3(-16, 0, -51))
+	add_target(Target.Kind.PLATE, Vector3(6, 4, -10) if course.benchmark_runway else Vector3(11, 0, -51))
+	add_target(Target.Kind.PLATE, Vector3(-8, 0, -37) if course.benchmark_runway else Vector3(-11, 0, -51))
+	drone = add_target(Target.Kind.DRONE, course.combat_offset + Vector3(0, 5.2, -58))
+	pursuer = add_target(Target.Kind.PURSUER, course.combat_offset + Vector3(0, 0.01, -84))
+	pursuer.arena_front = Course.ARENA_FRONT + course.combat_offset.z
 	pursuer.obstacles = course.chase_obstacles
 	pursuer.defeated.connect(finish)
 	for i in Course.DISTANCES.size():
@@ -87,6 +93,8 @@ func _ready() -> void:
 			range_plate(at)
 		else:
 			range_plate(at, 1.7 if distance == 16 else 2.4)
+	for at in course.lane_plates:
+		add_target(Target.Kind.PLATE, at)
 	projectiles.incoming.connect(hurt)
 	var overlay := CanvasLayer.new()
 	add_child(overlay)
@@ -98,15 +106,62 @@ func _ready() -> void:
 	overlay.add_child(hud)
 	overlay.add_child(menu)
 	menu.build(tune, motion, controls, load_saved_settings)
-	menu.resume.connect(set_paused.bind(false))
+	menu.resume.connect(close_settings)
+	menu.main_menu_requested.connect(close_settings.bind(true))
 	Input.use_accumulated_input = false
 	get_window().min_size = Vector2i(900, 580)
-	if not automated:
-		apply_settings()
-		fx.audio.start_background()
+	if automated:
+		reset()
+		return
+	home = MainMenu.new()
+	overlay.add_child(home)
+	home.practice_selected.connect(start_practice)
+	home.settings_requested.connect(open_settings)
+	home.resized.connect(frame_title)
+	apply_settings()
+	fx.audio.start_background()
+	show_home()
+
+func show_home() -> void:
+	at_home = true
+	hud.hide()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	home.preferred_mode = menu.practice_mode
+	home.show_main()
+	# Stage the launch deck without starting a trial or its clock.
+	close_trial()
+	fx.clear()
+	reset_targets()
+	player.reset()
+	player.position = Vector3(6.5, 4.01, -.65)
+	player.reset_physics_interpolation()
+	model.equip(false)
+	model.fade_near_camera(5.0)
+	model.pose(player, .95, Basis(Vector3.UP, .95), 0.0, false)
+	model.reset_physics_interpolation()
+	course.update_sky(player.position.y)
+	course.contacts(player.position, pursuer.position, model.sole_center(0), model.sole_center(1))
+	frame_title()
+
+func frame_title() -> void:
+	if not at_home or home.size.y <= 0:
+		return
+	# Keep the Wanderer to the right of the menu as the window changes shape.
+	var offset := .72 * home.size.aspect()
+	cam.fov = 44.0
+	cam.rotation = Vector3(.035, .41, 0)
+	cam.position = player.position + Vector3.UP + Basis(Vector3.UP, .41) * Vector3(-offset, 0, 3.25)
+	cam.reset_physics_interpolation()
+
+func start_practice(index: int) -> void:
+	menu.select_mode(index)
+	menu.save()
+	at_home = false
+	home.hide()
 	reset()
-	if not automated:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	cam.update_fov(tune)
+	hud.show()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func register_player(body: Walker) -> void:
 	# A benchmark temporarily detaches and then restores this whole subtree.
@@ -161,6 +216,7 @@ func apply_window_mode() -> void:
 	last_size = menu.resolution
 
 func apply_settings() -> void:
+	hud.show_speed = menu.show_speed
 	course.slide_sign.text = controls.label("Slide") + "    /    SLIDE"
 	if not automated:
 		menu.apply_audio()
@@ -179,31 +235,45 @@ func apply_settings() -> void:
 func _notification(what: int) -> void:
 	if not is_node_ready() or automated:
 		return
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		set_paused(true)
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not at_home and not menu.visible:
+		open_settings()
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST and menu.visible:
 		menu.save()
 
-func set_paused(paused: bool) -> void:
+func open_settings() -> void:
 	controls.clear()
 	player.clear_requests()
 	weapon.clear_requests()
 	if player.health > 0:
 		reset_requested = false
-	get_tree().paused = paused
-	menu.visible = paused
-	hud.visible = not paused
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused else Input.MOUSE_MODE_CAPTURED
-	if not paused:
-		menu.save()
-		apply_settings()
-		if (free_practice != (menu.practice_mode == Pause.PracticeMode.FREE)
-				or (trial != null) != (menu.practice_mode == Pause.PracticeMode.TRAVERSAL)):
-			reset()
-		elif trial:
-			trial.show_ghost = menu.show_ghost
-		elif free_practice:
-			configure_practice()
+	get_tree().paused = true
+	if at_home:
+		home.hide()
+	hud.hide()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	menu.open(at_home)
+
+func close_settings(to_main := false) -> void:
+	menu.save()
+	apply_settings()
+	menu.hide()
+	get_tree().paused = false
+	if to_main:
+		show_home()
+		return
+	if at_home:
+		home.preferred_mode = menu.practice_mode
+		home.show_main(true)
+		return
+	hud.show()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if (free_practice != (menu.practice_mode == Pause.PracticeMode.FREE)
+			or (trial != null) != (menu.practice_mode == Pause.PracticeMode.TRAVERSAL)):
+		reset()
+	elif trial:
+		trial.show_ghost = menu.show_ghost
+	elif free_practice:
+		configure_practice()
 
 func configure_practice(restart := false) -> void:
 	hud.free_practice = free_practice
@@ -217,6 +287,22 @@ func configure_practice(restart := false) -> void:
 	drone.maximum = drone_hp
 	if restart:
 		reset_targets()
+	update_combat()
+
+func update_combat() -> void:
+	# Enter the fight at the cyan edge, including a pass above the deck.
+	var depth := pursuer.arena_front - player.position.z
+	var inside := depth >= 0.0 and depth <= Course.ARENA_DEPTH and absf(player.position.x) <= Course.ARENA_WIDTH * .5
+	var enabled := not trial and (not free_practice or menu.enemy_attacks)
+	var active := enabled and (course.benchmark_runway or inside) and run_state == RunState.RUNNING
+	if _combat_active and not active:
+		projectiles.clear()
+		fx.audio.warning.stop()
+		drone.cancel_warning()
+		pursuer.stand_down()
+	_combat_active = active
+	hud.attacks_enabled = enabled
+	hud.combat_active = active
 
 func reset_targets() -> void:
 	projectiles.clear()
@@ -233,11 +319,16 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed and not event.echo:
 		if menu.results_open():
 			menu.back_to_display()
+		elif menu.visible:
+			close_settings()
+		elif at_home:
+			if home.choosing_mode:
+				home.show_main()
 		else:
-			set_paused(not menu.visible)
+			open_settings()
 		get_viewport().set_input_as_handled()
 		return
-	if menu.visible:
+	if at_home or menu.visible:
 		return
 	if event is InputEventMouseMotion:
 		cam.look(event.screen_relative, tune)
@@ -246,8 +337,18 @@ func _input(event: InputEvent) -> void:
 		"Reset": reset_requested = true
 		"Diagnostics": hud.diagnostics = not hud.diagnostics
 
+func close_trial() -> void:
+	if not trial:
+		return
+	trial.close()
+	trial = null
+	hud.trial = null
+	player.hook.swing_points = course.swing_points
+
 func reset() -> void:
 	reset_requested = false
+	_retry = Transform3D.IDENTITY
+	hud.peak_speed = 0.0
 	free_practice = menu.practice_mode == Pause.PracticeMode.FREE
 	_snap_delay = 0.0
 	_preview_delay = 0.0
@@ -262,10 +363,8 @@ func reset() -> void:
 		player.hook.swing_points = trial.route.sockets
 		player.position = Trial.Route.START + Vector3.UP * .02
 		player.reset_physics_interpolation()
-	elif trial:
-		trial.close()
-		trial = null
-		player.hook.swing_points = course.swing_points
+	else:
+		close_trial()
 	hud.trial = trial
 	hud.clear_tech()
 	course.update_sky(player.position.y)
@@ -279,10 +378,10 @@ func reset() -> void:
 	model.reset_physics_interpolation()
 	cam.reset_physics_interpolation()
 	fx.clear()
+	run_state = RunState.RUNNING
 	configure_practice(true)
 	elapsed = 0.0
 	combat_elapsed = 0.0
-	run_state = RunState.RUNNING
 	player.health = 100
 	player.protection = 0.5
 	hud.hurt = 0.0
@@ -314,10 +413,10 @@ func finish() -> void:
 	if free_practice or trial:
 		return
 	run_state = RunState.VICTORY
-	projectiles.clear()
+	update_combat()
 
 func _physics_process(dt: float) -> void:
-	if menu.visible:
+	if at_home or menu.visible:
 		return
 	if reset_requested:
 		reset()
@@ -366,19 +465,36 @@ func step_local(cmd: Command, dt: float) -> void:
 		fx.audio.play("hook")
 	if player.dash_started or (player.mantling and cmd.hook) or player.hook.missed:
 		controls.cancel_hook()
-	if player.position.y < Course.RESET_HEIGHT and not player.hook.active:
+	if not trial and player.is_on_floor():
+		_retry = course.retry_at(player.position, _retry)
+	# Keep deep grapples available on the outer island routes.
+	var nearby := player.position.x > -84 and player.position.x < 52 and player.position.z < 16
+	var quick := nearby and _retry != Transform3D.IDENTITY
+	var fall_limit := Course.RETRY_HEIGHT if quick else Course.RESET_HEIGHT
+	if player.position.y < fall_limit and not player.hook.deployed:
 		player.reset()
+		if quick:
+			player.position = _retry.origin
+			player.reset_physics_interpolation()
+		else:
+			_retry = Transform3D.IDENTITY
 		hud.clear_tech()
 		controls.clear()
 		weapon.clear_requests()
-		# Ignore the last inputs from the fall when placing the player back at spawn.
+		# Discard inputs from the fall and snap the view to the exercise.
 		var neutral := Command.new()
 		neutral.tick = cmd.tick
 		neutral.sequence = cmd.sequence
 		cmd = neutral
 		reset_view()
+		if quick:
+			cam.yaw = _retry.basis.get_euler().y
+			cam.place()
+		pose_local(0.0, false)
+		model.reset_physics_interpolation()
+		cam.reset_physics_interpolation()
 		player.protection = 1.0
-	course.update_sky(player.position.y)
+	course.update_sky(player.position.y, quick and not player.hook.deployed)
 	update_equipment(cmd, dt)
 	present_movement(cmd, dt)
 	if trial and trial.advance(model, dt):
@@ -389,12 +505,13 @@ func step_local(cmd: Command, dt: float) -> void:
 	fire_weapon(cmd, dt)
 	if trial:
 		return
+	update_combat()
 	for enemy in targets:
-		enemy.tick(dt, players, tune, fx, run_state == RunState.VICTORY)
+		enemy.tick(dt, players, tune, fx, not _combat_active)
 		if enemy.kind == Target.Kind.PLATE:
 			enemy.fade_plate(cam, player.chest())
 	projectiles.tick(dt)
-	if timed and pursuer.awake:
+	if timed and _combat_active and pursuer.awake:
 		combat_elapsed += dt
 	for bolt in projectiles.bolts:
 		if bolt.ttl <= 0:

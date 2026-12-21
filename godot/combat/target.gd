@@ -21,6 +21,7 @@ var phase := Phase.CHASE
 var hp := 0
 var maximum := 0
 var home := Vector3.ZERO
+var arena_front := Course.ARENA_FRONT
 var plate_yaw := 0.0
 var traverse_rate := 0.0
 var awake := false
@@ -199,6 +200,8 @@ func tick(dt: float, players: Array[Walker], tune: Setup, fx: Effects, peaceful:
 			timer = 3.6
 		light.scale.y = 2.5 if timer <= DRONE_WARNING else 1.0
 		return
+	if peaceful:
+		return
 	if position.distance_to(player) < 42:
 		awake = true
 	if not awake:
@@ -210,6 +213,17 @@ func cancel_warning() -> void:
 	# A returning player must see the full warning before the next volley.
 	light.scale.y = 1.0
 	timer = maxf(timer, DRONE_WARNING)
+
+func stand_down() -> void:
+	# Cancel even a committed charge. Keep damage and position for re-entry.
+	phase = Phase.CHASE
+	velocity = Vector3.ZERO
+	timer = 1.2
+	_crossing = false
+	_stuck = 0.0
+	line.hide()
+	stance(1.0)
+	machine.skeleton.reset_bone_poses()
 
 func stance(height: float) -> void:
 	shell.scale.y = height
@@ -272,11 +286,11 @@ func chase_point(start: Vector3, goal: Vector3) -> Vector3:
 
 func dash_length(limit: float) -> float:
 	# End the charge on the current deck so the exposed back stays reachable.
-	var arena := position.z <= Course.ARENA_FRONT
+	var arena := position.z <= arena_front
 	var right := (Course.ARENA_WIDTH if arena else Course.RUNWAY_WIDTH) * 0.5 - 1.5
 	var left := -right
-	var back := Course.ARENA_FRONT - Course.ARENA_DEPTH + 1.5 if arena else -42.5
-	var front := Course.ARENA_FRONT - 1.5 if arena else 14.5
+	var back := arena_front - Course.ARENA_DEPTH + 1.5 if arena else -42.5
+	var front := arena_front - 1.5 if arena else 14.5
 	if position.z >= Course.RANGE_BACK + 1.5 and (position.x > right or facing.z >= 0):
 		right = Course.RANGE_END - 1.5
 		back = Course.RANGE_BACK + 1.5
@@ -296,7 +310,10 @@ func pursue(dt: float, victim: Walker, tune: Setup, fx: Effects) -> void:
 	timer -= dt
 	var offset := player - position
 	offset.y = 0
-	var across := (position.z <= -52 and player.z >= -44) or (position.z >= -44 and player.z <= -52)
+	# Only the benchmark has a short gap the Pursuer can jump. On the
+	# swing route it waits inside the arena when the player doubles back.
+	var short_gap := arena_front == Course.ARENA_FRONT
+	var across := short_gap and ((position.z <= -52 and player.z >= -44) or (position.z >= -44 and player.z <= -52))
 	# Round the inside corner between the ramp and the firing deck.
 	var to_range := player.x > Course.RUNWAY_WIDTH * .5 and player.z >= Course.RANGE_BACK
 	var detour := (to_range and not across and position.z < -8 and position.x < 7) or (
@@ -309,7 +326,9 @@ func pursue(dt: float, victim: Walker, tune: Setup, fx: Effects) -> void:
 			if not _crossing:
 				var start := position.slide(Vector3.UP)
 				var goal := start + offset
-				if detour:
+				if not short_gap:
+					goal.z = minf(goal.z, arena_front - 1.5)
+				elif detour:
 					goal = Vector3(5.5, 0, -6.5)
 				elif across:
 					var sign_z := signf(offset.z)
@@ -376,7 +395,7 @@ func pursue(dt: float, victim: Walker, tune: Setup, fx: Effects) -> void:
 	velocity.z = facing.z * speed
 	velocity.y -= 28.0 * dt
 	move_and_slide()
-	if is_on_floor() and absf(position.z + 48) > 6 and absf(position.x) < 11:
+	if is_on_floor() and absf(position.z - (arena_front + 4)) > 6 and absf(position.x) < 11:
 		_safe = position
 	if phase != Phase.CHASE or position.distance_to(_last) > 0.8:
 		_last = position

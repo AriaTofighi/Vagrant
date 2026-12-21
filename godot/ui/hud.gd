@@ -13,6 +13,10 @@ const LABEL := Color("82381f")
 const TECH_SECONDS := 1.5
 const Trial = preload("res://traversal_trial.gd")
 var trial: Trial
+var show_speed := false
+var peak_speed := 0.0
+var combat_active := false
+var attacks_enabled := true
 var _chain := 0
 var player: Walker
 var pursuer: Target
@@ -47,6 +51,7 @@ func clear_tech() -> void:
 
 # Latch the event on the physics tick. A render frame can span several ticks.
 func track_tech(before: float, dt: float) -> void:
+	peak_speed = maxf(peak_speed, player.velocity.slide(Vector3.UP).length())
 	_tech_left = maxf(0.0, _tech_left - dt)
 	var previous := _last_tech
 	if player.skim_gain > 0.0:
@@ -158,7 +163,7 @@ func _draw() -> void:
 	elif free_practice:
 		backing(20, 18, 310, 65)
 		words(Vector2(margin, 46), "FREE PRACTICE", 24, TYPE)
-		words(Vector2(margin, 70), "Esc    Practice settings", 18, LABEL)
+		words(Vector2(margin, 70), "Esc    Practice settings" if attacks_enabled else "Enemy attacks off", 18, LABEL)
 	elif not victory:
 		backing(20, 18, 415, 81)
 		words(Vector2(margin, 46), "TRIAL   " + clock(time), 20, LABEL)
@@ -171,10 +176,16 @@ func _draw() -> void:
 		words(Vector2(margin, 79), "TRIAL   " + clock(time), 20, TYPE)
 		words(Vector2(margin + 198, 79), "FIGHT   " + clock(combat_time), 20, TYPE)
 		words(Vector2(margin, 113), controls.label("Reset") + "    Reset course", 21, TYPE)
-	if not trial and pursuer.visible:
+	if combat_active and pursuer.visible:
 		mark_agent()
 	var health := player.health
 	var bottom := size.y - 42
+	if show_speed:
+		var speed := player.velocity.slide(Vector3.UP).length()
+		var x := size.x - 290.0
+		draw_rect(Rect2(x, bottom - 105, 270, 41), SHADOW)
+		words(Vector2(x + 14, bottom - 77), "%.1f m/s" % speed, 22, Kit.CYAN)
+		words(Vector2(x + 142, bottom - 77), "PEAK  %.1f" % peak_speed, 18, Kit.GOLD)
 	if _tech_left > 0.0 and not (trial and trial.finished):
 		draw_tech(bottom)
 	backing(20, bottom-44, 257 if invulnerable else (209 if player.is_on_floor() else 250), 65)

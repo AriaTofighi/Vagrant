@@ -12,11 +12,13 @@ Vagrant is a movement shooter set on floating islands. Swing through the arches,
 
 ## Practice
 
-Open **Esc → Practice → Mode** to choose a mode. Changing modes restarts the course when you resume.
+Select **Practice** from the main menu. Choose **Combat Trial**, **Free Practice**, or **Traversal Trial** to start a run. Use the mouse or the arrow keys and Enter. The menu remembers your last choice. Solo and Multiplayer are not available yet.
 
-**Combat Trial** starts the course timer at spawn. The fight timer starts when the Pursuer detects you or takes damage. Defeat it to stop both timers. Pauses do not count.
+Open **Settings** to adjust controls, camera, display, audio, or practice options. During a run, press **Esc** to pause. Select **Resume** to continue or **Main Menu** to leave the run. You can also change modes under **Practice → Mode** while paused. This restarts the course when you resume.
 
-**Free Practice** has no timer. You can enable invulnerability, unlimited ammunition and immediate enemy respawns. Adjust the Pursuer and drone HP independently. Changing either HP value resets the targets. Select **Reset targets and resume** to restore all targets without moving your character. These options do not change Combat Trial.
+**Combat Trial** starts the course timer at spawn. Enemy attacks start over the far combat deck. The fight timer counts time in that area once the Pursuer detects you or takes damage. Defeat it to stop both timers. Pauses do not count.
+
+**Free Practice** has no timer. Turn off **Enemy attacks** to practice on the entire arena with passive targets. You can also enable invulnerability, unlimited ammunition and immediate enemy respawns. Adjust the Pursuer and drone HP independently. Changing either HP value resets the targets. Select **Reset targets and resume** to restore all targets without moving your character. These options do not change Combat Trial.
 
 In either arena mode, turn right at spawn for the firing range. The gold platform gives you the shotgun. The cyan platform gives you the carbine.
 
@@ -26,7 +28,28 @@ Each split shows elapsed time and the difference from your best run at that gate
 
 ### Arena route
 
-Hold W and jump at the gold line, 10 m from spawn. Hold the right mouse button to grapple the center arch. Its central socket is 26 m past the edge and 11 m above the launch deck. Aim for the cyan landing edge 4 m below the launch deck, or release on the upswing and grapple again. Pass either side of the central barrier to reach the Pursuer.
+Hold W and jump at the gold line, 10 m from spawn. Hold the right mouse button to grapple the center arch. Its central socket is 26 m past the edge and 11 m above the launch deck.
+
+Follow the three arches to the combat arena. The first is straight ahead, the second is 5 m left of center and the third is 6 m right of center. Cyan marks the start of each landing. On the two intermediate decks, gold arrows point toward the next arch and a gold stripe marks takeoff.
+
+To practice one swing at a time, land on each deck and jump again at the gold stripe. To stay airborne, look toward the next arch as you pass under the current one. Release on the upswing and grapple again before you touch down. After the third swing, pass either side of the central barrier to reach the Pursuer.
+
+### Side routes
+
+| Route from spawn | Exercise |
+| --- | --- |
+| Left, high lane | Climb the 3.0, 3.3 and 3.6 m steps. Turn toward the arches. Use the final hanging socket to swing onto the left side of the combat deck. |
+| Left, low lane | Turn at **WALL KICKS**. Jump between the two walls, then grapple the cyan socket at the exit. Jump and air dash across the two 17 m gaps. |
+| Right, slide lane | Cross the firing range to the 32 m ramp. Slide between the cyan lines and under the beam. Fire at the plates beyond it. |
+| Right, dive lane | Jump from the 8 m drop beside the ramp. Press Ctrl in the air and hold it through landing. Aim for the staggered dash platforms and follow the ramp up to combat. |
+
+After a fall in the arena, you return to the last exercise deck you stood on. A flyover does not set a retry point. The outer islands retain the deeper fall limit. Press **T** to restart from spawn. To travel back without a reset, turn around at either **RETURN** marking and follow the gold sockets.
+
+Enable **Esc → Practice → Show horizontal speed and peak** to see current and peak speed above the weapon display. The peak survives a fall and clears when the course restarts.
+
+### Combat deck
+
+Cross the cyan edge to enter combat. Leaving the deck area cancels a charge and clears incoming shots. The side sockets let you swing around the Pursuer. Use the raised cover to break sight and mantle back into the fight.
 
 When **DASH** appears, move across the marked path. The Pursuer locks its direction during the warning. Use the **FLANK** cue during its 1.35-second recovery to shoot the gold core. Kick off the marked wall on the right or grapple the arch beyond the Pursuer to change direction.
 
@@ -97,7 +120,7 @@ The hook preserves motion across the cable. The first pull builds over 0.15 seco
 
 ### Practice controls
 
-Try the marked beam to the right of the starting path. Slide under it, let go of Ctrl and fire at the plate beyond it. The character stays low until there is room to stand. Sliding off an edge with Ctrl held gives a normal fall.
+Try the marked beam at the bottom of the right ramp. Slide under it, let go of Ctrl and fire at the plate beyond it. The character stays low until there is room to stand. Sliding off an edge with Ctrl held gives a normal fall.
 
 Steer across a slide to turn, or pull back to brake. Slopes change your speed. To dive after leaving an edge, release Ctrl and press it again in the air. Hold it through touchdown to transfer some downward speed into the slide. A low impact sound and a fan of dust indicate a speed gain.
 

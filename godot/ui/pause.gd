@@ -12,13 +12,17 @@ const LIMITS := [0, 30, 60, 120, 144, 240]
 const QUALITY_NAMES := ["Low", "Balanced", "High"]
 enum DisplayMode { BORDERLESS, WINDOWED }
 enum PracticeMode { TRIAL, FREE, TRAVERSAL }
+const MODE_NAMES := ["Combat Trial", "Free Practice", "Traversal Trial"]
 var show_ghost := true
-const OPTIONS := ["practice_mode", "show_ghost", "immortal", "unlimited", "instant_respawn", "practice_hp",
+var show_speed := false
+var enemy_attacks := true
+const OPTIONS := ["practice_mode", "show_ghost", "show_speed", "enemy_attacks", "immortal", "unlimited", "instant_respawn", "practice_hp",
 	"drone_hp", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale"]
 const AUDIO := ["Master", "Hitmarkers", "Weapons", "Impacts", "Movement", "Enemies", "Ambience", "Music"]
 const SETTINGS := ["distance", "shoulder",
 	"sensitivity", "invert", "fov", "speed_fov", "bank"]
 signal resume
+signal main_menu_requested
 signal benchmark_requested
 
 var tune: Setup
@@ -53,6 +57,15 @@ var column := VBoxContainer.new()
 var results: Control
 var last_results := Button.new()
 var run_button := Button.new()
+var heading: Label
+var main_button := Button.new()
+var close_button := Button.new()
+var mode_choice: OptionButton
+var trial_hint: Label
+var circuit := VBoxContainer.new()
+var options := VBoxContainer.new()
+var restart := Button.new()
+var mode_hint: Label
 
 func build(settings: Setup, movement_settings: Motion, keys: Controls, load_saved := true) -> void:
 	tune = settings
@@ -79,6 +92,8 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 		restore(tune, "setup", key)
 	for key: String in OPTIONS:
 		restore(self, "options", key)
+	if practice_mode < 0 or practice_mode >= MODE_NAMES.size():
+		practice_mode = PracticeMode.TRIAL
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	column.custom_minimum_size.x = 794
@@ -86,49 +101,50 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	center.add_child(column)
 	var header := HBoxContainer.new()
 	column.add_child(header)
-	var title := label(header, "PRACTICE PAUSED")
-	title.add_theme_font_override("font", DISPLAY)
-	title.add_theme_font_size_override("font_size", 37)
-	var play := Button.new()
-	play.text = "Resume    Esc"
-	play.pressed.connect(func() -> void: resume.emit())
-	header.add_child(play)
+	heading = label(header, "PRACTICE PAUSED")
+	heading.add_theme_font_override("font", DISPLAY)
+	heading.add_theme_font_size_override("font_size", 37)
+	header.add_theme_constant_override("separation", 14)
+	main_button.text = "Main Menu"
+	main_button.pressed.connect(func() -> void: main_menu_requested.emit())
+	header.add_child(main_button)
+	close_button.pressed.connect(func() -> void: resume.emit())
+	header.add_child(close_button)
 	var tabs := TabContainer.new()
 	tabs.custom_minimum_size.y = 455
 	column.add_child(tabs)
 	var practice := page(tabs, "Practice")
-	var mode := choice(practice, "Mode", ["Combat Trial", "Free Practice", "Traversal Trial"], practice_mode)
+	practice.add_theme_constant_override("separation", 8)
+	mode_choice = choice(practice, "Mode", MODE_NAMES, practice_mode)
 	slider(practice, "Air steering (m/s²)", motion, "steering", 10, 65, 1)
-	var trial := label(practice, "Swing across the gap and flank the Pursuer.")
-	var circuit := VBoxContainer.new()
+	check(practice, "Show horizontal speed and peak", self, "show_speed")
+	trial_hint = label(practice, "Cross the three arches or take a side route. Flank the Pursuer.")
 	practice.add_child(circuit)
 	label(circuit, "Move to start. Cross the gold gates in order. Reset to retry.")
 	check(circuit, "Race personal best ghost", self, "show_ghost")
-	var options := VBoxContainer.new()
 	options.add_theme_constant_override("separation", 8)
 	practice.add_child(options)
-	check(options, "Invulnerable", self, "immortal")
-	check(options, "Unlimited ammunition", self, "unlimited")
-	check(options, "Respawn enemies immediately", self, "instant_respawn")
+	var combat := HBoxContainer.new()
+	combat.add_theme_constant_override("separation", 28)
+	options.add_child(combat)
+	check(combat, "Enemy attacks", self, "enemy_attacks")
+	check(combat, "Invulnerable", self, "immortal")
+	var equipment := HBoxContainer.new()
+	equipment.add_theme_constant_override("separation", 28)
+	options.add_child(equipment)
+	check(equipment, "Unlimited ammunition", self, "unlimited")
+	check(equipment, "Respawn enemies immediately", self, "instant_respawn")
 	slider(options, "Pursuer HP", self, "practice_hp", 100, 3000, 100)
 	slider(options, "Drone HP", self, "drone_hp", 20, 500, 20)
-	var restart := Button.new()
 	restart.text = "Reset targets and resume"
 	options.add_child(restart)
 	restart.pressed.connect(func() -> void:
 		reset_targets = true
 		resume.emit()
 	)
-	label(practice, "Changing modes restarts the course.")
-	options.visible = practice_mode == PracticeMode.FREE
-	trial.visible = practice_mode == PracticeMode.TRIAL
-	circuit.visible = practice_mode == PracticeMode.TRAVERSAL
-	mode.item_selected.connect(func(index: int) -> void:
-		practice_mode = index as PracticeMode
-		options.visible = practice_mode == PracticeMode.FREE
-		trial.visible = practice_mode == PracticeMode.TRIAL
-		circuit.visible = practice_mode == PracticeMode.TRAVERSAL
-	)
+	mode_hint = label(practice, "")
+	mode_choice.item_selected.connect(select_mode)
+	select_mode(practice_mode)
 	var camera := page(tabs, "Camera & weapons")
 	slider(camera, "Sensitivity (°/px)", tune, "sensitivity", 0.015, 0.35, 0.005)
 	check(camera, "Invert Y", tune, "invert")
@@ -197,6 +213,22 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 		var key := bus.to_lower()
 		restore(self, "audio", key)
 		slider(audio, bus + " (%)", self, key, 0, 100, 1)
+
+func select_mode(index: int) -> void:
+	practice_mode = index as PracticeMode
+	mode_choice.select(index)
+	options.visible = practice_mode == PracticeMode.FREE
+	trial_hint.visible = practice_mode == PracticeMode.TRIAL
+	circuit.visible = practice_mode == PracticeMode.TRAVERSAL
+
+func open(from_home: bool) -> void:
+	heading.text = "SETTINGS" if from_home else "PRACTICE PAUSED"
+	close_button.text = "Back    Esc" if from_home else "Resume    Esc"
+	main_button.visible = not from_home
+	restart.visible = not from_home
+	mode_hint.text = "Choose which mode is selected when you open Practice." if from_home else "Changing modes restarts the course."
+	show()
+	close_button.grab_focus()
 
 func apply_audio() -> void:
 	for bus: String in AUDIO:
