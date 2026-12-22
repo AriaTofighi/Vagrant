@@ -319,8 +319,7 @@ func after_combat(dt: float) -> void:
 # --- Damage --------------------------------------------------------------
 
 static func center(enemy: Enemy) -> Vector3:
-	var flying := enemy.archetype == "WEAVER" or enemy.archetype == "KESTREL"
-	return enemy.position + (Vector3.ZERO if flying else Vector3.UP * enemy.marker_height * 0.42)
+	return enemy.position + (Vector3.ZERO if enemy.flying else Vector3.UP * enemy.marker_height * 0.42)
 
 # Closest living enemies in view of a point, optionally only those ahead of it.
 func nearest(from: Vector3, reach: float, amount: int, skip: Array[Enemy], ahead := Vector3.ZERO) -> Array[Enemy]:

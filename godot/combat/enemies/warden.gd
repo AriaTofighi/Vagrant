@@ -49,7 +49,6 @@ var crown_height: float:
 	get: return _crown_core.position.y
 
 func _build() -> void:
-	archetype = "WARDEN"
 	base_hp = 1300
 	marker_height = 4.2
 	chase_clearance = 1.65

@@ -1,7 +1,6 @@
 extends SceneTree
 
 const Practice = preload("res://practice.gd")
-const Skitterer = preload("res://combat/enemies/skitterer.gd")
 const Command = preload("res://player/command.gd")
 const Kit = preload("res://art/kit.gd")
 const DT := 1.0 / 120.0
@@ -22,7 +21,7 @@ func begin() -> void:
 	game.set_physics_process(false)
 	game.set_process_input(false)
 	# The hover kill check shoots one light enemy, standing by outside combat.
-	game.add_enemy(Skitterer.new(), game.course.combat_offset + Vector3(0, .02, -58),
+	game.add_enemy(Practice.Catalog.create("SKITTERER"), game.course.combat_offset + Vector3(0, .02, -58),
 		game.course.combat_arena_bounds(), game.course.chase_obstacles)
 	# Isolated test geometry: flat lane, blocking wall, and high drop platform.
 	var arena := StaticBody3D.new()

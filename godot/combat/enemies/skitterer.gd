@@ -40,7 +40,6 @@ var _mandibles: Array[MeshInstance3D] = []
 var _mandible_mat: StandardMaterial3D
 
 func _build() -> void:
-	archetype = "SKITTERER"
 	base_hp = 70
 	marker_height = 1.65
 	chase_clearance = 0.65

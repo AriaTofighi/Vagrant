@@ -1,6 +1,6 @@
 extends "res://combat/target.gd"
 
-# Shared base for the Strider, Kestrel and Warden. Subclasses override the
+# Shared base for every enemy in combat/enemy_catalog.gd. Subclasses override the
 # virtual hooks at the bottom (_build, _reset_state, think, _stand_down,
 # _on_defeated) and keep every timer inside think(), which runs at 120 Hz.
 const DifficultyProfile = preload("res://tuning/difficulty.gd")
@@ -10,7 +10,9 @@ const GRAVITY := 28.0
 
 signal incoming(victim: Walker, amount: int)
 
+# Set by the enemy catalog.
 var archetype := ""
+var flying := false
 var base_hp := 1000
 var difficulty: DifficultyProfile
 var director: EncounterDirector
@@ -231,7 +233,7 @@ func stand_down() -> void:
 
 # Create collision hulls on self, the weak-spot hull on core, and meshes
 # under shell. Append flashable meshes to _flash_parts / _core_parts and
-# set archetype, base_hp and marker_height.
+# set base_hp and marker_height.
 func _build() -> void:
 	pass
 

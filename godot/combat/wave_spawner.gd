@@ -6,6 +6,7 @@ extends Node3D
 const Kit = preload("res://art/kit.gd")
 const Walker = preload("res://player/walker.gd")
 const Enemy = preload("res://combat/enemy.gd")
+const Catalog = preload("res://combat/enemy_catalog.gd")
 const Effects = preload("res://combat/effects.gd")
 
 signal wave_started(wave_number: int)
@@ -164,9 +165,10 @@ func _build_roster(number: int) -> Array[String]:
 		var held := list[i]
 		list[i] = list[other]
 		list[other] = held
-	if list.has("CONSTABLE"):
-		list.erase("CONSTABLE")
-		list.push_front("CONSTABLE")
+	for i in list.size():
+		if Catalog.is_agent(list[i]):
+			list.push_front(list.pop_at(i))
+			break
 	return list
 
 # An Agent's death ends its wave. The remaining machines shut down.
@@ -183,16 +185,6 @@ func dismiss(fx: Effects) -> void:
 			prune_callback.call(enemy)
 	live_enemies.clear()
 	_prune_queue.clear()
-
-func _telegraph_time(archetype: String) -> float:
-	match archetype:
-		"SKITTERER": return 0.90
-		"WEAVER": return 1.25
-		"CONSTABLE": return 2.6
-		_: return 1.45
-
-func _is_air(archetype: String) -> bool:
-	return archetype == "WEAVER" or archetype == "KESTREL"
 
 func tick(dt: float, players: Array[Walker], fx: Effects) -> void:
 	if not active:
@@ -287,12 +279,12 @@ func _open_beacon(archetype: String, player: Walker, fx: Effects) -> bool:
 			break
 	if slot == null:
 		return false
-	var is_air := _is_air(archetype)
+	var is_air := Catalog.is_flying(archetype)
 	var pos := _pick_spawn_position(is_air, player)
 	slot.archetype = archetype
 	slot.position = pos
 	slot.is_air = is_air
-	slot.duration = _telegraph_time(archetype)
+	slot.duration = Catalog.drop_time(archetype)
 	slot.remaining = slot.duration
 	slot.active = true
 	if is_air:
@@ -311,7 +303,7 @@ func _open_beacon(archetype: String, player: Walker, fx: Effects) -> bool:
 		slot.diamond.hide()
 	slot.paint.albedo_color.a = 0.4
 	if fx:
-		fx.audio.spatial("anchor", pos, -16, &"Enemies", 0.90 if archetype == "WARDEN" else 1.25)
+		fx.audio.spatial("anchor", pos, -16, &"Enemies", 0.90 if Catalog.is_heavy(archetype) else 1.25)
 	return true
 
 func _pick_spawn_position(is_air: bool, player: Walker) -> Vector3:
@@ -362,13 +354,13 @@ func _materialize(slot: PendingSpawn, fx: Effects) -> void:
 	var enemy: Enemy = spawn_callback.call(archetype, pos)
 	if enemy == null:
 		return
-	if not cargo.is_empty() and not enemy.is_fodder and archetype != "CONSTABLE":
+	if not cargo.is_empty() and not enemy.is_fodder and not Catalog.is_agent(archetype):
 		enemy.cargo = cargo.pop_front()
 	live_enemies.append(enemy)
 	enemy_spawned.emit(enemy)
 	if fx:
-		fx.burst(pos + Vector3.UP * (0.0 if slot.is_air else 1.2), Vector3.UP, Kit.CORAL, 14 if archetype == "SKITTERER" else 22, true)
-		fx.audio.spatial("servo", pos, -12, &"Enemies", 0.85 if archetype == "WARDEN" else 1.15)
+		fx.burst(pos + Vector3.UP * (0.0 if slot.is_air else 1.2), Vector3.UP, Kit.CORAL, 14 if enemy.is_fodder else 22, true)
+		fx.audio.spatial("servo", pos, -12, &"Enemies", 0.85 if Catalog.is_heavy(archetype) else 1.15)
 
 func _hide_slot(slot: PendingSpawn) -> void:
 	slot.active = false

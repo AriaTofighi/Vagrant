@@ -64,7 +64,6 @@ var _gimbal_bone := -1
 var _gimbal_rot := Quaternion.IDENTITY
 
 func _build() -> void:
-	archetype = "KESTREL"
 	base_hp = 550
 	marker_height = 1.6
 	chase_clearance = 1.2

@@ -192,6 +192,15 @@ Run `godot --headless --path godot --script res://tools/encounter_check.gd` to c
 
 Run `godot --headless --path godot --script res://tools/momentum_check.gd` to compare manual jumps and auto-hop on a flat lane. The check compares speed on every tick, checks the first jump for lost momentum and repeats ground dash jumps to check the speed limit.
 
+## Adding an enemy
+
+1. Write the enemy in `godot/combat/enemies/`, extending `enemy.gd` or an existing enemy.
+2. Add an entry to `godot/combat/enemy_catalog.gd` with its ID, script and spawn details.
+3. Put the ID in a wave in `godot/combat/wave_spawner.gd` or a Free Practice squad in `godot/combat/squads.gd`.
+4. Give the Landlord a line for it under `KILLED_BY` in `godot/run/landlord.gd`.
+
+Run `godot --headless --path godot --script res://tools/catalog_check.gd` afterwards. It reports missing entries and unknown IDs, then spawns every enemy in both arenas and waits for it to attack.
+
 ## Wave Arena checks
 
 Run `godot --headless --path godot --script res://tools/arena_run_check.gd` to check a run from the first upgrade to the results. It covers air attacks, trick reloads, every upgrade and piece of salvage, The Constable, winning, losing and restoring Free Practice afterwards. `wave_arena_check.gd` covers the arena itself and the first two waves.

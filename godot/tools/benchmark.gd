@@ -65,7 +65,7 @@ func _init(arena: Practice) -> void:
 	game.menu.instant_respawn = false
 	game.menu.unlimited = false
 	game.menu.unlimited_hover = false
-	game.menu.practice_encounter = Practice.Pause.Encounter.FULL_TRIAD
+	game.menu.practice_encounter = Practice.Squads.Squad.FULL_TRIAD
 	game.menu.practice_tier = 0
 	game.menu.immortal = true
 	game.menu.vsync = false

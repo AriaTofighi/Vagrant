@@ -39,7 +39,6 @@ var _prong_mat: StandardMaterial3D
 var _feelers: Array[Vector3] = []
 
 func _build() -> void:
-	archetype = "WEAVER"
 	base_hp = 240
 	marker_height = 2.15
 	chase_clearance = 1.0

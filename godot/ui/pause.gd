@@ -4,6 +4,7 @@ const Controls = preload("res://player/controls.gd")
 const Kit = preload("res://art/kit.gd")
 const Motion = preload("res://tuning/motion.gd")
 const Setup = preload("res://tuning/setup.gd")
+const Squads = preload("res://combat/squads.gd")
 const DifficultyProfile = preload("res://tuning/difficulty.gd")
 const DISPLAY = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
 const TEXT = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
@@ -66,8 +67,6 @@ enum PracticeMode { FREE, TRAVERSAL, ARENA }
 const MODE_NAMES := ["Free Practice", "Traversal Trial", "Wave Arena"]
 # Keep the original config IDs. The retired ID 0 falls back to Free Practice.
 const SAVED_MODE_IDS := [1, 2, 3]
-enum Encounter { FULL_TRIAD, STRIDER, KESTREL, WARDEN, CROSSFIRE }
-const ENCOUNTER_NAMES := ["Full Triad", "Strider (Solo)", "Kestrel (Solo)", "Warden (Solo)", "Crossfire Squad"]
 var show_ghost := true
 var show_speed := false
 var enemy_attacks := true
@@ -90,7 +89,7 @@ var practice_mode := PracticeMode.FREE
 var unlimited := false
 var unlimited_hover := false
 var instant_respawn := true
-var practice_encounter := Encounter.FULL_TRIAD
+var practice_encounter: int = Squads.Squad.FULL_TRIAD
 var practice_tier := 0
 var reset_targets := false
 var quality := 1
@@ -172,7 +171,7 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 		restore(tune, "setup", key)
 	for key: String in OPTIONS:
 		restore(self, "options", key)
-	practice_encounter = clampi(int(practice_encounter), 0, Encounter.size() - 1) as Encounter
+	practice_encounter = clampi(int(practice_encounter), 0, Squads.SQUADS.size() - 1)
 	practice_tier = clampi(int(practice_tier), 0, DifficultyProfile.MAX_TIER)
 	var saved_mode := SAVED_MODE_IDS.find(config.get_value("options", "practice_mode", 0))
 	practice_mode = maxi(0, saved_mode) as PracticeMode
@@ -246,10 +245,10 @@ func _build_game(game: VBoxContainer) -> void:
 	for level in DifficultyProfile.MAX_TIER + 1:
 		tiers.append(DifficultyProfile.label(level))
 	# A new squad or tier rebuilds the combat deck when play resumes.
-	var squad := choice(options, "Encounter", ENCOUNTER_NAMES, practice_encounter, "practice_encounter")
+	var squad := choice(options, "Encounter", Squads.names(), practice_encounter, "practice_encounter")
 	squad_row = squad.get_meta("row")
 	squad.item_selected.connect(func(index: int) -> void:
-		practice_encounter = index as Encounter
+		practice_encounter = index
 		reset_targets = true
 	)
 	choice(options, "Clearance Tier", tiers, practice_tier, "practice_tier").item_selected.connect(func(index: int) -> void:

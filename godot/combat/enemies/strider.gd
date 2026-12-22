@@ -72,7 +72,6 @@ var _edge_material: StandardMaterial3D
 var _edge_glow := -1.0
 
 func _build() -> void:
-	archetype = "STRIDER"
 	base_hp = 750
 	marker_height = 3.4
 	chase_clearance = 0.85

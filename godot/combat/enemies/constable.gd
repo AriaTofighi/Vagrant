@@ -15,7 +15,6 @@ var _beacons: Array[MeshInstance3D] = []
 
 func _build() -> void:
 	super()
-	archetype = "CONSTABLE"
 	base_hp = 7500
 	marker_height = 3.4 * SIZE
 	chase_clearance = 1.6

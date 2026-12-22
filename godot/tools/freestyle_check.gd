@@ -25,7 +25,7 @@ func begin() -> void:
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.set_process_input(false)
-	game.menu.practice_encounter = Practice.Pause.Encounter.WARDEN
+	game.menu.practice_encounter = Practice.Squads.Squad.WARDEN
 	game.menu.practice_tier = 0
 	game.rebuild_encounter()
 	var warden := game.enemies[0]

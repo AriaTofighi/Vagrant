@@ -117,7 +117,7 @@ func begin() -> void:
 	# Record a single encounter even if the route continues past the kill.
 	game.menu.instant_respawn = false
 	# Recordings measure a fight with one Warden.
-	game.menu.practice_encounter = Practice.Pause.Encounter.WARDEN
+	game.menu.practice_encounter = Practice.Squads.Squad.WARDEN
 	game.menu.practice_tier = 0
 	game.rebuild_encounter()
 	warden = game.enemies[0]

@@ -21,29 +21,18 @@ const MainMenu = preload("res://ui/main_menu.gd")
 const Pause = preload("res://ui/pause.gd")
 const Trial = preload("res://traversal_trial.gd")
 const Enemy = preload("res://combat/enemy.gd")
-const Strider = preload("res://combat/enemies/strider.gd")
-const Kestrel = preload("res://combat/enemies/kestrel.gd")
-const Warden = preload("res://combat/enemies/warden.gd")
+const Catalog = preload("res://combat/enemy_catalog.gd")
+const Squads = preload("res://combat/squads.gd")
 const Hazards = preload("res://combat/hazards.gd")
 const EncounterDirector = preload("res://combat/director.gd")
 const DifficultyProfile = preload("res://tuning/difficulty.gd")
-const Skitterer = preload("res://combat/enemies/skitterer.gd")
-const Weaver = preload("res://combat/enemies/weaver.gd")
 const GroundedArena = preload("res://grounded_arena.gd")
 const WaveSpawner = preload("res://combat/wave_spawner.gd")
-const Constable = preload("res://combat/enemies/constable.gd")
 const ArenaRun = preload("res://run/arena_run.gd")
 const TitleStage = preload("res://ui/title_stage.gd")
 const Progression = preload("res://tuning/progression.gd")
 const RunScreen = preload("res://ui/run_screen.gd")
-# Spawn points relative to course.combat_offset.
-const STRIDER_SPAWN := Vector3(-10, 0.01, -86)
-const WARDEN_SPAWN := Vector3(8, 0.01, -98)
-# Two metres behind the plan's point keeps the first Kestrel clear of the crown arch.
-const KESTREL_SPAWNS: Array[Vector3] = [Vector3(0, 16.0, -110), Vector3(-18, 18.0, -80)]
 const CLEAR_BEAT := 1.2
-# Wave Arena moves quickly, so its Wardens fall faster than in Free Practice.
-const ARENA_WARDEN_HP := 800
 var trial: Trial
 var arena: GroundedArena = null
 var wave_spawner: WaveSpawner = null
@@ -249,7 +238,7 @@ func hunter_feet() -> Vector3:
 	var best := Vector3.DOWN * 100
 	var distance := INF
 	for enemy in enemies:
-		if enemy.hp <= 0 or enemy.archetype == "KESTREL" or enemy.archetype == "WEAVER":
+		if enemy.hp <= 0 or enemy.flying:
 			continue
 		var d := enemy.position.distance_squared_to(player.position)
 		if d < distance:
@@ -315,19 +304,12 @@ func _attach_world(use_arena: bool) -> void:
 func _spawn_wave_enemy(archetype: String, at: Vector3) -> Enemy:
 	if arena == null:
 		return null
-	var enemy: Enemy
-	match archetype:
-		"SKITTERER": enemy = Skitterer.new()
-		"WEAVER": enemy = Weaver.new()
-		"STRIDER": enemy = Strider.new()
-		"KESTREL": enemy = Kestrel.new()
-		"WARDEN": enemy = Warden.new()
-		"CONSTABLE": enemy = Constable.new()
-		_: return null
+	var enemy := Catalog.create(archetype)
 	enemy.hunts_air = true
 	add_enemy(enemy, at, arena.combat_arena_bounds(), arena.chase_obstacles)
-	if archetype == "WARDEN":
-		enemy.base_hp = ARENA_WARDEN_HP
+	var arena_hp := Catalog.arena_hp(archetype)
+	if arena_hp > 0:
+		enemy.base_hp = arena_hp
 		enemy.apply_difficulty(active_difficulty)
 	return enemy
 
@@ -359,15 +341,6 @@ func clear_enemies() -> void:
 	for enemy: Enemy in enemies.duplicate():
 		remove_enemy(enemy)
 
-func roster(preset: int) -> Array:
-	match preset:
-		Pause.Encounter.STRIDER: return [[Strider, STRIDER_SPAWN]]
-		Pause.Encounter.KESTREL: return [[Kestrel, KESTREL_SPAWNS[0]]]
-		Pause.Encounter.WARDEN: return [[Warden, WARDEN_SPAWN]]
-		Pause.Encounter.CROSSFIRE:
-			return [[Strider, STRIDER_SPAWN], [Kestrel, KESTREL_SPAWNS[0]], [Kestrel, KESTREL_SPAWNS[1]], [Warden, WARDEN_SPAWN]]
-	return [[Strider, STRIDER_SPAWN], [Kestrel, KESTREL_SPAWNS[0]], [Warden, WARDEN_SPAWN]]
-
 # Replace the combat deck squad with the selected preset and Clearance Tier.
 func rebuild_encounter() -> void:
 	clear_enemies()
@@ -380,8 +353,8 @@ func rebuild_encounter() -> void:
 	tune.front_multiplier = active_difficulty.armor_multiplier
 	tune.weak_multiplier = active_difficulty.weak_multiplier
 	var bounds := course.combat_arena_bounds()
-	for entry: Array in roster(encounter):
-		add_enemy(entry[0].new(), course.combat_offset + entry[1], bounds, course.chase_obstacles)
+	for entry: Array in Squads.SQUADS[encounter].members:
+		add_enemy(Catalog.create(entry[0]), course.combat_offset + entry[1], bounds, course.chase_obstacles)
 	_clear_left = -1.0
 
 func range_plate(at: Vector3, rate := 0.0) -> void:

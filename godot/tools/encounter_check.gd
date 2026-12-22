@@ -12,11 +12,11 @@ const Course = preload("res://course.gd")
 const DT := 1.0 / 120.0
 const TICKS := 360
 const EXPECTED := {
-	Pause.Encounter.FULL_TRIAD: ["KESTREL", "STRIDER", "WARDEN"],
-	Pause.Encounter.STRIDER: ["STRIDER"],
-	Pause.Encounter.KESTREL: ["KESTREL"],
-	Pause.Encounter.WARDEN: ["WARDEN"],
-	Pause.Encounter.CROSSFIRE: ["KESTREL", "KESTREL", "STRIDER", "WARDEN"],
+	Practice.Squads.Squad.FULL_TRIAD: ["KESTREL", "STRIDER", "WARDEN"],
+	Practice.Squads.Squad.STRIDER: ["STRIDER"],
+	Practice.Squads.Squad.KESTREL: ["KESTREL"],
+	Practice.Squads.Squad.WARDEN: ["WARDEN"],
+	Practice.Squads.Squad.CROSSFIRE: ["KESTREL", "KESTREL", "STRIDER", "WARDEN"],
 }
 
 var game: Practice
@@ -66,7 +66,7 @@ func step(cmd := Command.new()) -> void:
 	await physics_frame
 
 func select(preset: int, tier: int) -> void:
-	game.menu.practice_encounter = preset as Pause.Encounter
+	game.menu.practice_encounter = preset
 	game.menu.practice_tier = tier
 	game.configure_practice()
 	await physics_frame
@@ -86,7 +86,7 @@ func run() -> void:
 	finished = true
 
 func check_preset(preset: int, tier: int, bounds: AABB) -> void:
-	var tag := "%s tier %d" % [Pause.ENCOUNTER_NAMES[preset], tier]
+	var tag := "%s tier %d" % [Practice.Squads.SQUADS[preset].name, tier]
 	game.menu.immortal = false
 	game.menu.instant_respawn = true
 	await select(preset, tier)
@@ -148,7 +148,7 @@ func check_preset(preset: int, tier: int, bounds: AABB) -> void:
 		expect(enemy.threat_label == "" and not enemy.threat_urgent, "%s: %s stands down" % [tag, enemy.archetype])
 
 func check_reset() -> void:
-	await select(Pause.Encounter.FULL_TRIAD, 0)
+	await select(Practice.Squads.Squad.FULL_TRIAD, 0)
 	for instant: bool in [true, false]:
 		game.menu.instant_respawn = instant
 		place(deck_spot())
