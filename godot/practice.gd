@@ -32,6 +32,8 @@ const GroundedArena = preload("res://grounded_arena.gd")
 const WaveSpawner = preload("res://combat/wave_spawner.gd")
 const Constable = preload("res://combat/enemies/constable.gd")
 const ArenaRun = preload("res://run/arena_run.gd")
+const TitleStage = preload("res://ui/title_stage.gd")
+const Progression = preload("res://tuning/progression.gd")
 const RunScreen = preload("res://ui/run_screen.gd")
 # Spawn points relative to course.combat_offset.
 const STRIDER_SPAWN := Vector3(-10, 0.01, -86)
@@ -68,6 +70,8 @@ var fx := Effects.new()
 var projectiles := Volley.new()
 var hud := Hud.new()
 var home: MainMenu
+var stage: TitleStage
+var curtain := ColorRect.new()
 var at_home := false
 var menu := Pause.new()
 var targets: Array[Target] = []
@@ -168,7 +172,17 @@ func _ready() -> void:
 	overlay.add_child(home)
 	home.practice_selected.connect(start_practice)
 	home.settings_requested.connect(open_settings)
-	home.resized.connect(frame_title)
+	home.quit_requested.connect(func() -> void:
+		menu.save()
+		get_tree().quit())
+	home.moved.connect(func() -> void: fx.audio.play("anchor", -27, &"Movement", 1.5))
+	home.chosen.connect(func() -> void: fx.audio.play("equip", -17, &"Weapons", 1.1))
+	stage = TitleStage.new(self)
+	add_child(stage)
+	curtain.color = Color("05080f")
+	curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(curtain)
+	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	apply_settings()
 	fx.audio.start_background()
 	show_home()
@@ -184,33 +198,40 @@ func show_home() -> void:
 	_attach_world(false)
 	fx.clear()
 	reset_targets()
-	player.reset()
-	player.position = Vector3(6.5, 4.01, -.65)
-	player.reset_physics_interpolation()
-	model.equip(false)
-	model.fade_near_camera(5.0)
-	model.pose(player, .95, Basis(Vector3.UP, .95), 0.0, false)
-	model.reset_physics_interpolation()
-	course.update_sky(player.position.y)
-	course.contacts(player.position, hunter_feet(), model.sole_center(0), model.sole_center(1))
-	frame_title()
+	home.record = best_run()
+	stage.enter()
+	fade_in(1.1)
 
-func frame_title() -> void:
-	if not at_home or home.size.y <= 0:
-		return
-	# Keep the Wanderer to the right of the menu as the window changes shape.
-	var offset := .72 * home.size.aspect()
-	cam.fov = 44.0
-	cam.rotation = Vector3(.035, .41, 0)
-	cam.position = player.position + Vector3.UP + Basis(Vector3.UP, .41) * Vector3(-offset, 0, 3.25)
-	cam.reset_physics_interpolation()
+# Best saved Wave Arena result, from the highest tier cleared.
+func best_run() -> String:
+	var saved := Progression.new()
+	saved.load_data()
+	for tier in range(Progression.MAX_TIER, -1, -1):
+		var stats: Dictionary = saved.tier_stats[tier]
+		if stats.clears > 0:
+			var whole := floori(stats.best_time)
+			return "Best   %s   %d:%02d   Tier %d" % [stats.best_rank, floori(whole / 60.0), whole % 60, tier]
+	return ""
+
+# Hide each cut between the menu and the game behind a short fade.
+func fade_in(seconds: float) -> void:
+	curtain.modulate.a = 1.0
+	var tween := create_tween()
+	tween.tween_property(curtain, "modulate:a", 0.0, seconds).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _process(dt: float) -> void:
+	if at_home and stage and not menu.visible:
+		stage.close_up = home.choosing_mode
+		stage.advance(dt)
 
 func start_practice(index: int) -> void:
 	menu.select_mode(index)
 	menu.save()
 	at_home = false
 	home.hide()
+	stage.leave()
 	reset()
+	fade_in(.45)
 	cam.update_fov(tune)
 	hud.show()
 	update_mouse()
@@ -701,6 +722,8 @@ func hurt(victim: Walker, amount: int, source := "") -> void:
 		reset_requested = true
 
 func _physics_process(dt: float) -> void:
+	if at_home and stage and not menu.visible:
+		stage.settle()
 	if at_home or menu.visible:
 		return
 	if reset_requested:

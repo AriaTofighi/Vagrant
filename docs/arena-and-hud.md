@@ -66,3 +66,16 @@ Build it in [pause.gd](../godot/ui/pause.gd) with the HUD's typeface and colors.
 - Show the unit with the value, not in the name.
 - Add sizes through `_fit` in 1440 × 810 layout units so text stays sharp at every window size.
 - Use `slider`, `choice` and `check` so a new row gets its hint, highlight and default value.
+
+## Main menu
+
+[main_menu.gd](../godot/ui/main_menu.gd) draws the menu and [title_stage.gd](../godot/ui/title_stage.gd) runs the shot behind it.
+
+- List only what the player can start now. Labels should explain themselves. Add a line of text only for modes a new player could not tell apart, and show a saved record where one exists.
+- Draw the logo from [wordmark.gd](../godot/ui/wordmark.gd) at its final pixel size. It stands alone, without a tagline.
+- Skip key prompts while the menu is mouse and keyboard only. Revisit this when controllers are supported.
+- Keep the left half for text and the right half for the Wanderer. The shade fades out before it reaches them.
+- Set the framing in screen fractions so it survives any window shape. The sun belongs inside the first arch, beside the Wanderer's head. If you move that arch or the sun, run the title check and find a new mark.
+- Keep everything moving slowly: scarf, breath, a glance, a drifting camera that follows the pointer a little. Nothing should pull the eye off the menu.
+- The two title lights affect only the Wanderer. Turn them and the lens off when play starts.
+- Cover each cut between the menu and the game with a short fade.

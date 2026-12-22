@@ -1,0 +1,123 @@
+extends SceneTree
+
+# Headless checks for the main menu: text layout, navigation, and the framing
+# of the title shot at several window shapes.
+const Practice = preload("res://practice.gd")
+const MainMenu = preload("res://ui/main_menu.gd")
+const TitleStage = preload("res://ui/title_stage.gd")
+const Kit = preload("res://art/kit.gd")
+const SIZES: Array[Vector2i] = [Vector2i(900, 580), Vector2i(1280, 720), Vector2i(1920, 1200), Vector2i(2560, 1440), Vector2i(3440, 1440)]
+var game: Practice
+var home: MainMenu
+var stage: TitleStage
+var failures := 0
+var opened: Array[int] = []
+
+func _initialize() -> void:
+	call_deferred("begin")
+
+func expect(ok: bool, label: String) -> void:
+	if not ok:
+		failures += 1
+		print("  FAIL: ", label)
+
+func begin() -> void:
+	game = Practice.new()
+	game.automated = true
+	game.load_saved_settings = false
+	root.add_child(game)
+	game.set_physics_process(false)
+	game.set_process_input(false)
+	# Automated games skip the front end. Build one that never saves settings.
+	stage = TitleStage.new(game)
+	game.add_child(stage)
+	home = MainMenu.new()
+	game.hud.get_parent().add_child(home)
+	home.practice_selected.connect(func(mode: int) -> void: opened.append(mode))
+	home.record = "Best   S   10:59   Tier 5"
+	await physics_frame
+	await navigation()
+	await shot()
+	game.fx.audio.clear()
+	print("TITLE_CHECK ", "PASS" if failures == 0 else "FAIL")
+	quit(0 if failures == 0 else 1)
+
+func navigation() -> void:
+	home.preferred_mode = 2
+	home.show_main()
+	expect(home._selected == home._main[0], "opens on Wave Arena after an arena run")
+	home._main[0].pressed.emit()
+	home._main[1].pressed.emit()
+	expect(home.choosing_mode, "Practice opens its modes")
+	home._modes[0].pressed.emit()
+	home._modes[1].pressed.emit()
+	expect(str(opened) == "[2, 0, 1]", "each row starts its mode %s" % str(opened))
+	home._modes[2].pressed.emit()
+	expect(not home.choosing_mode and home._selected == home._main[1], "Back returns to Practice")
+	home.show_main(true)
+	expect(home._selected == home._main[2], "closing settings returns to Settings")
+	await process_frame
+
+func shot() -> void:
+	stage.enter()
+	for i in 20:
+		stage.settle()
+		await physics_frame
+	expect(game.player.is_on_floor(), "the Wanderer stands on the deck")
+	var before: Transform3D = game.cam.global_transform
+	for window in SIZES:
+		root.size = window
+		await process_frame
+		for page: bool in [false, true]:
+			if page:
+				home._show_practice()
+			else:
+				home.show_main()
+			stage.close_up = page
+			for i in 240:
+				stage.advance(1.0 / 60.0)
+			for i in 3:
+				await process_frame
+			home._process(1.0)
+			frame("%s %s" % [window, "modes" if page else "main"], Vector2(window))
+	expect(before != game.cam.global_transform, "the camera moves")
+	stage.leave()
+	expect(game.cam.attributes == null and not stage._fill.visible, "leaves no lens or lights behind")
+
+func frame(tag: String, window: Vector2) -> void:
+	var cam := game.cam
+	var model := game.model
+	var head: Vector2 = cam.unproject_position(model.helmet.global_position + Vector3.UP * .16) / window
+	var foot: Vector2 = cam.unproject_position(game.player.position) / window
+	print("  %s  head %.2v  feet %.2v" % [tag, head, foot])
+	expect(head.x > .64 and head.x < .88 and head.y > .10 and head.y < .36, tag + " head sits in the upper right")
+	expect(foot.y > .80 and foot.y < 1.02, tag + " boots stay near the bottom edge")
+	var solar := Vector3(-.420, .225, -.879).normalized()
+	var sun: Vector2 = cam.unproject_position(cam.global_position + solar * 100.0) / window
+	print("  sun %.2v" % sun)
+	expect(sun.x > .5 and sun.x < head.x and sun.y > .05 and sun.y < .5, tag + " sun sits beside the head")
+	var space := game.get_world_3d().direct_space_state
+	expect(Kit.ray(space, cam.global_position, cam.global_position + solar * 400.0, 1).is_empty(), tag + " nothing hides the sun")
+	# The arch spans the sun: its crown is above and a leg stands on each side.
+	var crown: Vector2 = cam.unproject_position(Vector3(0, 16.2, -28)) / window
+	var legs := [cam.unproject_position(Vector3(-12, 5, -28)).x / window.x, cam.unproject_position(Vector3(12, 5, -28)).x / window.x]
+	expect(crown.y < sun.y and minf(legs[0], legs[1]) < sun.x and maxf(legs[0], legs[1]) > sun.x, tag + " the arch frames the sun")
+	expect(Kit.ray(space, cam.global_position, game.player.chest(), 1).is_empty(), tag + " nothing hides the Wanderer")
+	var body_left: float = foot.x - .55 * window.y / window.x * .5
+	for button in home._main + home._modes:
+		if button.visible:
+			expect(Rect2(Vector2.ZERO, window).encloses(button.get_global_rect()), tag + " row on screen")
+	var unit := home._unit
+	for text: String in home._details.values() + [home.record]:
+		var wide := MainMenu.BODY.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, home._px(22)).x
+		expect((home._left + wide) / window.x < body_left, tag + " text clears the Wanderer: " + text)
+		for letter in text:
+			expect(MainMenu.BODY.has_char(letter.unicode_at(0)), "font has " + letter)
+	var logo := home._logo.get_size()
+	expect(absf(logo.x - MainMenu.Wordmark.SIZE.x * home._logo_scale) < 2.0, tag + " logo drawn at its final size")
+	expect((home._left + logo.x) / window.x < body_left, tag + " logo clears the Wanderer")
+	expect(window.y * .5 - 90 * unit - logo.y > 0, tag + " logo fits above the list")
+	var shown := home._logo.get_image()
+	expect(shown.get_pixel(int(logo.x * .03), int(logo.y * .4)).a > .5 and shown.get_pixel(0, 0).a == 0.0, tag + " logo has ink on a clear background")
+	expect(window.y * .5 + 260 * unit < window.y, tag + " details stay on screen")
+	expect(home._mark.size.x > 0.0, tag + " highlight placed")

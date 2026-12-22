@@ -12,7 +12,7 @@ Vagrant is a movement shooter set on floating islands. Swing through the arches,
 
 ## Practice
 
-Select **Practice** from the main menu. Choose **Wave Arena**, **Free Practice** or **Traversal Trial**. Use the mouse or the arrow keys and Enter. The menu remembers your last choice. Solo and Multiplayer are not available yet.
+Select **Wave Arena** from the main menu, or **Practice** for **Free Practice** and **Traversal Trial**. Use the mouse or the arrow keys and Enter. The menu remembers your last choice. The full solo run and online co-op are still in development.
 
 Open **Settings** to adjust controls, camera, display, audio, or practice options. During a run, press **Esc** to pause. Select **Resume** to continue or **Main Menu** to leave the run. You can also change modes under **Game → Practice mode** while paused. This restarts the course when you resume.
 
@@ -195,6 +195,10 @@ Run `godot --headless --path godot --script res://tools/momentum_check.gd` to co
 ## Wave Arena checks
 
 Run `godot --headless --path godot --script res://tools/arena_run_check.gd` to check a run from the first upgrade to the results. It covers air attacks, trick reloads, every upgrade and piece of salvage, The Constable, winning, losing and restoring Free Practice afterwards. `wave_arena_check.gd` covers the arena itself and the first two waves.
+
+## Main menu check
+
+Run `godot --headless --path godot --script res://tools/title_check.gd` to check navigation, text layout and the framing of the title shot at five window sizes.
 
 ## Settings check
 
