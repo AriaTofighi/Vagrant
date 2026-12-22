@@ -173,7 +173,7 @@ func _cruise(dt: float, victim: Walker, fx: Effects) -> void:
 	threat_label = "LOCK"
 	threat_urgent = true
 	if fx:
-		fx.audio.spatial("lock", global_position, -6, &"Enemies", 1.0, true)
+		fx.audio.spatial("lock", global_position, -6, &"Enemies")
 
 func _lock(dt: float, victim: Walker, fx: Effects) -> void:
 	threat_label = "LOCK"
@@ -185,7 +185,7 @@ func _lock(dt: float, victim: Walker, fx: Effects) -> void:
 	elif not _frozen_cued:
 		_frozen_cued = true
 		if fx:
-			fx.audio.spatial("lock", global_position, -8, &"Enemies", 1.32, true)
+			fx.audio.spatial("lock", global_position, -8, &"Enemies", 1.32)
 	# Cover between the eye and the victim for too long means flank instead.
 	if cover_line_clear(muzzle(), victim.chest()):
 		_blocked = 0.0
@@ -259,8 +259,8 @@ func _fire(victim: Walker, amount: int, fx: Effects) -> void:
 	if hazards:
 		hazards.spawn_beam(from, stop)
 	if fx:
-		fx.audio.spatial("shot", from, -4, &"Enemies", 1.12, true)
-		fx.audio.spatial("blast", stop, -9, &"Enemies", 1.05, true)
+		fx.audio.spatial("shot", from, -4, &"Enemies", 1.12)
+		fx.audio.spatial("blast", stop, -9, &"Enemies", 1.05)
 
 # Near-miss forgiveness: the victim's capsule within 0.28 m of the beam
 # segment that ends at the first cover hit.

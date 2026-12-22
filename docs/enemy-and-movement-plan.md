@@ -1,6 +1,8 @@
 # Vagrant — Movement Streamlining & Enemy Roster Implementation Specification
 
 > **Purpose:** Complete, handoff-ready engineering and design specification for implementing Vagrant's movement streamlining, three fresh movement-driven enemy archetypes (**Strider**, **Kestrel**, **Warden**), encounter coordination, Practice sandbox controls, and a 6-tier unlockable **Clearance** difficulty loop.
+>
+> **Update, December 22, 2026:** The Pursuer and drone that this plan keeps for the benchmark are gone. The benchmark now runs against the Full Triad, plates live in `combat/plate.gd`, and the Warden mortar takes a director token like its slam.
 
 ---
 

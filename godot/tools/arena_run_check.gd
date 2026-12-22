@@ -75,7 +75,7 @@ func spawn(archetype: String, at: Vector3) -> Enemy:
 
 func clear_enemies() -> void:
 	for enemy in game.enemies.duplicate():
-		game._prune_wave_enemy(enemy)
+		game.remove_enemy(enemy)
 	game.projectiles.clear()
 	game.hazards.clear()
 

@@ -92,9 +92,6 @@ var unlimited_hover := false
 var instant_respawn := true
 var practice_encounter := Encounter.FULL_TRIAD
 var practice_tier := 0
-# Only the benchmark runway's legacy Pursuer and drone read these.
-var practice_hp := 1200
-var drone_hp := 60
 var reset_targets := false
 var quality := 1
 var display_mode := DisplayMode.BORDERLESS

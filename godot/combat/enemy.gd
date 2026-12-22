@@ -8,6 +8,8 @@ const EncounterDirector = preload("res://combat/director.gd")
 const Hazards = preload("res://combat/hazards.gd")
 const GRAVITY := 28.0
 
+signal incoming(victim: Walker, amount: int)
+
 var archetype := ""
 var base_hp := 1000
 var difficulty: DifficultyProfile
@@ -24,6 +26,16 @@ var threat_label := ""
 var threat_urgent := false
 var volley_pool: Node3D = null
 var current_target: Walker
+var awake := false
+var timer := 0.0
+var facing := Vector3.FORWARD
+var obstacles: Array[AABB] = []
+# Extra corner clearance when routing around cover.
+var chase_clearance := .45
+var _torso: CollisionShape3D
+var _tagged := false
+var _step_distance := 0.0
+var _turn_angle := 0.0
 var _flash_parts: Array[MeshInstance3D] = []
 var _core_parts: Array[MeshInstance3D] = []
 var _damage_log: Array[Vector2] = []
@@ -31,21 +43,11 @@ var _damage_log: Array[Vector2] = []
 # Build the body once, then reset into the arena. Call after add_child().
 func spawn(at: Vector3, profile: DifficultyProfile, encounter: EncounterDirector, pool: Hazards,
 		bounds: AABB, cover: Array[AABB] = []) -> void:
-	kind = Kind.ENEMY
-	home = at
+	_assemble(at)
 	director = encounter
 	hazards = pool
 	arena_bounds = bounds
 	obstacles = cover
-	_flash_paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_flash_paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_flash_paint.albedo_color = Color(1., .53, .26, .49)
-	_flash_paint.emission_enabled = true
-	_flash_paint.emission = Color("ff7c35")
-	collision_mask = 1
-	add_child(shell)
-	add_child(core)
-	core.collision_mask = 0
 	_build()
 	apply_difficulty(profile if profile else DifficultyProfile.for_tier(0))
 	reset()
@@ -106,11 +108,6 @@ func damage_in_last(seconds: float) -> int:
 			total += int(entry.y)
 	return total
 
-func hit_zone(hit: Dictionary, _from: Vector3) -> int:
-	if hit.get("collider") is Area3D:
-		return Zone.CORE
-	return Zone.BODY
-
 func present_hit(weak: bool, lethal: bool, fx: Effects) -> void:
 	fx.audio.spatial("armor", position, -17, &"Impacts")
 	_flash = 0.065
@@ -144,22 +141,72 @@ func inside_arena(point: Vector3, inset := 1.5) -> Vector3:
 	point.z = clampf(point.z, low.z + inset, high.z - inset)
 	return point
 
-# Distance along a flat direction before leaving the arena or meeting cover.
-func clear_run(direction: Vector3, limit: float, inset := 1.5) -> float:
-	var low := arena_bounds.position
-	var high := arena_bounds.end
-	if absf(direction.x) > 0.001:
-		limit = minf(limit, ((high.x - inset if direction.x > 0 else low.x + inset) - position.x) / direction.x)
-	if absf(direction.z) > 0.001:
-		limit = minf(limit, ((high.z - inset if direction.z > 0 else low.z + inset) - position.z) / direction.z)
-	var start := position.slide(Vector3.UP)
-	for obstacle in obstacles:
-		var hit: Variant = obstacle.intersects_segment(start, start + direction * limit)
-		if hit != null:
-			limit = minf(limit, start.distance_to(hit) - 0.6)
-	return maxf(0.0, limit)
+func closest(players: Array[Walker]) -> Walker:
+	var best: Walker
+	var distance := INF
+	for candidate in players:
+		if candidate.health <= 0:
+			continue
+		var d := position.distance_squared_to(candidate.chest())
+		if d < distance:
+			best = candidate
+			distance = d
+	return best
 
-func tick(dt: float, players: Array[Walker], _tune: Setup, fx: Effects, peaceful: bool) -> void:
+# Route around the first obstruction. The expanded corners let the machine
+# turn without catching its outside shoulder on the wall.
+func chase_point(start: Vector3, goal: Vector3) -> Vector3:
+	var nearest := INF
+	var block := AABB()
+	for obstacle in obstacles:
+		# A player can hug cover more closely than the machine. Approach
+		# the player's side instead of walking straight into the opposite face.
+		if obstacle.has_point(goal):
+			var entry: Variant = obstacle.intersects_segment(start, goal)
+			if entry != null and goal.distance_to(entry) < 1.5:
+				continue
+			var delta := goal - obstacle.get_center()
+			var clearance := obstacle.size * .5 - delta.abs()
+			var axis := Vector3.AXIS_X if clearance.x < clearance.z else Vector3.AXIS_Z
+			goal[axis] += (clearance[axis] + .1) * (1.0 if delta[axis] >= 0 else -1.0)
+		var hit: Variant = obstacle.intersects_segment(start, goal)
+		if hit == null or obstacle.has_point(start):
+			continue
+		var distance := start.distance_squared_to(hit)
+		if distance < nearest:
+			nearest = distance
+			block = obstacle
+	if nearest == INF:
+		return goal
+	var center := block.get_center()
+	var half := block.size * .5 + Vector3(chase_clearance, 0, chase_clearance)
+	var best := INF
+	var waypoint := goal
+	for x: float in [-half.x, half.x]:
+		for z: float in [-half.z, half.z]:
+			var corner := center + Vector3(x, 0, z)
+			if block.intersects_segment(start, corner) != null:
+				continue
+			var length := start.distance_to(corner)
+			if block.intersects_segment(corner, goal) == null:
+				length += corner.distance_to(goal)
+			else:
+				# A full crossing needs a second corner on the same side.
+				var via_x := center + Vector3(-x, 0, z)
+				var via_z := center + Vector3(x, 0, -z)
+				var remaining := INF
+				if block.intersects_segment(via_x, goal) == null:
+					remaining = 2.0 * half.x + via_x.distance_to(goal)
+				if block.intersects_segment(via_z, goal) == null:
+					remaining = minf(remaining, 2.0 * half.z + via_z.distance_to(goal))
+				# Prefer a visible exit corner as soon as the near corner clears.
+				length += remaining + .25
+			if length < best:
+				best = length
+				waypoint = corner
+	return waypoint
+
+func tick(dt: float, players: Array[Walker], fx: Effects, peaceful: bool) -> void:
 	if hp == 0:
 		return
 	elapsed += dt
@@ -179,9 +226,6 @@ func stand_down() -> void:
 	if director:
 		director.release_token(self)
 	_stand_down()
-
-func cancel_warning() -> void:
-	pass
 
 # --- Virtual hooks -------------------------------------------------------
 

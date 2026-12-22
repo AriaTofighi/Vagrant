@@ -118,7 +118,8 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 			if moving:
 				# Plod along the facing; slow down while still swinging round.
 				speed = WALK_SPEED * clampf(facing.dot(heading), 0.25, 1.0)
-			if far_timer >= FAR_TRIGGER and mortar_cooldown <= 0 and is_on_floor():
+			if far_timer >= FAR_TRIGGER and mortar_cooldown <= 0 and is_on_floor() and (
+					director == null or director.request_token(self, "WARDEN_MORTAR")):
 				_enter(State.MORTAR_WINDUP, MORTAR_WINDUP_TIME * difficulty.windup_scale)
 				threat_label = "MORTAR"
 				threat_urgent = true
@@ -151,6 +152,8 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 			_pose(1.0, 0.0, 1.0 - timer / _state_length)
 			timer -= dt
 			if timer <= 0:
+				if director:
+					director.release_token(self)
 				_fire_mortar(victim, fx)
 				shells_pending = 1 if difficulty.tier >= 4 else 0
 				far_timer = 0.0
@@ -265,7 +268,7 @@ func _hide_ring() -> void:
 
 func _audio(fx: Effects, id: String, db: float, pitch := 1.0) -> void:
 	if fx and fx.audio:
-		fx.audio.spatial(id, position, db, &"Enemies", pitch, true)
+		fx.audio.spatial(id, position, db, &"Enemies", pitch)
 
 func _stand_down() -> void:
 	state = State.ADVANCE

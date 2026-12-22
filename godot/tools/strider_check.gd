@@ -78,7 +78,7 @@ func place(at: Vector3) -> void:
 func step() -> void:
 	await physics_frame
 	director.tick(DT)
-	strider.tick(DT, game.players, game.tune, game.fx, false)
+	strider.tick(DT, game.players, game.fx, false)
 	hazards.tick(DT, game.players)
 
 func flat_distance() -> float:

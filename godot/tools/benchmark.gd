@@ -65,8 +65,8 @@ func _init(arena: Practice) -> void:
 	game.menu.instant_respawn = false
 	game.menu.unlimited = false
 	game.menu.unlimited_hover = false
-	game.menu.practice_hp = game.tune.pursuer_health
-	game.menu.drone_hp = game.tune.drone_health
+	game.menu.practice_encounter = Practice.Pause.Encounter.FULL_TRIAD
+	game.menu.practice_tier = 0
 	game.menu.immortal = true
 	game.menu.vsync = false
 	game.menu.frame_limit = 0
@@ -91,13 +91,12 @@ func _init(arena: Practice) -> void:
 	game.motion.acceleration = 100.0
 	game.motion.dash_speed = 38.0
 	game.motion.dash_carry_speed = 32.0
-	game.tune.warning = 0.8
-	game.tune.recovery = 1.0
 	game.motion.gravity = 28.0
 	game.motion.fall_gravity = 28.0
 	game.motion.jump = 12.0
 	game.motion.air_jump = 11.0
 	game.motion.wall_push = 0.0
+	game.rebuild_encounter()
 	game.reset()
 	viewport = game.get_viewport().get_viewport_rid()
 

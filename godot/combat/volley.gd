@@ -65,11 +65,6 @@ func fire_bolt(origin: Vector3, velocity: Vector3, damage := 10, radius := 0.42,
 	bolt.part.scale = Vector3.ONE * visual_scale
 	bolt.part.show()
 
-func launch(origin: Vector3, direction: Vector3) -> void:
-	var dir := direction.normalized()
-	for i in range(3):
-		fire_bolt(origin, dir.rotated(Vector3.UP, (i - 1) * 0.15) * 15.0, 10, 0.42, 4.0)
-
 func launch_fan(origin: Vector3, forward: Vector3, count: int, spread_rad: float, speed: float, damage := 12) -> void:
 	if count <= 0:
 		return

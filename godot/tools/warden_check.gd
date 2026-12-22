@@ -6,6 +6,7 @@ extends SceneTree
 const Practice = preload("res://practice.gd")
 const Course = preload("res://course.gd")
 const Warden = preload("res://combat/enemies/warden.gd")
+const EncounterDirector = preload("res://combat/director.gd")
 const Hazards = preload("res://combat/hazards.gd")
 const DifficultyProfile = preload("res://tuning/difficulty.gd")
 const Kit = preload("res://art/kit.gd")
@@ -84,7 +85,7 @@ func hold(at: Vector3) -> void:
 func step() -> void:
 	var before := warden.rotation.y
 	var was := warden.state
-	warden.tick(DT, game.players, game.tune, game.fx, false)
+	warden.tick(DT, game.players, game.fx, false)
 	hazards.tick(DT, game.players)
 	var turned := absf(angle_difference(before, warden.rotation.y))
 	if was == Warden.State.ADVANCE:
@@ -186,6 +187,34 @@ func run() -> void:
 		expect(fired_at > 0, "Tier %d far camping triggers a mortar (at %.2f s)" % [tier, fired_at])
 		var wanted := 2 if tier >= 4 else 1
 		expect(shells == wanted, "Tier %d fires %d shell(s) (got %d)" % [tier, wanted, shells])
+
+	# --- The mortar waits for the director like every other attack --------
+	await fresh(0)
+	var director := EncounterDirector.new()
+	var other := [Node3D.new(), Node3D.new()]
+	warden.director = director
+	var camp := game.course.combat_offset + Vector3(-34, 0, Course.ARENA_FRONT - 3)
+	camp.y = deck_y(camp)
+	director.time = 10.0
+	expect(director.request_token(other[0], "TEST"), "another enemy starts its attack")
+	director.time += 1.0
+	expect(director.request_token(other[1], "TEST"), "a second enemy starts its attack")
+	warden.far_timer = 99.0
+	director.time += 1.0
+	for i in range(60):
+		hold(camp)
+		await step()
+	expect(warden.state == Warden.State.ADVANCE, "mortar waits while two attacks are telegraphed")
+	director.release_token(other[0])
+	hold(camp)
+	await step()
+	expect(warden.state == Warden.State.MORTAR_WINDUP and director.telegraphing() == 2, "mortar starts once a slot opens")
+	for i in range(120):
+		hold(camp)
+		await step()
+	expect(hazards.active_count() > 0 and director.telegraphing() == 1, "firing the mortar frees its slot")
+	for node: Node in other:
+		node.free()
 
 	# --- Turn rate cap while advancing -----------------------------------
 	await fresh(0)

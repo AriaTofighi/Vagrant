@@ -55,7 +55,7 @@ var slide_sign: Label3D
 var hover_sign: Label3D
 var lane_plates: Array[Vector3] = []
 var _stations: Dictionary[AABB, Transform3D] = {}
-# Horizontal clearance for the Pursuer's shoulder plates, including turns.
+# Cover footprints, padded for the widest enemy's shoulders.
 var chase_obstacles: Array[AABB] = []
 
 func register_obstacle(at: Vector3, size: Vector3) -> void:
@@ -131,7 +131,7 @@ func _ready() -> void:
 		launch_deck()
 	deck(combat_offset + Vector3(0, 0, ARENA_FRONT - ARENA_DEPTH / 2), ARENA_WIDTH, ARENA_DEPTH)
 	firing_range()
-	# Behind the drone, screen the Pursuer from the raised starting deck.
+	# Screen the ground enemies from the raised starting deck.
 	cover(combat_offset + SPAWN_COVER, SPAWN_COVER_SIZE)
 	kick_wall()
 	cover(combat_offset + Vector3(-17, 1.3, -92), Vector3(5, 2.6, 3))
@@ -318,7 +318,7 @@ func return_routes() -> void:
 	floating_anchor(Vector3(44, 22, -140), Kit.GOLD)
 
 func arena_routes() -> void:
-	# Side sockets give a lateral line past the machine's shoulder.
+	# Side sockets give a lateral line past the squad.
 	for side: int in [-1, 1]:
 		floating_anchor(combat_offset + Vector3(side * 19, 16, -83), Kit.CYAN)
 		cover(combat_offset + Vector3(side * 16, 1.55, -103), Vector3(5, 3.1, 2.5))
@@ -429,7 +429,7 @@ func slide_gate(base: Vector3, title: String) -> Label3D:
 	return sign_text(beam.position + Vector3(0, 0.04, 1.32), title, 0.0045, 0)
 
 func kick_wall() -> void:
-	# One continuous face for wall jumps alongside and past the Pursuer.
+	# One continuous face for wall jumps alongside and past the squad.
 	cover(combat_offset + Vector3(11.25, 3, -86), Vector3(2.5, 6, 12))
 	for height: float in [1.0, 4.0]:
 		Kit.box(self, combat_offset + Vector3(9.98, height, -86), Vector3(.05, .11, 11.5), Kit.CYAN, 1.1)

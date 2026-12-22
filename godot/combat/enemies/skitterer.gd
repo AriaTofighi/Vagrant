@@ -144,7 +144,7 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 				_set_mandible_glow(3.2, 0.62)
 				shell.scale = Vector3(1.12, 0.76, 0.90)
 				if fx:
-					fx.audio.spatial("lock", position, -18, &"Enemies", 1.55, true)
+					fx.audio.spatial("lock", position, -18, &"Enemies", 1.55)
 			else:
 				var start := position.slide(Vector3.UP)
 				var goal := inside_arena(start + flat, 1.2)

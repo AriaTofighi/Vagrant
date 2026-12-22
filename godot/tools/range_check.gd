@@ -1,8 +1,10 @@
 extends SceneTree
 
-# Stationary Pursuer in an empty world. Rotate the target off the world axes
+# Stationary Warden in an empty world. Rotate the target off the world axes
 # so an armor test against a fixed direction cannot accidentally pass.
 const Target = preload("res://combat/target.gd")
+const Warden = preload("res://combat/enemies/warden.gd")
+const DifficultyProfile = preload("res://tuning/difficulty.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Command = preload("res://player/command.gd")
 const ChaseCamera = preload("res://player/chase_camera.gd")
@@ -10,7 +12,7 @@ const Defaults = preload("res://tuning/practice.tres")
 const Setup = preload("res://tuning/setup.gd")
 const DT := 1.0 / 120.0
 var tune: Setup = Defaults.duplicate()
-var target := Target.new()
+var target := Warden.new()
 var valid := true
 
 func _initialize() -> void:
@@ -20,7 +22,7 @@ func begin() -> void:
 	var arena := Node3D.new()
 	root.add_child(arena)
 	arena.add_child(target)
-	target.build(Target.Kind.PURSUER, Vector3.ZERO, tune)
+	target.spawn(Vector3.ZERO, DifficultyProfile.for_tier(0), null, null, AABB())
 	target.rotation.y = .63
 	check_recoil()
 
@@ -62,13 +64,13 @@ func fire(face: Vector3, distance: float, boom: float, shotgun: bool) -> int:
 		for i in 25:
 			gun.advance_action(cmd, -1, DT)
 	# Distances are measured to the actual collider face, including the core.
-	var surface := Vector3(0, 1.42, -.64)
+	var surface := Vector3(0, 1.65, -.825)
 	if face == Vector3.BACK:
 		var collider := target.core.find_children("*", "CollisionShape3D", false, false)[0] as CollisionShape3D
 		var box := collider.shape as BoxShape3D
 		surface = target.to_local(collider.to_global(face * box.size * .5))
 	elif face == Vector3.RIGHT:
-		surface = Vector3(1.075, 1.42, 0)
+		surface = Vector3(1.25, 1.65, 0)
 	var center := target.to_global(surface)
 	var outward := target.global_basis * face
 	var frame := Basis.looking_at(-outward, Vector3.UP)
@@ -82,7 +84,7 @@ func fire(face: Vector3, distance: float, boom: float, shotgun: bool) -> int:
 	if not shot or not shot.hits.has(target):
 		check(false, label + " missed")
 		return 0
-	var hit := shot.hits[target]
+	var hit := shot.hits[target as Target]
 	check(shot.impacts[0].point.distance_to(center) < .005, label + " center")
 	check(shot.impacts.size() == (13 if shotgun else 1), label + " pattern")
 	if shotgun:

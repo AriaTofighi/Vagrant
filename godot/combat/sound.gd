@@ -11,7 +11,6 @@ var local: Array[AudioStreamPlayer] = []
 var world: Array[AudioStreamPlayer3D] = []
 var beds: Dictionary[String, AudioStreamPlayer] = {}
 var markers: Dictionary[String, AudioStreamPlayer] = {}
-var warning := AudioStreamPlayer3D.new()
 var warnings: Array[AudioStreamPlayer3D] = []
 var music := AudioStreamPlayer.new()
 var breeze := AudioStreamPlayer.new()
@@ -38,7 +37,6 @@ func _ready() -> void:
 		marker.bus = &"Hitmarkers"
 		marker.volume_db = -5.0
 		markers[id] = marker
-	add_child(warning)
 	for i in 4:
 		var alert := AudioStreamPlayer3D.new()
 		add_child(alert)
@@ -98,16 +96,14 @@ func play(id: String, db := -15.0, bus: StringName = &"Movement", pitch := 1.0) 
 	voice.volume_db = db
 	voice.play()
 
-func spatial(id: String, point: Vector3, db: float, bus: StringName = &"Enemies", pitch := 1.0, pooled_warning := false) -> void:
-	var source := warning
-	if id != "lock" and id != "dash":
-		source = world.pop_front()
-		world.append(source)
-	else:
+func spatial(id: String, point: Vector3, db: float, bus: StringName = &"Enemies", pitch := 1.0) -> void:
+	# Attack cues have their own voices so other sounds never cut them off.
+	var attack := id == "lock" or id == "dash"
+	var pool := warnings if attack else world
+	if attack:
 		_combat = 1.2
-		if pooled_warning:
-			source = warnings.pop_front()
-			warnings.append(source)
+	var source: AudioStreamPlayer3D = pool.pop_front()
+	pool.append(source)
 	source.bus = bus
 	source.global_position = point
 	source.unit_size = 22.0 if id == "lock" else 13.0
@@ -117,12 +113,8 @@ func spatial(id: String, point: Vector3, db: float, bus: StringName = &"Enemies"
 	source.play()
 
 func stop_warnings() -> void:
-	warning.stop()
 	for alert in warnings:
 		alert.stop()
-
-func follow_dash(point: Vector3) -> void:
-	warning.global_position = point
 
 func crossfire(point: Vector3) -> void:
 	if _flyby_delay <= 0:

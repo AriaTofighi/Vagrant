@@ -139,9 +139,9 @@ func _on_defeated() -> void:
 	state = State.CHASE
 	_rod.hide()
 
-func tick(dt: float, players: Array[Walker], tune: Setup, fx: Effects, peaceful: bool) -> void:
+func tick(dt: float, players: Array[Walker], fx: Effects, peaceful: bool) -> void:
 	_players = players
-	super(dt, players, tune, fx, peaceful)
+	super(dt, players, fx, peaceful)
 
 func stance(height: float) -> void:
 	shell.scale.y = height
@@ -345,7 +345,7 @@ func _check_hit() -> void:
 			incoming.emit(candidate, scaled_damage(lunge_damage))
 			return
 
-# Like clear_run(), but ignores cover the Strider is already standing on.
+# Distance before leaving the arena or meeting cover. Ignores cover the Strider is already standing on.
 func _lunge_run(direction: Vector3, limit: float) -> float:
 	var low := arena_bounds.position
 	var high := arena_bounds.end
@@ -445,4 +445,4 @@ func _rod_glow(glow: float) -> void:
 
 func _audio(fx: Effects, id: String, db: float, pitch := 1.0) -> void:
 	if fx and fx.audio:
-		fx.audio.spatial(id, position, db, &"Enemies", pitch, true)
+		fx.audio.spatial(id, position, db, &"Enemies", pitch)

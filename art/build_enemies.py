@@ -49,7 +49,7 @@ def visor(y, z, span, rise, depth, width, light):
 
 
 def diamond(p, axis, profile, mat, closed=True):
-    # Clipped corners echo the Pursuer's rear power cell. Profiles run
+    # Clipped corners frame the gold power cell. Profiles run
     # along the outward normal, including the return into the recess.
     u = Vector((1,0,0))
     v = Vector(axis).cross(u)

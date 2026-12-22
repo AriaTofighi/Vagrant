@@ -72,7 +72,6 @@ func select(preset: int, tier: int) -> void:
 	await physics_frame
 
 func run() -> void:
-	expect(game.pursuer == null and game.drone == null, "Free Practice builds no legacy Pursuer or drone")
 	expect(game.enemies.is_empty(), "automated Practice starts with an empty deck")
 	game.rebuild_encounter()
 	expect(game.enemies.size() == 3, "default preset is the Full Triad")

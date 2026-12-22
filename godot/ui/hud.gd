@@ -2,7 +2,6 @@ extends Control
 
 const Kit = preload("res://art/kit.gd")
 const Walker = preload("res://player/walker.gd")
-const Target = preload("res://combat/target.gd")
 const Enemy = preload("res://combat/enemy.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Controls = preload("res://player/controls.gd")
@@ -37,9 +36,7 @@ var peak_speed := 0.0
 var combat_active := false
 var _chain := 0
 var player: Walker
-# The benchmark runway still marks its single legacy Pursuer.
-var pursuer: Target
-var enemies: Array[Target] = []
+var enemies: Array[Enemy] = []
 var camera: Camera3D
 var weapon: Weapon
 var controls: Controls
@@ -412,11 +409,9 @@ func _draw() -> void:
 	draw_vitals(bottom)
 	draw_equipment(area.x - GUTTER, bottom)
 	if combat_active:
-		if pursuer and pursuer.visible:
-			mark_agent()
 		for enemy in enemies:
-			if enemy is Enemy and enemy.visible and enemy.hp > 0:
-				mark_enemy(enemy as Enemy)
+			if enemy.visible and enemy.hp > 0:
+				mark_enemy(enemy)
 	var hook := player.hook
 	if hook.has_candidate and not camera.is_position_behind(hook.candidate):
 		var preview := camera.unproject_position(hook.candidate)
@@ -488,10 +483,6 @@ func draw_sight(c: Vector2) -> void:
 	if _hover_gauge_alpha > 0.01:
 		var gauge := Rect2(c + Vector2(-29 * _unit, clearance + 22 * _unit), Vector2(58, 4) * _unit)
 		draw_hover_meter(gauge, _hover_gauge_alpha * (1.0 if player.hovering or not player.is_on_floor() else .5))
-	# Run enemies carry their own bars. This one serves the older targets.
-	if weapon.focus != null and not weapon.focus is Enemy and weapon.focus.hp > 0 and weapon.focus.kind != Target.Kind.PLATE:
-		var bar := Rect2(c + Vector2(-42 * _unit, -clearance - 20 * _unit), Vector2(84, 5) * _unit)
-		meter(bar, float(weapon.focus.hp) / weapon.focus.maximum, Kit.WHITE)
 	var hit_color := Kit.GOLD if weapon.weak else (MUTED if weapon.armored else Kit.WHITE)
 	if weapon.damage_time > 0:
 		var at := c + Vector2(clearance + 12 * _unit, -6 * _unit)
@@ -507,20 +498,6 @@ func draw_sight(c: Vector2) -> void:
 			stroke(c + d * 6, tip, hit_color, 2.6 * _unit)
 			if weapon.armored and not weapon.weak:
 				stroke(tip - d.orthogonal() * 3, tip + d.orthogonal() * 3, hit_color, 2 * _unit)
-
-func mark_agent() -> void:
-	var at := pursuer.position + Vector3.UP * 3.65
-	var local := camera.to_local(at)
-	var pos := camera.unproject_position(at) if local.z < -0.01 else size * 0.5 + Vector2(local.x, 1.0).normalized() * size.length()
-	pos = pos.clamp(Vector2(32, 32 * _unit + 20), size - Vector2(32, 55))
-	var warning := pursuer.phase == Target.Phase.WINDUP
-	var color := DANGER if warning else Kit.GOLD
-	for s: int in [-1, 1]:
-		stroke(pos + Vector2(s * 12, -7), pos, color, 4.0)
-	if warning:
-		warning_text(pos + Vector2(0, -17), "DASH")
-	elif pursuer.phase == Target.Phase.RECOVER:
-		warning_text(pos + Vector2(0, -17), "FLANK", Kit.GOLD)
 
 # Mark only what the player needs to find or answer: attacks, salvage and
 # larger enemies in view. Off-screen arrows are for attacks, salvage and the

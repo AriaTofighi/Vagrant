@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Practice = preload("res://practice.gd")
+const Skitterer = preload("res://combat/enemies/skitterer.gd")
 const Command = preload("res://player/command.gd")
 const Kit = preload("res://art/kit.gd")
 const DT := 1.0 / 120.0
@@ -17,11 +18,12 @@ func begin() -> void:
 	game = Practice.new()
 	game.automated = true
 	game.load_saved_settings = false
-	# The hover kill check shoots the legacy drone.
-	game.legacy_targets = true
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.set_process_input(false)
+	# The hover kill check shoots one light enemy, standing by outside combat.
+	game.add_enemy(Skitterer.new(), game.course.combat_offset + Vector3(0, .02, -58),
+		game.course.combat_arena_bounds(), game.course.chase_obstacles)
 	# Isolated test geometry: flat lane, blocking wall, and high drop platform.
 	var arena := StaticBody3D.new()
 	root.add_child(arena)
@@ -65,7 +67,7 @@ func _physics_process(_dt: float) -> bool:
 		test_recharge_sources()
 		test_tech()
 		test_interrupts()
-		# Prepare real-tick combat check so Jolt broadphase updates as the drone strafes.
+		# Prepare real-tick combat check so Jolt broadphase updates between shots.
 		place_player(Vector3(0, 7.0, -64.0))
 		game.player.hover_charge = 0.40
 		combat_tick = 0
@@ -76,25 +78,25 @@ func _physics_process(_dt: float) -> bool:
 	if phase == 2:
 		var body := game.player
 		var motion := game.motion
-		var drone := game.drone
+		var enemy := game.enemies[0]
 		game.cam.recoil = 0.0
 		game.cam._pending_rise = 0.0
 		for _iter in 3:
-			var to_target := (drone.global_position - game.cam.global_position).normalized()
+			var to_target := (enemy.core.global_position - game.cam.global_position).normalized()
 			game.cam.yaw = atan2(-to_target.x, -to_target.z)
 			game.cam.pitch = asin(clampf(to_target.y, -0.99, 0.99))
 			game.cam.place()
 		var cmd := Command.new()
 		cmd.hover = true
 		cmd.hover_pressed = combat_tick == 0
-		cmd.fire = combat_tick >= 1 and drone.hp > 0
+		cmd.fire = combat_tick >= 1 and enemy.hp > 0
 		cmd.fire_pressed = combat_tick == 1
-		var hp_before := drone.hp
+		var hp_before := enemy.hp
 		var before := body.hover_charge
 		game.step_local(cmd, DT)
-		if drone.hp < hp_before and drone.hp > 0:
+		if enemy.hp < hp_before and enemy.hp > 0:
 			first_hit_gain = first_hit_gain or (body.hovering and body.hover_charge > before)
-		if hp_before > 0 and drone.hp == 0:
+		if hp_before > 0 and enemy.hp == 0:
 			kill_seen = true
 			check(body.hover_charge > before + motion.hover_kill_bonus * 0.85,
 				"kill bonus refunded hover charge while hovering (before=%.3f after=%.3f)" % [before, body.hover_charge])
@@ -102,7 +104,7 @@ func _physics_process(_dt: float) -> bool:
 		if not kill_seen and combat_tick < 65:
 			return false
 		check(first_hit_gain, "weapon hit refunded hover charge during active hover")
-		check(kill_seen, "drone eliminated during hover combat check (hp=%d)" % drone.hp)
+		check(kill_seen, "enemy eliminated during hover combat check (hp=%d)" % enemy.hp)
 		print("hover_check ", "PASS" if valid else "FAIL")
 		game.fx.audio.clear()
 		OS.delay_msec(150)

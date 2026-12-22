@@ -10,6 +10,10 @@ const ARCHES := Practice.Course.ROUTE_SOCKETS
 const COMBAT_SOCKET := Practice.Course.ARENA_SHIFT + Vector3(-7, 17.765, -106)
 const LIP_TICK := 126 # 60 ticks at rest, then 0.55 s of sprint.
 const WALL := Practice.Course.ARENA_SHIFT + Vector3(36, 5, -116)
+# Climb rate that ends a swing. Letting go lower drops the next swing into the
+# landing deck. The distance ends a swing that never climbs this fast.
+const RELEASE_CLIMB := 21.0
+const RELEASE_PAST := 16.0
 var arch := 0
 var catch_tick := -1
 var release_tick := -1
@@ -81,19 +85,19 @@ func next_command(game: Practice, tick: int) -> Command:
 			cmd.jump = tick % 6 == 0
 		return cmd
 	# The three measured swings end before the fight. Continue to the
-	# combat crown so the return shot still has the Pursuer behind us.
+	# combat crown so the return shot still has the Warden behind us.
 	var combat := arch == ARCHES.size()
 	var socket: Vector3 = COMBAT_SOCKET if combat else ARCHES[arch]
 	if hook.active and absf(hook.point.z - socket.z) < 2.0:
 		if catch_tick < 0:
 			catch_tick = tick
 		if combat:
-			if body.position.z > game.pursuer.position.z - 2.0:
+			if body.position.z > game.enemies[0].position.z - 2.0:
 				aim(game, socket)
 				cmd.move = Vector2.UP
 				cmd.hook = true
 				return cmd
-			aim(game, game.pursuer.position + Vector3.UP * 1.5)
+			aim(game, game.enemies[0].position + Vector3.UP * 1.5)
 			cmd.move = Vector2.DOWN # Maintain thrust while looking back.
 			cmd.fire = true
 			cmd.fire_pressed = game.weapon.shots == 0
@@ -104,7 +108,7 @@ func next_command(game: Practice, tick: int) -> Command:
 		# Look through the arch instead of turning back to brake under it.
 		aim(game, ARCHES[arch + 1] if arch + 1 < ARCHES.size() else COMBAT_SOCKET)
 		var past := socket.z - body.position.z
-		if past > 0.0 and ((hook.taut and body.velocity.y >= 10.0) or past >= 8.0):
+		if past > 0.0 and ((hook.taut and body.velocity.y >= RELEASE_CLIMB) or past >= RELEASE_PAST):
 			arch += 1
 			catch_tick = -1
 			return cmd

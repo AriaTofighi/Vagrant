@@ -2,6 +2,7 @@ extends SceneTree
 
 # Traversal and combat recording. Only run via --script. No user settings or pad overrides.
 const Practice = preload("res://practice.gd")
+const Enemy = preload("res://combat/enemy.gd")
 const Walker = preload("res://player/walker.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Command = preload("res://player/command.gd")
@@ -12,6 +13,7 @@ const ACTIONS := ["jump", "jump_held", "sprint", "dash_pressed", "walk", "auto_h
 	"hover", "hover_pressed"]
 
 var game: Practice
+var warden: Enemy
 var route := Route.new()
 var mode: String
 var folder: String
@@ -107,8 +109,6 @@ func begin() -> void:
 	game = Practice.new()
 	game.automated = true
 	game.load_saved_settings = false
-	# Recordings measure the legacy Pursuer encounter.
-	game.legacy_targets = true
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.set_process_input(false)
@@ -116,9 +116,15 @@ func begin() -> void:
 	game.menu.vsync = false
 	# Record a single encounter even if the route continues past the kill.
 	game.menu.instant_respawn = false
-	game.pursuer.defeated.connect(func() -> void: game.menu.enemy_attacks = false)
+	# Recordings measure a fight with one Warden.
+	game.menu.practice_encounter = Practice.Pause.Encounter.WARDEN
+	game.menu.practice_tier = 0
+	game.rebuild_encounter()
+	warden = game.enemies[0]
+	warden.defeated.connect(func() -> void: game.menu.enemy_attacks = false)
 	game.apply_settings()
 	game.shot_fired.connect(on_shot)
+	header.encounter = warden.archetype
 	header.setup = settings(game.tune)
 	header.motion = settings(game.motion)
 	header.movement_modes = Walker.Mode
@@ -198,7 +204,7 @@ func on_shot(event: Weapon.Shot) -> void:
 		"blocked_pellets": blocked, "center_blocked": event.impacts[0].aimed_at != null and event.impacts[0].victim == null}
 
 func record_combat(tick: int) -> void:
-	var enemy := game.pursuer
+	var enemy := warden
 	if not enemy.awake or encounter_end >= 0:
 		return
 	if encounter_start < 0:
@@ -380,11 +386,13 @@ func finish() -> void:
 		return
 	print("Traversal ", arches, " crossed_three_airborne=", crossed_three, " landed=", landed,
 		" shots=", game.weapon.shots, " ticks=", samples.size(), " folder=", folder)
+	var incomplete := false
 	if mode in ["standing", "fast"]:
 		print("Catch comparison ", catches)
-	elif not crossed_three or not landed or taut_ticks == 0 or jet_ticks == 0:
+	elif not (crossed_three and shot_back and wall_jump and landed and taut_ticks > 0 and jet_ticks > 0):
+		incomplete = mode == "route"
 		print("Route incomplete. Check the recorded checkpoints before comparing runs.")
 	# The mixer runs in real time, even in fixed-FPS captures. Drain it after timing.
 	game.fx.audio.clear()
 	OS.delay_msec(120)
-	quit()
+	quit(1 if incomplete else 0)

@@ -76,7 +76,7 @@ func _place(at: Vector3) -> void:
 func _step() -> void:
 	await physics_frame
 	director.tick(DT)
-	kestrel.tick(DT, game.players, game.tune, game.fx, false)
+	kestrel.tick(DT, game.players, game.fx, false)
 	hazards.tick(DT, game.players)
 
 # Steps until the predicate holds or the limit runs out; returns true on success.

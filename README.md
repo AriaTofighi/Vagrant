@@ -204,15 +204,21 @@ Run `godot --headless --path godot --script res://tools/title_check.gd` to check
 
 Run `godot --headless --path godot --script res://tools/settings_check.gd` to check the settings menu. It measures every tab at five window sizes, then checks saved values, defaults and key binding.
 
+## Benchmark check
+
+Run `godot --headless --path godot --script res://tools/benchmark_check.gd` to check that the benchmark fields the Full Triad and repeats the same route on every lap. It does not measure frame rates.
+
 ## Weapon range check
 
-Run `godot --headless --path godot --script res://tools/range_check.gd` to check recoil, manual compensation and recovery. The script also checks the shotgun pattern, sight ring, armor and mixed core hits against a stationary Pursuer at 7 m and 14 m. It compares damage rates at 26 m. It repeats the shooting checks at both ends of the camera distance slider.
+Run `godot --headless --path godot --script res://tools/range_check.gd` to check recoil, manual compensation and recovery. The script also checks the shotgun pattern, sight ring, armor and mixed core hits against a stationary Warden at 7 m and 14 m. It compares damage rates at 26 m. It repeats the shooting checks at both ends of the camera distance slider.
 
 ## Traversal & Combat
 
-This optional command-line tool uses the default movement and controls. It ignores saved settings. It keeps the legacy Pursuer and drone instead of the Free Practice squad so recordings stay comparable. The Display menu benchmark, which also keeps them, and the short jump replay have separate scripts.
+This developer tool measures how a movement or combat change affects a full run: three swings, return fire, a wall jump and a landing. Record the scripted route before and after the change, then compare the numbers. It is separate from the Display menu benchmark, which measures frame rate. It uses the default movement and controls. It ignores saved settings. It fights one Tier 0 Warden. The Display menu benchmark runs against the Full Triad and has its own script, as does the short jump replay. Recordings and benchmark results from before December 22, 2026 used different enemies, so do not compare them with new ones.
 
 Use Godot 4.8 with an imported project. Run these examples from the repository root. Give each recording a new output folder. Use 60, 120 or 240 FPS. Physics runs at 120 Hz.
+
+Run `godot --headless --path godot --script res://tools/freestyle_check.gd` to check that the scripted route still completes.
 
 ```powershell
 godot --path godot --script res://tools/freestyle.gd -- route 120 "$PWD/build/route" phase-1
@@ -222,16 +228,16 @@ godot --path godot --script res://tools/freestyle.gd -- standing 120 "$PWD/build
 godot --path godot --script res://tools/freestyle.gd -- fast 120 "$PWD/build/fast" phase-1
 ```
 
-- `route` starts at rest, runs to the gold line and attempts the three main arches. It fires back at the Pursuer, releases the cable and approaches the eastern pylon for a wall jump. Check `crossed_three_airborne`, `taut_ticks` and `jet_ticks` in the summary.
+- `route` starts at rest, runs to the gold line and attempts the three main arches. It fires back at the Warden, releases the cable and approaches the eastern pylon for a wall jump. Check `crossed_three_airborne`, `taut_ticks` and `jet_ticks` in the summary. The command exits with 1 if the route is incomplete.
 - `standing` and `fast` approach the first arch from rest and from an air dash. Compare the catch points in `simulation.json` before comparing the runs. Each entry in `summary.catches` records the flight in physics ticks, speed across the cable before and after attachment, minimum length, speed at first tension and exit speed. Missing tension or exit data means the event did not occur.
 - `record` captures live input. Press Esc to save. Recording also ends on defeat or after two minutes. The route checkpoints refer to the main arches.
 - `replay` applies the recorded commands and aim on each tick. Use the same input file for all comparisons. Running `route` again would let the driver adjust its aim to the new physics.
 
-The output contains three files. `commands.json` stores the settings, build label and one row per tick with movement X/Y, action bits in header order, yaw, pitch, recoil, weapon slot and signed weapon steps. Use format 3 recordings. Record earlier routes again. `simulation.json` stores motion, posture, cable, weapon and encounter data. Tick numbers start at zero. `frames.json` stores render intervals and percentiles in microseconds.
+The output contains three files. `commands.json` stores the settings, build label and one row per tick with movement X/Y, action bits in header order, yaw, pitch, recoil, weapon slot and signed weapon steps. New recordings use format 4. Format 3 still loads. `simulation.json` stores motion, posture, cable, weapon and encounter data. Tick numbers start at zero. `frames.json` stores render intervals and percentiles in microseconds.
 
 In `simulation.json`, `dash_grounded` marks a dash that started on the deck. The `skim_gain` value gives the speed redirected along the wall in m/s.
 
-Each shot records hit counts and unrounded damage by target ID and location. The `applied` field gives the rounded amount sent to each target, including any overkill. The combat summary counts shots and pellets that hit the Pursuer, damage by location, dashes and grapple catches from wake-up until either combatant falls. Lateral time counts movement across the line to the Pursuer at 3 m/s or faster. Encounter time and total course time are separate.
+Each shot records hit counts and unrounded damage by target ID and location. The `applied` field gives the rounded amount sent to each target, including any overkill. The combat summary counts shots and pellets that hit the Warden, damage by location, dashes and grapple catches from wake-up until either combatant falls. Lateral time counts movement across the line to the Warden at 3 m/s or faster. Encounter time and total course time are separate.
 
 ## Build from source
 

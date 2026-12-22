@@ -11,6 +11,7 @@ const Setup = preload("res://tuning/setup.gd")
 const Motion = preload("res://tuning/motion.gd")
 const Defaults = preload("res://tuning/practice.tres")
 const Target = preload("res://combat/target.gd")
+const Plate = preload("res://combat/plate.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const WeaponPad = preload("res://art/weapon_pad.gd")
 const Effects = preload("res://combat/effects.gd")
@@ -75,11 +76,6 @@ var curtain := ColorRect.new()
 var at_home := false
 var menu := Pause.new()
 var targets: Array[Target] = []
-# Only the benchmark runway (or a tool that sets legacy_targets before
-# entering the tree) builds the original Pursuer and drone.
-var pursuer: Target
-var drone: Target
-var legacy_targets := false
 var enemies: Array[Enemy] = []
 var hazards := Hazards.new()
 var director := EncounterDirector.new()
@@ -123,16 +119,11 @@ func _ready() -> void:
 	hazards.incoming.connect(hurt.bind("WARDEN"))
 	director.difficulty = active_difficulty
 	if course.benchmark_runway:
-		add_target(Target.Kind.PLATE, Vector3(-5, 4, -9), range_root)
-		add_target(Target.Kind.PLATE, Vector3(6, 4, -10), range_root)
-		add_target(Target.Kind.PLATE, Vector3(-8, 0, -37), range_root)
+		add_plate(Vector3(-5, 4, -9))
+		add_plate(Vector3(6, 4, -10))
+		add_plate(Vector3(-8, 0, -37))
 	else:
 		range_plate(course.lane_center(Course.DISTANCES.size()) + Vector3.RIGHT * 12)
-	if uses_legacy():
-		drone = add_target(Target.Kind.DRONE, course.combat_offset + Vector3(0, 5.2, -58))
-		pursuer = add_target(Target.Kind.PURSUER, course.combat_offset + Vector3(0, 0.01, -84))
-		pursuer.arena_front = arena_front()
-		pursuer.obstacles = course.chase_obstacles
 	for i in Course.DISTANCES.size():
 		var distance := Course.DISTANCES[i]
 		var at := course.lane_center(i) + Vector3.RIGHT * distance
@@ -144,12 +135,11 @@ func _ready() -> void:
 		else:
 			range_plate(at, 1.7 if distance == 16 else 2.4)
 	for at in course.lane_plates:
-		add_target(Target.Kind.PLATE, at, range_root)
+		add_plate(at)
 	projectiles.incoming.connect(hurt.bind("WEAVER"))
 	var overlay := CanvasLayer.new()
 	add_child(overlay)
 	hud.player = player
-	hud.pursuer = pursuer
 	hud.camera = cam
 	hud.weapon = weapon
 	hud.controls = controls
@@ -251,16 +241,11 @@ func _player_entered(body: Walker) -> void:
 func _player_exiting(body: Walker) -> void:
 	players.erase(body)
 
-func uses_legacy() -> bool:
-	return course.benchmark_runway or legacy_targets
-
 func arena_front() -> float:
 	return Course.ARENA_FRONT + course.combat_offset.z
 
 # The deck shader glows under the nearest visible ground machine.
 func hunter_feet() -> Vector3:
-	if pursuer:
-		return pursuer.position if pursuer.visible else Vector3.DOWN * 100
 	var best := Vector3.DOWN * 100
 	var distance := INF
 	for enemy in enemies:
@@ -278,14 +263,7 @@ func _attach_world(use_arena: bool) -> void:
 			remove_child(course)
 		if range_root.is_inside_tree():
 			remove_child(range_root)
-		for enemy in enemies:
-			targets.erase(enemy)
-			if enemy == weapon.focus:
-				weapon.focus = null
-			if enemy.is_inside_tree():
-				remove_child(enemy)
-			enemy.queue_free()
-		enemies.clear()
+		clear_enemies()
 		if arena == null:
 			arena = GroundedArena.new()
 			arena.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -294,7 +272,7 @@ func _attach_world(use_arena: bool) -> void:
 			wave_spawner = WaveSpawner.new()
 			wave_spawner.process_mode = Node.PROCESS_MODE_PAUSABLE
 			wave_spawner.spawn_callback = _spawn_wave_enemy
-			wave_spawner.prune_callback = _prune_wave_enemy
+			wave_spawner.prune_callback = remove_enemy
 			add_child(wave_spawner)
 		if run == null:
 			run = ArenaRun.new(self)
@@ -346,24 +324,27 @@ func _spawn_wave_enemy(archetype: String, at: Vector3) -> Enemy:
 		"WARDEN": enemy = Warden.new()
 		"CONSTABLE": enemy = Constable.new()
 		_: return null
+	enemy.hunts_air = true
+	add_enemy(enemy, at, arena.combat_arena_bounds(), arena.chase_obstacles)
+	if archetype == "WARDEN":
+		enemy.base_hp = ARENA_WARDEN_HP
+		enemy.apply_difficulty(active_difficulty)
+	return enemy
+
+func add_enemy(enemy: Enemy, at: Vector3, bounds: AABB, cover: Array[AABB]) -> void:
 	enemy.entity_id = _next_entity_id
 	_next_entity_id += 1
 	enemy.volley_pool = projectiles
 	add_child(enemy)
-	enemy.hunts_air = true
-	enemy.spawn(at, active_difficulty, director, hazards, arena.combat_arena_bounds(), arena.chase_obstacles)
-	if archetype == "WARDEN":
-		enemy.base_hp = ARENA_WARDEN_HP
-		enemy.apply_difficulty(active_difficulty)
-	enemy.incoming.connect(hurt.bind(archetype))
+	enemy.spawn(at, active_difficulty, director, hazards, bounds, cover)
+	enemy.incoming.connect(hurt.bind(enemy.archetype))
 	enemy.reset_physics_interpolation()
 	targets.append(enemy)
 	enemies.append(enemy)
 	director.enemies = enemies
 	hud.enemies.assign(enemies)
-	return enemy
 
-func _prune_wave_enemy(enemy: Enemy) -> void:
+func remove_enemy(enemy: Enemy) -> void:
 	targets.erase(enemy)
 	enemies.erase(enemy)
 	if enemy == weapon.focus:
@@ -373,6 +354,10 @@ func _prune_wave_enemy(enemy: Enemy) -> void:
 	enemy.queue_free()
 	director.enemies = enemies
 	hud.enemies.assign(enemies)
+
+func clear_enemies() -> void:
+	for enemy: Enemy in enemies.duplicate():
+		remove_enemy(enemy)
 
 func roster(preset: int) -> Array:
 	match preset:
@@ -385,13 +370,7 @@ func roster(preset: int) -> Array:
 
 # Replace the combat deck squad with the selected preset and Clearance Tier.
 func rebuild_encounter() -> void:
-	for enemy in enemies:
-		targets.erase(enemy)
-		if enemy == weapon.focus:
-			weapon.focus = null
-		remove_child(enemy)
-		enemy.queue_free()
-	enemies.clear()
+	clear_enemies()
 	hazards.clear()
 	director.reset()
 	encounter = menu.practice_encounter
@@ -402,34 +381,21 @@ func rebuild_encounter() -> void:
 	tune.weak_multiplier = active_difficulty.weak_multiplier
 	var bounds := course.combat_arena_bounds()
 	for entry: Array in roster(encounter):
-		var enemy: Enemy = entry[0].new()
-		enemy.entity_id = _next_entity_id
-		_next_entity_id += 1
-		add_child(enemy)
-		enemy.spawn(course.combat_offset + entry[1], active_difficulty, director, hazards, bounds, course.chase_obstacles)
-		enemy.incoming.connect(hurt)
-		enemy.reset_physics_interpolation()
-		targets.append(enemy)
-		enemies.append(enemy)
-	director.enemies = enemies
-	hud.enemies.assign(enemies)
+		add_enemy(entry[0].new(), course.combat_offset + entry[1], bounds, course.chase_obstacles)
 	_clear_left = -1.0
 
 func range_plate(at: Vector3, rate := 0.0) -> void:
-	var plate := add_target(Target.Kind.PLATE, at, range_root)
-	plate.plate_yaw = -PI / 2
-	plate.traverse_rate = rate
+	add_plate(at, -PI / 2).traverse_rate = rate
 
-func add_target(role: Target.Kind, at: Vector3, parent: Node = self) -> Target:
-	var enemy := Target.new()
-	enemy.entity_id = _next_entity_id
+func add_plate(at: Vector3, yaw := 0.0) -> Plate:
+	var plate := Plate.new()
+	plate.entity_id = _next_entity_id
 	_next_entity_id += 1
-	parent.add_child(enemy)
-	enemy.build(role, at, tune)
-	enemy.incoming.connect(hurt)
-	enemy.volley.connect(projectiles.launch)
-	targets.append(enemy)
-	return enemy
+	plate.yaw = yaw
+	range_root.add_child(plate)
+	plate.build(at)
+	targets.append(plate)
+	return plate
 
 func apply_window_mode() -> void:
 	if automated or Engine.is_embedded_in_editor():
@@ -551,13 +517,7 @@ func configure_practice(restart := false) -> void:
 		run.landlord.enabled = menu.taunts
 		update_combat()
 		return
-	if uses_legacy():
-		var hp := tune.pursuer_health if trial else menu.practice_hp
-		var drone_hp := tune.drone_health if trial else menu.drone_hp
-		restart = restart or hp != pursuer.maximum or drone_hp != drone.maximum
-		pursuer.maximum = hp
-		drone.maximum = drone_hp
-	elif (encounter >= 0 or not automated) and (menu.practice_encounter != encounter or menu.practice_tier != encounter_tier):
+	if (encounter >= 0 or not automated) and (menu.practice_encounter != encounter or menu.practice_tier != encounter_tier):
 		# Headless tools start with an empty deck until they call rebuild_encounter().
 		rebuild_encounter()
 		restart = true
@@ -580,10 +540,6 @@ func update_combat() -> void:
 	if _combat_active and not active:
 		projectiles.clear()
 		fx.audio.stop_warnings()
-		if drone:
-			drone.cancel_warning()
-		if pursuer:
-			pursuer.stand_down()
 		hazards.clear()
 		director.reset()
 		for enemy in enemies:
@@ -709,9 +665,8 @@ func reset_view() -> void:
 func hurt(victim: Walker, amount: int, source := "") -> void:
 	if victim == player and not trial and menu.immortal:
 		return
-	var protection := 0.45 if uses_legacy() else active_difficulty.player_protection
 	var before := victim.health
-	if not victim.take_damage(amount, protection) or victim != player:
+	if not victim.take_damage(amount, active_difficulty.player_protection) or victim != player:
 		return
 	hud.hurt = 0.24
 	model.flinch()
@@ -751,11 +706,6 @@ func step_local(cmd: Command, dt: float) -> void:
 	if player.low != was_low:
 		cam.fit_posture(player, tune, 0.0)
 	cmd.view = Transform3D(cam.aim, cam.global_position)
-	if arena == null and not trial and menu.instant_respawn:
-		for enemy: Target in [drone, pursuer]:
-			if enemy and enemy.hp == 0:
-				enemy.reset()
-				enemy.reset_physics_interpolation()
 	if arena == null and not trial and not enemies.is_empty() and enemies.all(func(enemy: Enemy) -> bool: return enemy.hp == 0):
 		# A short beat after the last kill, then the squad returns.
 		if _clear_left < 0.0:
@@ -843,9 +793,9 @@ func step_local(cmd: Command, dt: float) -> void:
 	for enemy in targets:
 		if not enemy.is_inside_tree():
 			continue
-		enemy.tick(dt, players, tune, fx, not _combat_active)
-		if enemy.kind == Target.Kind.PLATE:
-			enemy.fade_plate(cam, player.chest())
+		enemy.tick(dt, players, fx, not _combat_active)
+		if enemy is Plate:
+			(enemy as Plate).fade(cam, player.chest())
 	if _combat_active:
 		hazards.tick(dt, players)
 	projectiles.tick(dt, players)
