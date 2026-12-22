@@ -4,9 +4,9 @@ Vagrant is a third-person movement shooter. Swing above the machines in Wave Are
 
 [![Grappling and shooting above a swarm of machines in Wave 2 of Wave Arena](docs/wave-arena.webp)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/wave-arena.mp4)
 
-[Watch Wave 2 with sound (MP4)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/wave-arena.mp4) · [Play Wave Arena from source](#build-from-source)
+[Download Vagrant for Windows or macOS](https://github.com/AriaTofighi/Vagrant/releases/latest) · [Watch Wave 2 with sound (MP4)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/wave-arena.mp4) · [Build from source](#build-from-source)
 
-The [v0.1.0 downloads for Windows x64 and macOS](https://github.com/AriaTofighi/Vagrant/releases/tag/v0.1.0) are unsigned and contain an earlier version of Practice. Wave Arena is available in the current source.
+**[v0.2.0](https://github.com/AriaTofighi/Vagrant/releases/tag/v0.2.0)** includes Wave Arena, Free Practice and Traversal Trial. Both builds are unsigned. On Windows x64, extract the ZIP and keep `Vagrant.exe` and `Vagrant.pck` together. On macOS, extract the ZIP and open `Vagrant.app`. The universal build supports Apple silicon and Intel Macs.
 
 **Planned for the full game** — Hunt three Agents in any order, choose an upgrade and move on to the next Space, until you reach the Landlord. Take on a run solo or team up with up to three friends online. See the [roadmap](ROADMAP.md).
 
@@ -85,7 +85,7 @@ The carbine fires 9 rounds per second with no random spread. Its 30-round magazi
 
 The six-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern about 0.98 m wide at 7 m and 1.96 m at 14 m. The sight ring shows the pattern at the center aim point. Each pellet deals 17 damage through 15 m, then gradually drops to 20% at 32 m and beyond. Both weapons trace up to 320 m.
 
-### Development controls
+### Default controls
 
 | Action | Default input |
 | --- | --- |
@@ -145,9 +145,9 @@ Steer at impact to turn up to 45° into the slide, even if you are already above
 
 Jump as you land from a swing or dash to carry your speed. Repeated jumps gradually reduce excess speed. The same rule applies to manual jumps and automatic hopping.
 
-Use **Pause → Controls** to change bindings, set grapple and zoom independently to hold or toggle, and enable automatic hopping. Wheel inputs work for discrete actions. The development build imports custom keys into a separate section of the settings file.
+Use **Settings → Controls** to change bindings, set grapple and zoom independently to hold or toggle, and enable automatic hopping. Wheel inputs work for discrete actions.
 
-The downloadable **v0.1.0** build still uses F for grapple, Shift for sprint, boost and air dash, C for roll, and the right mouse button for zoom. Use the pads to change weapons in that build.
+**Coming from v0.1.0?** Hold the right mouse button to grapple. Press F to zoom, Shift to dash and Q to switch weapons.
 
 ## Progress
 
