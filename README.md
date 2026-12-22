@@ -1,12 +1,12 @@
 # Vagrant
 
-Vagrant is a movement shooter set on floating islands. Swing through the arches, dash between platforms, and fire midair through a squad of Strider, Kestrel and Warden machines.
+Vagrant is a third-person movement shooter. Swing above the machines in Wave Arena, dive into a slide to reload, and build a loadout for the fight against The Constable.
 
-[![Watch the earlier Vagrant Practice demo](docs/vagrant-practice.webp)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/vagrant-practice.mp4)
+[![Grappling and shooting above a swarm of machines in Wave 2 of Wave Arena](docs/wave-arena.webp)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/wave-arena.mp4)
 
-[Watch the Practice demo with sound (MP4)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/vagrant-practice.mp4) · [Download the offline build for Windows x64 or macOS](https://github.com/AriaTofighi/Vagrant/releases/tag/v0.1.0)
+[Watch Wave 2 with sound (MP4)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/wave-arena.mp4) · [Play Wave Arena from source](#build-from-source)
 
-**Practice is playable offline now.** The Windows x64 and universal macOS builds are unsigned.
+The [v0.1.0 downloads for Windows x64 and macOS](https://github.com/AriaTofighi/Vagrant/releases/tag/v0.1.0) are unsigned and contain an earlier version of Practice. Wave Arena is available in the current source.
 
 **Planned for the full game** — Hunt three Agents in any order, choose an upgrade and move on to the next Space, until you reach the Landlord. Take on a run solo or team up with up to three friends online. See the [roadmap](ROADMAP.md).
 
@@ -20,7 +20,7 @@ Open **Settings** to adjust controls, camera, display, audio, or practice option
 
 Skitterers leap at low flyers and Striders charge into the air, so keep changing direction. Hover refills slowly here. Slingshots, wall skims and dive slides load 30% of your magazine and cancel a reload. Chain different tricks within 2.5 seconds to load up to 60%. Turn off **Landlord taunts** in Game settings if you prefer quiet.
 
-Watch the AI clear ten waves in one life with **Watch Wave Arena.cmd** on Windows or `sh tools/watch_arena.sh` on Linux and macOS. The [Wave Arena pilot and replay guide](docs/arena-pilot.md) explains how to record new attempts and render highlights in Godot 4.8. The bundled recording predates the ten-wave run, so it needs a new take before it plays again.
+The demo shows the game's AI pilot in Wave 2. See the [Wave Arena pilot guide](docs/arena-pilot.md) to record a run or render a clip.
 
 **Free Practice** has no timer. Enemy attacks start over the far combat deck. Turn off **Enemy attacks** to practice across the entire arena with passive targets. You can also enable invulnerability, unlimited ammunition, unlimited hover and immediate enemy respawns. Choose the squad under **Encounter**: **Full Triad** (default), **Strider (Solo)**, **Kestrel (Solo)**, **Warden (Solo)** or **Crossfire Squad** (one Strider, two Kestrels and one Warden). **Clearance Tier** runs from **Tier 0 · Standard** to **Tier 5 · Vagrant Protocol**. Higher tiers shorten windups and recoveries, track faster, shorten your hit protection and add one upgrade per enemy. Changing either list rebuilds the squad when you resume. After the last enemy falls, the squad returns after 1.2 seconds, or on the next tick with immediate respawns. Select **Reset targets** to restore all targets without moving your character.
 
@@ -156,7 +156,7 @@ The [roadmap](ROADMAP.md) covers the full game, how a run works and what each mi
 | Milestone | Status | Goal |
 | --- | --- | --- |
 | 1 · Practice | In progress | Finish the offline course and tune movement, combat and sound. |
-| 2 · Wave Arena run | Playtesting | Add upgrades, shorter waves and an ending to Wave Arena. |
+| 2 · Wave Arena run | Ready for playtesting | Tune the waves, upgrades and boss fight. |
 | 3 · Loitering | Planned | Hunt three Agents in any order in the first full Space. |
 | 4 · Short run | Planned | Connect two Spaces with upgrades and a choice of contract. |
 | 5 · Full run | Planned | Complete all five Spaces and face the Landlord. |
@@ -241,7 +241,9 @@ Each shot records hit counts and unrounded damage by target ID and location. The
 
 ## Build from source
 
-Open `godot/project.godot` in Godot 4.8 stable. Install the matching export templates and create a `build` folder at the repository root. Export with the **Windows x64** or **macOS** preset. The project uses Forward+, Jolt and 120 physics ticks per second.
+Open `godot/project.godot` in Godot 4.8 stable, press **F5**, then select **Wave Arena**.
+
+To make a standalone build, install the matching export templates and create a `build` folder at the repository root. Export with the **Windows x64** or **macOS** preset. The project uses Forward+, Jolt and 120 physics ticks per second.
 
 ## License and credits
 
