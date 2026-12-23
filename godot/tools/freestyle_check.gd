@@ -2,7 +2,7 @@ extends SceneTree
 
 # Headless check of the scripted Traversal & Combat route. The driver must
 # swing through three arches without touching down, shoot back at the Warden,
-# climb the pylon and land.
+# kick off the pylon and land.
 const Practice = preload("res://practice.gd")
 const Route = preload("res://tools/freestyle_route.gd")
 const Walker = preload("res://player/walker.gd")
@@ -34,7 +34,7 @@ func begin() -> void:
 	var last := body.position
 	var passed := 0
 	var touched := false
-	var climbed := false
+	var kicked := false
 	var landed := false
 	await physics_frame
 	for tick in TICKS:
@@ -44,15 +44,15 @@ func begin() -> void:
 			touched = touched or (tick > Route.LIP_TICK and body.is_on_floor())
 			if last.z > crown.z and body.position.z <= crown.z and body.hook.active:
 				passed += 1
-		climbed = climbed or (route.release_tick >= 0 and body.climbing)
-		landed = climbed and body.is_on_floor()
+		kicked = kicked or (route.release_tick >= 0 and body.jump_number == Walker.Jump.WALL)
+		landed = kicked and body.is_on_floor()
 		last = body.position
 		if landed or game.reset_requested:
 			break
 		await physics_frame
 	check(passed == 3 and not touched, "swings through all three arches in one flight (%d)" % passed)
 	check(warden.hp < warden.maximum, "return fire hits the Warden (%d of %d HP)" % [warden.hp, warden.maximum])
-	check(climbed, "climbs the pylon")
+	check(kicked, "kicks off the pylon")
 	check(landed and body.health > 0, "lands alive")
 	print("FAIL" if failed else "PASS", " freestyle_check")
 	game.fx.audio.clear()

@@ -1,7 +1,7 @@
 extends SceneTree
 
-# Headless check of the wall climb: hold jump into a wall to run up it for a
-# moment, and over the top if that is close enough. Walls never throw you off.
+# Headless check of the wall climb: push into a wall in the air to run up it for
+# a moment, and over the top if that is close enough. Jump leaves the wall.
 const Practice = preload("res://practice.gd")
 const Command = preload("res://player/command.gd")
 const DT := 1.0 / 120.0
@@ -37,7 +37,7 @@ func attempt(height: float, held: bool, forward: bool, repress := false) -> Dict
 	game.cam.yaw = 0.0
 	game.cam.pitch = 0.0
 	await physics_frame
-	var seen := {"top": 0.0, "climbed": 0.0, "out": 0.0, "mantled": false, "fell": 0}
+	var seen := {"top": 0.0, "climbed": 0.0, "out": 0.0, "mantled": false, "kicks": 0, "left": 0.0}
 	for i in 360:
 		var cmd := Command.new()
 		cmd.move = Vector2.UP if forward else Vector2.ZERO
@@ -49,6 +49,9 @@ func attempt(height: float, held: bool, forward: bool, repress := false) -> Dict
 		seen.climbed += DT * int(p.climbing)
 		seen.out = maxf(seen.out, p.velocity.z)
 		seen.mantled = seen.mantled or p.mantling
+		if p.jump_number == p.Jump.WALL:
+			seen.kicks += 1
+			seen.left = p.climb_left
 		if i > 30 and p.is_on_floor():
 			break
 	seen.on_top = p.is_on_floor() and p.position.y - FLOOR.y > height - 0.2
@@ -64,19 +67,20 @@ func begin() -> void:
 	game.set_physics_process(false)
 	game.set_process_input(false)
 	block(FLOOR + Vector3.DOWN, Vector3(40, 2, 40))
-	var seen := await attempt(3.6, true, true)
-	check(seen.on_top, "a low ledge still mantles %s" % seen)
-	seen = await attempt(7.5, true, true)
+	var seen := await attempt(3.6, false, true)
+	check(seen.on_top, "a low ledge mantles without holding jump %s" % seen)
+	seen = await attempt(7.5, false, true)
 	check(seen.on_top and seen.mantled and seen.climbed > 0.1, "a climb reaches a 7.5 m ledge %s" % seen)
-	seen = await attempt(20.0, true, true)
+	seen = await attempt(20.0, false, true)
 	check(not seen.mantled and seen.top > 6.0 and seen.top < 9.0, "a tall wall runs out %s" % seen)
 	check(is_equal_approx(snappedf(seen.climbed, 0.01), game.motion.climb_time), "after one climb for each flight")
-	seen = await attempt(20.0, false, true)
-	check(seen.climbed == 0.0 and seen.top < 3.5, "a tap only jumps %s" % seen)
+	check(seen.kicks == 0 and seen.out < 1.0, "and never throws you off by itself")
 	seen = await attempt(20.0, true, false)
-	check(seen.climbed == 0.0, "nor does it climb without pushing in")
-	seen = await attempt(20.0, true, true, true)
-	check(seen.out < 1.0 and seen.top < 9.0, "pressing jump again never kicks off the wall %s" % seen)
+	check(seen.climbed == 0.0, "holding jump does not climb without pushing in")
+	seen = await attempt(20.0, false, true, true)
+	check(seen.climbed > 0.0 and seen.out > 10.0, "pressing jump on the wall jumps off it %s" % seen)
+	check(seen.kicks == 1, "but only once from the same wall")
+	check(seen.left == game.motion.climb_time, "and readies a climb for the next one")
 	print("FAIL" if failed else "PASS", " climb_check")
 	game.fx.audio.clear()
 	OS.delay_msec(120)

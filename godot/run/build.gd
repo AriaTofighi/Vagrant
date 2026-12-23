@@ -53,9 +53,9 @@ const UPGRADES := {
 	"trick_shot": ["Trick Shot", "Shots", "Common", 3,
 		"Rounds loaded by a trick hit {35%|55%} harder.", "Kills with them load more of them."],
 	"rebound": ["Rebound", "Tricks", "Common", 3,
-		"A grapple strike shocks the three nearest enemies{|, 60% harder}.", "Each shock jumps on to another enemy."],
+		"Kick off a wall to shock the three nearest enemies{|, 60% harder}. Grapple strikes count.", "Each shock jumps on to another enemy."],
 	"wall_tax": ["Foot Traffic", "Tricks", "Rare", 3,
-		"Each grapple strike adds {25%|40%} damage until just after you land, up to five times.", "Landing turns your strikes into a shockwave."],
+		"Each kick off a wall adds {25%|40%} damage until just after you land, up to five times. Grapple strikes count.", "Landing turns your kicks into a shockwave."],
 	"backdraft": ["Backdraft", "Blasts", "Common", 3,
 		"Every air dash leaves an explosion behind you{|, 50% stronger}.", "Another goes off where the dash ends."],
 	"hard_landing": ["Hard Landing", "Blasts", "Common", 3,
@@ -105,7 +105,7 @@ const UPGRADES := {
 	"forwarding": ["Forwarding", "Locator", "Common", 3,
 		"A dart that kills sends {one|two|three} more into other enemies.", ""],
 	"knock_knock": ["Knock Knock", "Locator", "Rare", 3,
-		"A grapple strike fires {six|nine|twelve} darts at nearby enemies.", ""],
+		"Kick off a wall to fire {six|nine|twelve} darts at nearby enemies. Grapple strikes count.", ""],
 	"late_fees": ["Late Fees", "Locator", "Common", 3,
 		"Each dart in an enemy makes the next hit harder, up to {40%|60%|80%}.", ""],
 	"sinkhole": ["Sinkhole", "Blaster", "Evolution", 1,
@@ -142,7 +142,7 @@ const ARENA_KILL_HOVER := 0.04
 const ARENA_DAMAGE_HOVER := 0.0003
 const ARENA_MOVE_HOVER := 0.0015
 const ARENA_PASSIVE_HOVER := 0.045
-# A dash is for getting out of trouble. Grapples keep it coming.
+# A dash is for getting out of trouble. Grapples and wall jumps keep it coming.
 const ARENA_DASH_REST := 1.8
 
 # The run's gun. Upgrades for the other three are never offered.

@@ -9,7 +9,7 @@ const MOVES: Array[Array] = [
 	["swing", "Hook", "Grapple"],
 	["hover", "Hover", "Hover"],
 	["ring", "Hook", "Pull the gold ring"],
-	["climb", "Jump", "Climb"],
+	["kick", "Jump", "Kick off"],
 	["slide", "Slide", "Slide"],
 	["dive", "Slide", "Dive"],
 	["build", "Build", "Your upgrades"],
@@ -58,8 +58,8 @@ func tick(dt: float, player, build_open: bool, pieces: int, pulled := false, rin
 		_learn("swing")
 	if player.hovering:
 		_learn("hover")
-	if player.climbing:
-		_learn("climb")
+	if player.jump_number == player.Jump.WALL:
+		_learn("kick")
 	if pulled:
 		_learn("ring")
 	if player.sliding:
@@ -91,7 +91,7 @@ func _fits(id: String, player, pieces: int, ring_near: bool) -> bool:
 	match id:
 		"swing": return player.hook.has_candidate
 		"ring": return ring_near
-		"climb": return player.wall_distance > 0.0 and player.climb_left > 0.0
+		"kick": return not player.is_on_floor() and player.wall_distance > 0.0
 		"hover", "dive": return not player.is_on_floor()
 		"slide": return player.is_on_floor()
 		"build": return pieces >= BUILD_WORTH

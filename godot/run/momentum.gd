@@ -1,6 +1,6 @@
 extends RefCounted
 
-# Momentum rewards fast, close fighting. Grapples, slides and dives near
+# Momentum rewards fast, close fighting. Grapples, wall jumps, slides and dives near
 # enemies build it, and so do close kills. A dash only holds it up. Running and sprinting never
 # do, however fast. Without a move for a moment it drains, as it does far from
 # enemies or after a hit.

@@ -25,7 +25,7 @@ def shortlist(rows, seconds, feature=None):
                      + min(r['speed'], 45)*0.035 - (3 if not r['visible'] else 0)
                      for r in samples) / len(samples)
         score = (action + 0.45*kills + 0.05*hits + 0.35*crowd
-                 + sum(weight for tag, weight in dict(sling=2, dive=1.2,
+                 + sum(weight for tag, weight in dict(sling=2, skim=1.6, dive=1.2,
                        shotgun=0.7, hook=0.6, hurt=0.4).items() if events[tag]))
         choices.append((score, start, start + duration, kills, crowd, list(events)))
     picked = []

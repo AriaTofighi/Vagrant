@@ -67,7 +67,7 @@ func advance(body: Walker, facing: Basis, _firing: bool, dt: float) -> void:
 	# ground dash leans through the boost and releases as the burst ends. Ease
 	# out while the legs continue along their arcs.
 	var contact := body.dash_time <= 0.0 if _grounded else body.is_on_floor()
-	if contact or body.mantling:
+	if contact or body.mantling or body.skim_gain > 0.0:
 		_contact = minf(_contact, time)
 	weight = smoothstep(0.0, LOAD_END, minf(time, _contact)) * (1.0 - smoothstep(7.5, air_end, time))
 	if _contact < INF:

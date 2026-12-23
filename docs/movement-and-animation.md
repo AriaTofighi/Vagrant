@@ -53,11 +53,11 @@ Raise the barrel on the trigger tick. Allow about 0.1 s for the chest to turn. T
 
 ## Wall contact and release
 
-Only a surface within 4.5 cm of the capsule can slow the descent of the [walker](../godot/player/walker.gd) or be climbed. Upward speed and travel along the wall stay independent of the brake. Hold jump and push into the wall to climb. A jump keeps its own rise first, and the climb takes over once that slows to `climb_speed`. `climb_speed` and `climb_time` are in [motion.gd](../godot/tuning/motion.gd). [climb_check.gd](../godot/tools/climb_check.gd) covers the reach.
+The walker checks the next jump window after movement. A nearby wall can permit a wall jump before the boot touches it. Only a surface within 4.5 cm of the capsule can slow the descent of the [walker](../godot/player/walker.gd) or be climbed. Upward speed and travel along the wall stay independent of the brake. Push into the wall to climb. No button is needed, so jump always leaves the wall. A jump keeps its own rise first, and the climb takes over once that slows to `climb_speed`. `climb_speed` and `climb_time` are in [motion.gd](../godot/tuning/motion.gd). [climb_check.gd](../godot/tools/climb_check.gd) covers the reach.
 
-The [wall pose](../godot/player/wall_pose.gd) raises the near arm above the shoulder. The hips turn toward the wall and the knees bend together. Both boots press into the surface at the toes, with a 5 cm height difference. On a climb the boots take turns and the hand pulls in time with them. The pose keeps the same lead side if the camera turns. Separate checks at the glove and second boot detect short ledges and corners. The hand returns to the weapon for aiming or reloading.
+The [wall pose](../godot/player/wall_pose.gd) raises the near arm above the shoulder. The hips turn toward the wall and the knees bend together. Both boots press into the surface at the toes, with a 5 cm height difference. On a climb the boots take turns and the hand pulls in time with them. The pose keeps the same lead side if the camera turns. Separate checks at the glove and second boot detect short ledges and corners. The hand returns to the weapon for aiming or reloading. Both legs extend on a wall jump, which applies immediately.
 
-For review, approach both sides of the climb wall and a diagonal face. Turn the camera during descent, fire, climb and grapple. Check the boot against the dust trail. Check that a passing grapple does not slow down.
+For review, approach both sides of the climb wall and a diagonal face. Turn the camera during descent, fire, climb, jump off and grapple. Check the boot against the dust trail. Check that a passing grapple does not slow down.
 
 ## Advanced movement poses
 

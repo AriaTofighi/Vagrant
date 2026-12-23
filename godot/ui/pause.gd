@@ -35,7 +35,7 @@ const HINTS := {
 	"speed_fov": "Widens the view as you go faster.",
 	"shake": "How hard explosions, kills and damage shake the picture. Your aim never moves.",
 	"hit_pause": "Holds an enemy’s pose for an instant when you hit it.",
-	"bank": "How far the camera leans on swings.",
+	"bank": "How far the camera leans on swings and wall skims.",
 	"distance": "How far the camera sits behind you.",
 	"shoulder": "Moves the camera left or right of center.",
 	"toggle_hook": "Press once to grapple and again to release.",
@@ -59,7 +59,7 @@ const KEY_GROUPS := {
 	"General": ["Build", "Reset", "Diagnostics"],
 }
 const KEY_NAMES := {
-	"Jump": "Jump / climb", "Dodge": "Dash",
+	"Jump": "Jump / wall jump", "Dodge": "Dash",
 	"Slide": "Slide / dive", "Hook": "Grapple", "Previous": "Cycle weapons",
 	"Cycle up": "Previous weapon", "Cycle down": "Next weapon", "Build": "Look over your build", "Reset": "Restart"
 }

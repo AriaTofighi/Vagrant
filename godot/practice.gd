@@ -1215,6 +1215,16 @@ func present_movement(cmd: Command, dt: float) -> void:
 		fx.audio.play("boost", -15.0, &"Movement", 1.0 + 0.16 * player.dash_climb)
 		var exhaust := (-player.dash_direction + Vector3.DOWN * (0.65 * player.dash_climb)).normalized()
 		fx.burst(player.chest(), exhaust, Color("70edf6"), 12)
+	elif player.jump_number == Walker.Jump.WALL:
+		var pitch := 1.0
+		if player.skim_gain > 0.0:
+			pitch = 1.14 + .09 * smoothstep(0.0, 2.0, player.skim_gain)
+		fx.audio.play("walljump", -15, &"Movement", pitch)
+		if player.skim_gain > 0.0:
+			var start := player.global_position - player.get_position_delta() + Vector3.UP * .45
+			var hit := Kit.ray(player.get_world_3d().direct_space_state, start, start - player.push_normal * .75, 1)
+			if not hit.is_empty() and player.push_normal.dot(hit.normal) > .95:
+				fx.dust.scuff(hit.position, hit.normal, player.velocity, 6)
 	elif player.jump_number != Walker.Jump.NONE:
 		fx.audio.play("jump", -15)
 	if player.hover_started:
@@ -1236,12 +1246,12 @@ func present_movement(cmd: Command, dt: float) -> void:
 	fx.dust.contact(player, contact, player.sliding, step, dt)
 	var descent := -player.get_position_delta().y if player.wall_distance > 0.0 and not player.climbing else 0.0
 	if descent > 0.0:
-		fx.dust.scrape(model.wall_sole(), player.wall_normal, descent)
+		fx.dust.scrape(model.wall_sole(), player.kick_normal, descent)
 	# A boot lands about seven times a second on the way up.
 	if player.climbing and floori(player.climb_left * 7.2) != floori((player.climb_left + dt) * 7.2):
 		fx.audio.play("step", -16)
 		if player.wall_distance > 0.0:
-			fx.dust.scuff(model.wall_sole(), player.wall_normal, player.velocity, 3)
+			fx.dust.scuff(model.wall_sole(), player.kick_normal, player.velocity, 3)
 
 func pose_local(dt: float, firing: bool) -> void:
 	model.fade_near_camera(cam.position.distance_to(player.chest()))

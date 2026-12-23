@@ -65,8 +65,8 @@ var struck: Node3D
 var prey: Array = []
 var quarry: Node3D
 var marked: Node3D
-# One strike at a time. Catching a machine spends it, and a gun kill, a kick off
-# a machine or a gold ring brings it back.
+# One strike at a time. Catching a machine spends it, and a gun kill or a gold
+# ring brings it back.
 var strike_ready := true
 # The machine the hook would catch if a strike were ready.
 var barred: Node3D

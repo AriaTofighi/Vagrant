@@ -37,7 +37,7 @@ A gap counts as **needed** when its whole 95% interval is above a tenth of the f
 
 ## Next: are strikes the new dominant move?
 
-Kicks are gone, so strikes can now be banned on their own. The first result may also have favored strikes because the pilot aims badly. Run the same trial at two skills, each in its own folder:
+Machines can no longer be kicked, so strikes can now be banned on their own. Every pilot keeps its wall jumps. The first result may also have favored strikes because the pilot aims badly. Run the same trial at two skills, each in its own folder:
 
 ```sh
 python3 tools/pilot_train.py train build/strikes-experienced
@@ -52,7 +52,7 @@ Then test each folder at Tier 3 and Tier 0. The score and the 10% margin stay as
 
 ## First result, version 0.3.0
 
-These describe the game before kicks were removed, walls could be climbed and strikes had to be earned. Do not compare new scores with them.
+These describe the game before kicks off machines were removed, walls could be climbed and strikes had to be earned. Do not compare new scores with them.
 
 48 new fights for each pilot at each tier. Gaps are how far the full pilot scored ahead, with a 95% interval.
 

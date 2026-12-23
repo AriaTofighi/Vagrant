@@ -141,7 +141,9 @@ func track_tech(before: float, dt: float) -> void:
 	peak_speed = maxf(peak_speed, player.velocity.slide(Vector3.UP).length())
 	_tech_left = maxf(0.0, _tech_left - dt)
 	var previous := _last_tech
-	if player.hook.struck:
+	if player.skim_gain > 0.0:
+		_last_tech = "WALL SKIM"
+	elif player.hook.struck:
 		_last_tech = "GRAPPLE STRIKE"
 	elif player.hook.timed_release:
 		_last_tech = "SLINGSHOT"

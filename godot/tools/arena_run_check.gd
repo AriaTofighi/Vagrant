@@ -334,13 +334,13 @@ func test_tricks() -> void:
 	expect(run.chain == 1, "repeating a trick does not extend the chain")
 	w._magazines[0] = 0
 	game.player.slide_gain = 0.0
-	game.player.hook.timed_release = true
+	game.player.skim_gain = 1.0
 	run._check_trick()
 	expect(run.chain == 2 and w.ammo == 14, "a different trick chains for more (%d)" % w.ammo)
 	w._magazines[0] = 29
 	run._check_trick()
 	expect(w.ammo == 30, "never overfills")
-	game.player.hook.timed_release = false
+	game.player.skim_gain = 0.0
 	for i in 310:
 		await step()
 	expect(run.chain == 0, "the chain expires")
@@ -777,9 +777,9 @@ func test_top_levels() -> void:
 	for i in 4:
 		line.append(spawn("WEAVER", Vector3(12 + i * 4.0, 20, 34)))
 	await physics_frame
-	p.hook.struck = line[0]
-	run._check_strikes(DT)
-	p.hook.struck = null
+	p.jump_number = p.Jump.WALL
+	run._check_kicks(DT)
+	p.jump_number = p.Jump.NONE
 	expect(line.all(func(each: Enemy) -> bool: return lost(each) > 0), "Rebound jumps past the first three %s, budget %d" % [line.map(lost), run._budget])
 
 	await bare()
@@ -792,11 +792,11 @@ func test_top_levels() -> void:
 			break
 	target = spawn("WARDEN", p.position + Vector3(4, 0, 0))
 	await physics_frame
-	run.traffic = 4
-	run._check_strikes(DT)
+	run.kicks = 4
+	run._check_kicks(DT)
 	before = lost(target)
-	run._check_strikes(DT)
-	expect(before > 0 and run.traffic == 0 and lost(target) == before, "Wall Tax pays out once on landing (%d, floor %s, traffic %d, budget %d)" % [before, p.is_on_floor(), run.traffic, run._budget])
+	run._check_kicks(DT)
+	expect(before > 0 and run.kicks == 0 and lost(target) == before, "Wall Tax pays out once on landing (%d, floor %s, kicks %d, budget %d)" % [before, p.is_on_floor(), run.kicks, run._budget])
 
 	await bare()
 	run = game.run
@@ -914,7 +914,7 @@ func test_combos() -> void:
 	expect(is_equal_approx(scale_now(), 1.35 * 1.8), "Last Call multiplies with them")
 	expect(run.loaded().contains("14"), "the HUD counts them")
 
-	# Repeated grapple strikes.
+	# Wall kicks.
 	await quiet_run()
 	clear_enemies()
 	give("wall_tax")
@@ -923,12 +923,12 @@ func test_combos() -> void:
 	var near := spawn("WEAVER", Vector3(12, 20, 34))
 	await step()
 	near.position = Vector3(12, 20, 34)
-	p.hook.struck = near
+	p.jump_number = p.Jump.WALL
 	for i in 7:
-		run._check_strikes(DT)
-	expect(run.traffic == run.MAX_TRAFFIC and is_equal_approx(scale_now(), 2.25), "Wall Tax stacks to five")
+		run._check_kicks(DT)
+	expect(run.kicks == run.MAX_KICKS and is_equal_approx(scale_now(), 2.25), "Wall Tax stacks to five")
 	expect(near.hp < near.maximum, "Rebound shocks nearby enemies")
-	p.hook.struck = null
+	p.jump_number = p.Jump.NONE
 	clear_enemies()
 
 	# A chain of deaths travels, repeats with Aftershock, and always ends.
@@ -1113,6 +1113,22 @@ func test_strikes() -> void:
 	for i in 200:
 		await step()
 	expect(p.dash_ready, "but a rest on the ground does")
+	for kind: String in ["SKITTERER", "STRIDER", "WARDEN"]:
+		clear_enemies()
+		var machine := spawn(kind, Vector3(0, 0.02, 0))
+		machine.dormant = true
+		var tall := machine.marker_height
+		for i in 40:
+			await step()
+		hold(machine.position + Vector3(tall * 0.5 + 0.8, maxf(1.5, tall * 0.4), 0))
+		await step()
+		p._grace = 0.0
+		p.dash_ready = false
+		var jump := Command.new()
+		jump.jump = true
+		jump.jump_held = true
+		await step(jump)
+		expect(p.jump_number == p.Jump.NONE and not p.dash_ready and machine.hp == machine.maximum, "no kicking off a " + kind)
 	for kind: String in ["SKITTERER", "STRIDER"]:
 		clear_enemies()
 		hold(Vector3(0, 10, 24))

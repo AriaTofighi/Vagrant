@@ -338,8 +338,8 @@ func _build_climbs() -> void:
 		_climb(frame * Vector3(-31, TERRACE_Y, -90), frame, 20 + 2 * i, CLIMB_RISES[i])
 
 func _climb(at: Vector3, frame: Basis, length: float, rise: float) -> void:
-	# Too tall to climb from the ground. Grapple up a face, then climb the rest.
-	# Stagger the roofs so the lower lip offers a bailout.
+	# A 13.3 m/s push crosses the gap in about 0.34 s, near jump apex.
+	# Stagger the roofs by one kick so the lower lip offers a bailout.
 	climb_lanes.append(Transform3D(frame, at))
 	const WIDTH := 4.4
 	for side: float in [-1.0, 1.0]:

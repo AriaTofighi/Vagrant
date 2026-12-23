@@ -140,6 +140,7 @@ func _ready() -> void:
 		arch(Vector3(13, 2, -43), 6.0, 1.35)
 	else:
 		swing_route()
+	# The return kick carries the player left toward this crown.
 	arch(combat_offset + Vector3(-7, 5, -106), 14.0, 2.15)
 	arch(combat_offset + Vector3(15, 3, -126), 10.0, 1.8)
 	traversal_course()
@@ -250,10 +251,10 @@ func launch_mark(at: Vector3, width: float, text: String) -> void:
 		floor_label(at + Vector3.BACK * 2.7, text)
 
 func wall_lane() -> void:
-	# Two faces to climb, marked by height. The open end leads straight to
-	# the hanging socket.
+	# Six metres between faces. A kick carries the player across before
+	# the next descent. The open end leads straight to the hanging socket.
 	deck(Vector3(-36, 4, -27.5), 16, 31)
-	floor_label(Vector3(-36, 4, -8), "WALL CLIMB")
+	floor_label(Vector3(-36, 4, -8), "WALL KICKS")
 	for side: int in [-1, 1]:
 		var wall := solid(Vector3(-36 + side * 3.5, 10, -28), Vector3(1, 12, 22))
 		architecture.wall_panels(wall)

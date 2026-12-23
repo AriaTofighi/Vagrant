@@ -17,7 +17,7 @@ const RELEASE_PAST := 16.0
 var arch := 0
 var catch_tick := -1
 var release_tick := -1
-var climbed := false
+var kicked := false
 
 # Two approaches to the same crown using only normal player inputs.
 func approach(game: Practice, tick: int, fast: bool) -> Command:
@@ -69,18 +69,20 @@ func next_command(game: Practice, tick: int) -> Command:
 		cmd.sprint = true
 		return cmd
 	if release_tick >= 0:
-		climbed = climbed or body.climbing
-		if climbed:
+		if body.jump_number == Walker.Jump.WALL:
+			kicked = true
+		if kicked:
 			return cmd
 		aim(game, WALL)
 		cmd.move = Vector2.UP
 		cmd.dash_pressed = tick == release_tick + 1
 		var distance := (WALL - body.position).slide(Vector3.UP).length()
-		# If the release was low, approach the pylon on foot before the climb.
+		# If the release was low, approach the pylon on foot before the kick.
 		if body.is_on_floor():
 			cmd.sprint = true
 			cmd.jump = distance < 6.0
-		cmd.jump_held = distance < 6.0
+		elif distance < 2.5:
+			cmd.jump = tick % 6 == 0
 		return cmd
 	# The three measured swings end before the fight. Continue to the
 	# combat crown so the return shot still has the Warden behind us.

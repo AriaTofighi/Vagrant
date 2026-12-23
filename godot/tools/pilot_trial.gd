@@ -97,7 +97,7 @@ func next() -> void:
 	attempt.begin(game)
 	seconds = 0.0
 	ready_to_fight = false
-	counts = {"air_dashes": 0, "ground_dashes": 0, "strikes": 0, "climbs": 0, "swings": 0}
+	counts = {"air_dashes": 0, "ground_dashes": 0, "strikes": 0, "climbs": 0, "wall_jumps": 0, "swings": 0}
 	climbed = false
 	hovered = 0
 	near = 0.0
@@ -144,6 +144,7 @@ func watch() -> void:
 	counts.strikes += int(p.hook.struck != null)
 	counts.climbs += int(p.climbing and not climbed)
 	climbed = p.climbing
+	counts.wall_jumps += int(p.jump_number == p.Jump.WALL)
 	counts.swings += int(p.hook.attached and not p.hook.reeling)
 	hovered += int(p.hovering)
 	if game.run.state == game.run.State.FIGHTING:

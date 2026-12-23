@@ -332,7 +332,6 @@ func traverse(cmd: Command) -> void:
 			launch = tick
 			_swing_boosted = false
 			_release_at = -1
-	var climb := false
 	var jump := floor_now and (grounded >= skill.jump_at or danger or dodge or anchor != Vector3.ZERO)
 	var dash_window := grounded >= skill.dash_at and grounded < skill.dash_at + 4
 	if floor_now and dash_window and p.ground_dash_cooldown <= 0 and not p.low and tick >= _next_ground:
@@ -347,8 +346,10 @@ func traverse(cmd: Command) -> void:
 		cmd.slide_held = true
 		jump = false
 	if not floor_now and not swing and not p.mantling:
-		if (p.climbing or p.wall_distance > 0) and p.climb_left > 0:
-			climb = true
+		if p.climbing or (p.wall_distance > 0 and p.climb_left > 0 and heading.dot(p.kick_normal) < -0.5):
+			pass
+		elif (p.wall_distance > 0 or p.is_on_wall()) and tick - last_jump > 20:
+			jump = true
 		elif can_dash() and not cmd.hook and (skill.reference or p.dash_time <= 0) \
 				and (dodge or (v.length() < (style.dash_below if style else 18.0) and tick - last_jump > 20)):
 			cmd.dash_pressed = true
@@ -371,7 +372,7 @@ func traverse(cmd: Command) -> void:
 	cmd.jump = jump and not cmd.hook and not cmd.dash_pressed and not p.low
 	if cmd.jump:
 		last_jump = tick
-	cmd.jump_held = climb or tick - last_jump < 22
+	cmd.jump_held = tick - last_jump < 22
 	# Hold the actual keys through part of a mouse sweep. A deliberate dash
 	# gets a fresh direction, even if the pilot has just changed keys.
 	if tick >= _keys_at or cmd.dash_pressed:

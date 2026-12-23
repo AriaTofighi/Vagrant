@@ -17,8 +17,8 @@ A first full playthrough went well. It also showed that air dashes beat everythi
 ### Settled
 
 - **Movement:** you always run. Hover has its own key, which you can hold or toggle. There is no walk and no zoom.
-- **The grapple is the strongest way in.** A strike finishes small machines and cracks large ones. You hold one, and earn it back with a gun kill or a gold ring. This is a prototype to playtest. Air dashes come back slowly by themselves, and at once from a strike.
-- **Walls are for climbing.** Nothing kicks off a wall or a machine. Hold jump to run up a wall for a moment and over a ledge. This is an experiment to playtest. The kick upgrades now work from grapple strikes.
+- **The grapple is the strongest way in.** A strike finishes small machines and cracks large ones. You hold one, and earn it back with a gun kill or a gold ring. This is a prototype to playtest. Air dashes come back slowly by themselves, and at once from a strike or a wall jump.
+- **Walls can be climbed and jumped off.** Push into a wall in the air to run up it for a moment and over a ledge, or press jump to leave it. This is an experiment to playtest. Machines cannot be kicked. The kick upgrades work from wall jumps and grapple strikes.
 - **Every Space can be turned on the machines.** Hook a gold ring to ring a bell, turn the light, drop a safe or move the walls.
 - **Weapons:** one gun for the whole run, chosen before it starts. The four are the Carbine, Shotgun, Locator and Blaster.
 - **The loop:** three waves, then one Agent. Waves land in small groups, and each one cleared pays an upgrade.
@@ -159,7 +159,7 @@ Each milestone ends with something playable. Move on when its question has a goo
 **Does moving and shooting feel great?**
 
 - [x] Hover on its own key, with no zoom
-- [x] Grapple, dash, slide, dive, hover, wall climbs and mantles
+- [x] Grapple, dash, slide, dive, hover, wall climbs, wall jumps, wall skims and mantles
 - [x] Carbine, shotgun, Locator and Blaster
 - [x] Skitterer, Weaver, Strider, Kestrel and Warden
 - [x] Loitering, Free Practice and Traversal Trial

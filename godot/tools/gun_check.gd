@@ -342,10 +342,9 @@ func test_locator_mods() -> void:
 	await arm(Weapon.Kind.LOCATOR, ["knock_knock"])
 	first = pin("STRIDER", STAND + Vector3(0, 0, -15))
 	await step()
-	game.player.hook.struck = first
-	game.run._check_strikes(DT)
-	game.player.hook.struck = null
-	expect(game.rounds.rounds.size() == 6, "a grapple strike fires six darts (%d)" % game.rounds.rounds.size())
+	game.player.jump_number = game.player.Jump.WALL
+	game.run._check_kicks(DT)
+	expect(game.rounds.rounds.size() == 6, "a wall kick fires six darts (%d)" % game.rounds.rounds.size())
 	await wait(1.0)
 	expect(lost(first) >= 6 * 8, "at whatever is near (%d)" % lost(first))
 
@@ -460,9 +459,8 @@ func test_soak(part := "") -> void:
 			cmd.dash_pressed = i % 110 == 40
 			await step(cmd, goal)
 			if i % 60 == 30:
-				game.player.hook.struck = game.enemies[0] if not game.enemies.is_empty() else null
-				run._check_strikes(DT)
-				game.player.hook.struck = null
+				game.player.jump_number = game.player.Jump.WALL
+				run._check_kicks(DT)
 			if i in [500, 700, 900] and not hunt.agents.is_empty():
 				var agent: Enemy = hunt.agents[0]
 				agent.present_hit(false, agent.damage(agent.hp), game.fx)
