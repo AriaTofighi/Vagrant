@@ -35,6 +35,22 @@ A gap counts as **needed** when its whole 95% interval is above a tenth of the f
 - **Both needed:** compare the two gaps.
 - **Dash taken away** is the full pilot losing its dash without retraining. A large gap here that closes after training means the dash was a habit, not a need.
 
+## First result, version 0.3.0
+
+48 new fights for each pilot at each tier. Gaps are how far the full pilot scored ahead, with a 95% interval.
+
+| | Tier 0 | Tier 3 |
+| --- | ---: | ---: |
+| Full pilot's score | 2.50 | 2.55 |
+| Gap to no air dash | -0.02 (-0.28 to +0.25), spare | +0.07 (-0.22 to +0.34), unclear |
+| Gap to no strikes or kicks | +0.73 (+0.49 to +0.95), needed | +0.87 (+0.65 to +1.08), needed |
+
+**The air dash no longer dominates for this pilot.** Strikes and kicks are worth far more. At Tier 3 the dash could still be worth a little.
+
+- The pilot hits with under a third of its shots, and a strike always destroys a small machine. Strikes may be worth less to a player who aims better.
+- Strikes and kicks were banned together, so this does not say which one matters.
+- Training did not clearly beat the hand-written style (+0.15 and +0.22, both unclear). It was not a thorough search for exploits.
+
 ## Limits
 
 - It uses the Carbine only and picks upgrades at random.
