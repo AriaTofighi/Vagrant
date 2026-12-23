@@ -13,7 +13,7 @@ const FULL_RELEASE_ANGLE := deg_to_rad(40.0)
 # An enemy only counts as the target when the player is plainly aiming at it.
 const PREY_REACH := 0.62 # Share of the grapple's reach.
 const PREY_CONE := deg_to_rad(5.0)
-const PREY_REST := 1.2
+const PREY_REST := 2.5
 const REEL_PUSH := 520.0
 enum Phase { ARMED, FLYING, SLACK, TAUT, DISARMED, REEL }
 
@@ -36,6 +36,9 @@ class Anchor:
 		return normal.dot(face) > 0.98 and absf(normal.dot(delta)) < 0.15 and delta.length_squared() < 9.0
 
 var swing_points: Dictionary[Vector3, int] = {}
+# Sockets that do something when caught. A close call goes to one of these.
+var gold: Array[int] = []
+const GOLD_PULL := 0.09
 var phase := Phase.ARMED
 var active: bool:
 	get: return phase == Phase.SLACK or phase == Phase.TAUT or reeling
@@ -65,6 +68,9 @@ var marked: Node3D
 var _reel_left := 0.0
 var _spent: Node3D
 var _rest := 0.0
+# The socket it is holding, or 0 for anything else.
+var arch: int:
+	get: return _anchor.arch if active and _anchor else 0
 var tip: Vector3:
 	get: return _tip if flying else point
 var normal: Vector3:
@@ -299,6 +305,9 @@ func select_anchor(anchor: Anchor) -> void:
 		_hold = SELECTION_HOLD
 	_next = anchor
 
+func aimed_at_gold() -> bool:
+	return _next != null and gold.has(_next.arch)
+
 static func middle(enemy: Node3D) -> Vector3:
 	return enemy.position + (Vector3.ZERO if enemy.flying else Vector3.UP * enemy.marker_height * 0.42)
 
@@ -350,6 +359,8 @@ func arch_candidate(space: PhysicsDirectSpaceState3D, view: Transform3D, origin:
 		var score := lateral * 0.05 if overhead else horizontal + absf(elevation) * 0.22
 		score -= 0.19 * lead.dot(delta.normalized())
 		var anchor := Anchor.new(socket, swing_points[socket])
+		if gold.has(anchor.arch):
+			score -= GOLD_PULL
 		if used(anchor):
 			score += USED_ARCH_PENALTY
 		if _next and _next.arch == swing_points[socket]:

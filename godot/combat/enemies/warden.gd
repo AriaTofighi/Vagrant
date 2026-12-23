@@ -60,7 +60,7 @@ func _build() -> void:
 		_flash_parts.append(_rig.armor)
 	if _rig.core:
 		_core_parts.append(_rig.core)
-	_leg_bones = [_rig.bone("LegL"), _rig.bone("LegR")]
+	_leg_bones = [_rig.bone("LegL"), _rig.bone("LegR"), _rig.bone("LegBL"), _rig.bone("LegBR")]
 	_arm_bones = [_rig.bone("ArmL"), _rig.bone("ArmR")]
 	_mortar_bone = _rig.bone("Mortar")
 	# Shrinking charge ring at the feet during the slam windup.
@@ -236,6 +236,9 @@ func _walk(dt: float, speed: float, fx: Effects) -> void:
 	var swing := sin(_stride * 1.3) * 0.32 * minf(1.0, speed / WALK_SPEED)
 	_rig.rotate_bone(_leg_bones[0], Quaternion(Vector3.RIGHT, swing))
 	_rig.rotate_bone(_leg_bones[1], Quaternion(Vector3.RIGHT, -swing))
+	# The back pair crosses the front one. The Agents have only two.
+	_rig.rotate_bone(_leg_bones[2], Quaternion(Vector3.RIGHT, -swing))
+	_rig.rotate_bone(_leg_bones[3], Quaternion(Vector3.RIGHT, swing))
 
 # Torso height, arm raise and mortar tube elevation (all 0..1 blends).
 func _pose(height: float, raise: float, aim: float) -> void:

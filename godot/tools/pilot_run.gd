@@ -35,7 +35,7 @@ var _path := ""
 var _expected := {}
 
 func record(base: String, style: String, variation: int, goal: int, tier: int, save: bool) -> bool:
-	if style not in Skill.PROFILES or goal < 1 or goal > 10 or tier < 0 or tier > 5:
+	if style not in Skill.PROFILES or goal < 1 or goal > Practice.Hunt.ROUNDS or tier < 0 or tier > 5:
 		return false
 	profile = style
 	if save:
@@ -100,7 +100,7 @@ func _on_shot(shot: Weapon.Shot) -> void:
 
 func _checkpoint() -> int:
 	var p := game.player
-	return hash([p.position, p.velocity, p.health, total, game.wave_spawner.wave, shots, hits])
+	return hash([p.position, p.velocity, p.health, total, game.wave_spawner.cleared(), shots, hits])
 
 func step(dt: float) -> Command:
 	var cmd := tape.read(game) if replay else pilot.act()
@@ -130,8 +130,7 @@ func step(dt: float) -> Command:
 		return cmd
 	# Old recordings can have a longer outro. Replay exactly the recorded
 	# number of ticks, including deliberate stops and the last partial second.
-	var interim_goal := tape.goal < waves.FINAL_WAVE and waves.wave >= tape.goal and waves.breather_left > 0.0
-	if interim_goal or game.run.state == game.run.State.WON:
+	if waves.cleared() >= tape.goal or game.run.state == game.run.State.WON:
 		if _cleared_at < 0:
 			_cleared_at = ticks
 	if replay and ticks < tape.ticks:
@@ -142,7 +141,7 @@ func step(dt: float) -> Command:
 		result = LOST
 	elif _cleared_at >= 0 and ticks - _cleared_at >= HZ:
 		result = CLEARED
-	elif ticks - _last_kill > HZ * 60:
+	elif ticks - _last_kill > HZ * 90:
 		result = STALLED
 	elif replay:
 		result = STOPPED
@@ -152,7 +151,7 @@ func step(dt: float) -> Command:
 
 func summary() -> Dictionary:
 	return {"profile": profile, "seed": str(tape.variation), "tier": tape.tier, "goal": tape.goal,
-			"wave": game.wave_spawner.wave, "ticks": ticks, "outcome": result, "kills": total,
+			"cleared": game.wave_spawner.cleared(), "ticks": ticks, "outcome": result, "kills": total,
 			"damage": damage, "shots": shots, "hits": hits, "stats": stats,
 			"checkpoint": str(_checkpoint()), "version": ProjectSettings.get_setting("application/config/version")}
 

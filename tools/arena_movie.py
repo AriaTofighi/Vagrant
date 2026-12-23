@@ -1,4 +1,4 @@
-"""Render selected intervals of a Wave Arena tape. Requires Godot 4.8 and FFmpeg."""
+"""Render selected intervals of a pilot tape. Requires Godot 4.8 and FFmpeg."""
 import argparse
 import json
 from pathlib import Path
@@ -29,7 +29,7 @@ def render(base, edit, prefix, godot, scale):
         config.write_text('\n'.join(lines) + '\n')
         subprocess.run([godot, '--path', work, '--rendering-method', 'gl_compatibility',
                         '--disable-vsync', '--fixed-fps', str(FPS), '--write-movie',
-                        prefix.with_suffix('.avi'), '--script', 'res://tools/wave_arena_demo.gd',
+                        prefix.with_suffix('.avi'), '--script', 'res://tools/pilot_demo.gd',
                         '--', 'render', base, edit, prefix.with_suffix('.mjpeg'), str(scale)],
                        check=True)
 
@@ -62,7 +62,7 @@ def encode(cuts, prefix, output):
                     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-colorspace',
                     'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
                     '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart',
-                    '-metadata', 'title=Vagrant | Wave Arena', output], check=True)
+                    '-metadata', 'title=Vagrant | pilot', output], check=True)
     probe = subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries',
                                      'stream=codec_type,nb_frames,duration', '-of', 'json', output])
     streams = {s['codec_type']: s for s in json.loads(probe)['streams']}

@@ -32,10 +32,6 @@ const LINES := {
 		"You're looking a bit run-down. Like the east wing.",
 		"I can have the space cleaned by morning.",
 	],
-	"boss": [
-		"Constable, there's someone loitering.",
-		"I didn't want to involve the Constable. That's a lie.",
-	],
 	"agent": [
 		"That's coming out of your deposit.",
 		"Do you know how long they had worked here?",

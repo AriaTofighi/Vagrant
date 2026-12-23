@@ -95,7 +95,6 @@ func begin() -> void:
 	game = Practice.new()
 	game.automated = true
 	game.load_saved_settings = false
-	game.hunting = true
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.set_process_input(false)
@@ -104,7 +103,7 @@ func begin() -> void:
 	var parts := OS.get_cmdline_user_args()
 	if parts.is_empty():
 		parts = PackedStringArray(["start", "lessons", "waves", "guards", "scrap", "cards", "map", "crates", "dev", "run", "contracts", "unlocks",
-			"trespass", "paths", "breaking", "resisting", "routes2", "routes3", "eviction"])
+			"trespass", "rings", "paths", "breaking", "resisting", "routes2", "routes3", "eviction"])
 		for id: String in Contract.EARLY + Contract.LATE:
 			parts.append_array([id + "0", id + "1"])
 	for part in parts:
@@ -122,6 +121,7 @@ func begin() -> void:
 			"scrap": await check_scrap()
 			"run": await check_run()
 			"trespass": await check_trespass()
+			"rings": await check_rings()
 			"paths": await check_paths()
 			"breaking": await check_breaking_in()
 			"resisting": await check_resisting()
@@ -132,11 +132,6 @@ func begin() -> void:
 			var id: await check_agent(id, number == 1)
 	# A script error abandons its part without failing it.
 	expect(finished == parts.size(), "every part ran to the end")
-	# Both formats and Free Practice share one game.
-	game.hunting = false
-	game.reset()
-	await physics_frame
-	expect(not game.wave_spawner is Hunt and game.arena.districts == null, "ten waves get the original arena back")
 	game.menu.select_mode(Pause.PracticeMode.FREE)
 	game.reset()
 	await physics_frame
@@ -148,7 +143,7 @@ func begin() -> void:
 func trespass(index := 1) -> void:
 	game.enter_space(index)
 	hunt.space = index + 1
-	hunt.start(1)
+	hunt.start()
 	hunt.preparation_left = 0.0
 	await physics_frame
 	await physics_frame
@@ -782,7 +777,7 @@ func check_hud_and_barriers(space: PhysicsDirectSpaceState3D) -> void:
 	await step(20)
 	for i in 5:
 		await process_frame
-	expect(drawn[0] > 0 and game.hud.is_visible_in_tree() and game.hud.run.game.hunting, "the hunt HUD draws")
+	expect(drawn[0] > 0 and game.hud.is_visible_in_tree(), "the hunt HUD draws")
 
 	# Barriers stop shots until they break, and stop routing machines too.
 	var block := hunt.districts.barriers[0]
@@ -997,4 +992,99 @@ func check_agent(id: String, angry: bool) -> void:
 		expect(it.dials > 0, "the lock turns")
 	elif id == "INFORMANT":
 		expect(marked, "the Informant spots you")
+	finished += 1
+
+# Nobody but the machines a check puts there.
+func empty_space() -> void:
+	hunt._groups.clear()
+	hunt._queue.clear()
+	hunt.beat = Hunt.Beat.DONE
+	for slot in hunt._pending:
+		hunt._hide_slot(slot)
+	for each in hunt.live_enemies.duplicate():
+		hunt.live_enemies.erase(each)
+		game.remove_enemy(each)
+
+func put(id: String, at: Vector3) -> Enemy:
+	var it := game._spawn_wave_enemy(id, at)
+	it.dormant = true
+	hunt.live_enemies.append(it)
+	return it
+
+# A gold ring hangs in every Space, within reach, and does its work once.
+func check_rings() -> void:
+	var p := game.player
+	for index in Practice.SPACES.size():
+		if index > 0:
+			await trespass(index)
+		empty_space()
+		var arena := game.arena
+		var where: String = arena.title
+		var pulls := hunt.districts.pulls
+		expect(pulls.size() >= 3 and hunt.gold_rings().size() == pulls.size(), "%s hangs its rings" % where)
+		var space := game.get_world_3d().direct_space_state
+		for i in pulls.size():
+			var at: Vector3 = pulls[i].global_position
+			var seen := 0
+			for turn in 12:
+				var from := at.slide(Vector3.UP) + Vector3.FORWARD.rotated(Vector3.UP, TAU * turn / 12.0) * 18.0
+				from.y = arena.ground_y_at(from) + 1.5
+				if space.intersect_ray(PhysicsRayQueryParameters3D.create(from, at, 1)).is_empty():
+					seen += 1
+			expect(seen >= 5 and arena.swing_points.has(at), "%s ring %d can be seen from the ground (%d of 12)" % [where, i, seen])
+		var pull = pulls[0]
+		var under: Vector3 = pull.global_position
+		under.y = arena.ground_y_at(under) + 0.02
+		p.position = under + Vector3(6, 0, 40)
+		if index == 3:
+			var wall = arena.walls.walls.filter(func(each) -> bool: return each.side != arena.walls.standing)[0]
+			under = wall.at + Vector3.UP * 0.05
+		var big := put("WARDEN", under)
+		big.dormant = false
+		await step(20)
+		var hp := big.hp
+		var shifts: int = arena.walls.shifts if "walls" in arena else 0
+		hunt.catch_ring(pull.arch, game.fx)
+		expect(not pull.charged and hunt.gold_rings().size() == pulls.size() - 1, "%s spends the ring" % where)
+		var stunned := false
+		var spotted := false
+		for i in 420:
+			if index != 3:
+				big.position = Vector3(under.x, big.position.y, under.z)
+			await step()
+			stunned = stunned or big._stagger > 0.3
+			if index == 1 and hunt.watch.turned > 0.0:
+				spotted = spotted or p.spotted > 0.0
+		expect(big.hp < hp and (stunned or big.hp <= 0), "%s hurts and stuns what is below (%d of %d)" % [where, big.hp, hp])
+		if index == 1:
+			expect(not spotted, "the light leaves the player alone meanwhile")
+		if index == 3:
+			expect(arena.walls.shifts > shifts, "the walls change at once")
+		hunt.catch_ring(pull.arch, game.fx)
+		expect(not pull.charged, "%s makes you wait for it" % where)
+		await step(ceili(pull.rest / DT) + 2)
+		expect(pull.charged, "%s hangs it again" % where)
+		empty_space()
+	# With the grapple itself.
+	game.reset()
+	await physics_frame
+	hunt = game.wave_spawner
+	choose()
+	hunt.preparation_left = 0.0
+	empty_space()
+	var bell = hunt.districts.pulls[0]
+	var out: Vector3 = bell.global_position.slide(Vector3.UP).normalized()
+	p.position = bell.global_position.slide(Vector3.UP) - out * 22.0 + Vector3.UP * 0.02
+	p.reset_physics_interpolation()
+	for i in 60:
+		var look: Vector3 = (bell.global_position - game.cam.global_position).normalized()
+		game.cam.yaw = atan2(-look.x, -look.z)
+		game.cam.pitch = asin(look.y)
+		game.cam.place()
+		var cmd := Command.new()
+		cmd.hook = i > 3
+		cmd.hook_pressed = i == 4
+		game.step_local(cmd, DT)
+		await physics_frame
+	expect(not bell.charged and p.hook.active, "hooking a bell rings it, and it holds the swing")
 	finished += 1

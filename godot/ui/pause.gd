@@ -79,9 +79,7 @@ var enemy_attacks := true
 var taunts := true
 var hit_pause := true
 # Chosen on the Solo screen.
-enum SoloFormat { HUNT, WAVES }
-var solo_format := SoloFormat.HUNT
-const OPTIONS := ["show_ghost", "show_speed", "enemy_attacks", "taunts", "hit_pause", "solo_format", "immortal", "unlimited", "unlimited_hover", "instant_respawn", "practice_encounter",
+const OPTIONS := ["show_ghost", "show_speed", "enemy_attacks", "taunts", "hit_pause", "immortal", "unlimited", "unlimited_hover", "instant_respawn", "practice_encounter",
 	"practice_tier", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale"]
 const AUDIO := ["Master", "Hitmarkers", "Weapons", "Impacts", "Movement", "Enemies", "Ambience", "Music"]
 const AUDIO_KEYS := ["master", "hitmarkers", "weapons", "impacts", "movement", "enemies", "ambience", "music"]
@@ -196,7 +194,6 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	for key: String in OPTIONS:
 		restore(self, "options", key)
 	practice_encounter = clampi(int(practice_encounter), 0, Squads.SQUADS.size() - 1)
-	solo_format = clampi(int(solo_format), 0, 1) as SoloFormat
 	practice_tier = clampi(int(practice_tier), 0, DifficultyProfile.MAX_TIER)
 	var saved_mode := SAVED_MODE_IDS.find(config.get_value("options", "practice_mode", 0))
 	practice_mode = maxi(0, saved_mode) as PracticeMode
@@ -401,7 +398,7 @@ func _build_dev(dev: VBoxContainer) -> void:
 	for item: Array in [
 		["Offer an upgrade", "offer", "OFFER    F1", "Opens a choice of three. Using any of these tools stops the run from being saved."],
 		["Refill health, hover and ammunition", "refill", "REFILL    F2", "Also gives back your air dash."],
-		["Defeat an Agent", "kill", "DEFEAT    F4", "The one you are fighting, or the closest. In Ten waves, it defeats everyone in the arena."],
+		["Defeat an Agent", "kill", "DEFEAT    F4", "The one you are fighting, or the closest."],
 		["Clear this Space", "clear", "CLEAR    F10", "Defeats every Agent, then moves on through the usual choices."],
 	]:
 		var button := _dev_button(row(_dev_list, item[0], item[3]), item[2], 200)

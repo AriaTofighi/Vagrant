@@ -37,6 +37,15 @@ var dash_ready := true
 # Air dashes a run build adds beyond dash_ready, and how many remain.
 var extra_dashes := 0
 var spare_dashes := 0
+var _dash_rest := 0.0
+# A machine this player kicked off on this step, and the last one.
+var kicked: Node3D
+var _kicked_last: Node3D
+var _kick_rest := 0.0
+const KICK_REACH := 1.9
+const KICK_REST := 0.45
+const KICK_SPEED := 21.0
+const KICK_RISE := 1.12
 var dash_time := 0.0
 var dash_direction := Vector3.ZERO
 var dash_climb := 0.0
@@ -131,7 +140,8 @@ func yank(pull: Vector3) -> void:
 	hook.detach(self)
 	velocity = pull
 
-func spend_dash() -> void:
+func spend_dash(rest := 0.0) -> void:
+	_dash_rest = rest
 	if spare_dashes > 0:
 		spare_dashes -= 1
 	else:
@@ -143,6 +153,7 @@ func restore_dash() -> void:
 		spare_dashes = mini(extra_dashes, spare_dashes + 1)
 	else:
 		dash_ready = true
+		_dash_rest = 0.0
 
 # A fall resets movement only. A new run also restores health.
 func reset() -> void:
@@ -166,6 +177,10 @@ func reset() -> void:
 	_mantle_hold = false
 	slide_started = false
 	set_low(false)
+	_dash_rest = 0.0
+	kicked = null
+	_kicked_last = null
+	_kick_rest = 0.0
 	dash_ready = true
 	spare_dashes = extra_dashes
 	shield = 0
@@ -215,7 +230,7 @@ func dive_earned() -> bool:
 	return _air_dashed or _peak - position.y >= DIVE_DROP
 
 func tech_triggered() -> bool:
-	return skim_gain > 0.0 or hook.timed_release or slide_gain > 0.0 or hook.struck != null
+	return skim_gain > 0.0 or hook.timed_release or slide_gain > 0.0 or hook.struck != null or kicked != null
 
 func add_hover_charge(amount: float) -> void:
 	if amount <= 0.0 or hover_charge >= 1.0:
@@ -461,6 +476,31 @@ func wall_jump(normal: Vector3, wish: Vector3, motion: Motion) -> void:
 	velocity += normal * (push - outward)
 	velocity.y = maxf(velocity.y, motion.jump)
 
+# The closest machine within a boot's reach, unless it was the last one kicked.
+func kickable() -> Node3D:
+	var best := INF
+	var found: Node3D
+	for machine in hook.prey:
+		if not hook.catchable(machine) or (machine == _kicked_last and _kick_rest > 0.0):
+			continue
+		var gap: float = global_position.distance_to(hook.middle(machine) + Vector3.DOWN * 0.9) - machine.marker_height * 0.5
+		if gap < minf(best, KICK_REACH):
+			best = gap
+			found = machine
+	return found
+
+# Push off a machine, up and wherever the player is steering.
+func kick_off(machine: Node3D, wish: Vector3, motion: Motion) -> void:
+	kicked = machine
+	_kicked_last = machine
+	_kick_rest = KICK_REST
+	_last_wall = Plane()
+	var flat := velocity.slide(Vector3.UP)
+	var way := wish if not wish.is_zero_approx() else (global_position - machine.global_position).slide(Vector3.UP).normalized()
+	push_normal = way if not way.is_zero_approx() else Vector3.BACK
+	velocity = way * maxf(KICK_SPEED, flat.length())
+	velocity.y = motion.jump * KICK_RISE
+
 func update_wall_contact(motion: Motion, dt: float) -> void:
 	if is_on_floor() or low or mantling or hook.active or motion.wall_push <= 0.0:
 		return
@@ -567,6 +607,12 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	skim_gain = 0.0
 	dash_started = false
 	jump_number = Jump.NONE
+	kicked = null
+	_kick_rest = maxf(0.0, _kick_rest - dt)
+	_dash_rest = maxf(0.0, _dash_rest - dt)
+	if grounded and _dash_rest <= 0.0:
+		dash_ready = true
+		spare_dashes = extra_dashes
 	landing_speed = 0.0
 	dive_landed = false
 	if grounded:
@@ -598,10 +644,13 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		_mantle_hold = false
 	var wish := cmd.wish()
 	var wall := Vector3.ZERO
+	var foe: Node3D
 	if not grounded and not mantling and not low and not hook.active and _grace <= 0.0 and _jump_buffer > 0.0:
 		wall = jump_wall_normal()
 		if _mantle_ready and not wall.is_zero_approx():
 			try_mantle(wall, velocity, wish)
+		if wall.is_zero_approx():
+			foe = kickable()
 	if mantling:
 		_jump_buffer = 0.0
 		_mantle_hold = cmd.jump_held
@@ -626,6 +675,11 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			jump_number = Jump.WALL
 			restore_dash()
 			takeoff = true
+		elif foe:
+			kick_off(foe, wish, motion)
+			jump_number = Jump.WALL
+			restore_dash()
+			takeoff = true
 		elif motion.air_jump > 0.0 and dash_ready and cmd.jump:
 			# Preserve the original vertical jump on the scripted benchmark route.
 			dash_ready = false
@@ -642,7 +696,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			set_low(false)
 		else:
 			hook.disarm()
-			spend_dash()
+			spend_dash(motion.air_dash_rest)
 			_air_dashed = true
 			if not diving:
 				mode = Mode.DASH
@@ -772,6 +826,9 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		restore_dash()
 		# Time to turn around before anything beside it hits back.
 		protection = maxf(protection, STRIKE_COVER)
+	if hook.reeling:
+		# Nothing lands on the way in.
+		protection = maxf(protection, 0.1)
 	if not is_on_floor() and hook.take_dash_charge():
 		restore_dash()
 	if hook.active or mantling:
@@ -819,8 +876,9 @@ func land() -> void:
 	_wall_grace = 0.0
 	_mantle_ready = false
 	hook.land()
-	dash_ready = true
-	spare_dashes = extra_dashes
+	if _dash_rest <= 0.0:
+		dash_ready = true
+		spare_dashes = extra_dashes
 	dash_time = 0.0
 	dash_climb = 0.0
 

@@ -42,8 +42,6 @@ var ground_spawn_points: Array[Vector3] = []
 var air_spawn_points: Array[Vector3] = []
 # The Space's name.
 var title := "Loitering"
-# Set before entering the tree to add the Agents' districts.
-var hunt := false
 var districts: Districts
 # Local X runs across the gap, local -Z follows the lane.
 var climb_lanes: Array[Transform3D] = []
@@ -68,9 +66,8 @@ func _ready() -> void:
 	_build_climbs()
 	_build_grapple_canopy()
 	_build_spawn_points()
-	if hunt:
-		districts = _make_districts()
-		districts.build(self)
+	districts = _make_districts()
+	districts.build(self)
 
 	architecture.finish(self)
 	# Only the playable structures participate in the arrival. Keep the

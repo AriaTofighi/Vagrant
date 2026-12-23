@@ -58,6 +58,8 @@ signal stage_cleared(stage: int)
 signal agent_woke(agent: Enemy)
 signal cache_opened(cache: Cache)
 signal caught
+# Someone caught a gold ring, by its place in the list.
+signal pulled(index: int)
 signal spotted
 
 var districts: Districts
@@ -141,8 +143,8 @@ func _ready() -> void:
 	for i in 10:
 		_links.append(Kit.rod(self, Kit.CYAN, 2.6))
 
-func start(_initial_wave := 1, overview_seconds := 0.0) -> void:
-	super(1, overview_seconds)
+func start(overview_seconds := 0.0) -> void:
+	super(overview_seconds)
 	districts.reset(run_seed)
 	if watch:
 		watch.reset()
@@ -174,19 +176,19 @@ func stop() -> void:
 	_hide_links()
 	_expose(false)
 
-# Called by the base class. The hunt fills its own queue.
-func _build_roster(_number: int) -> Array[String]:
-	return []
-
-func _wave_over(_players: Array[Walker], _fx: Effects) -> void:
-	pass
-
 func dismiss(fx: Effects) -> void:
 	super(fx)
 	active = false
 	beat = Beat.DONE
 	_hide_links()
 	_expose(false)
+
+# Everything a run asks for: four rounds in each Space, then the Landlord.
+const ROUNDS := 17
+
+# Waves and Agents behind the player so far.
+func cleared() -> int:
+	return (space - 1) * (WAVE_COUNT + 1) + (0 if SPACE_WAVES[_index()].is_empty() else stage - 1)
 
 # How far through the current wave the player is, from 0 to 1.
 func progress() -> float:
@@ -251,7 +253,8 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 				else:
 					_begin_wave(stage)
 		Beat.AGENT: _run_agent(dt, players, fx, yaw)
-	districts.tick(dt, _mine(players), live_enemies, fx)
+	districts.tick(dt, _mine(players), live_enemies.duplicate(), fx)
+	districts.tick_pulls(dt, live_enemies, fx, watch)
 	_hear_agents()
 	_draw_links()
 	if not me:
@@ -261,6 +264,9 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 	else:
 		_expose(false)
 		_turn_light(dt)
+	if watch:
+		for machine: Enemy in watch.caught(live_enemies, dt):
+			Districts.batter(machine, Watchtower.BURN, Vector3.ZERO, watch.by, fx, Watchtower.BURN_STUN)
 	# In a group, anyone in the light speeds them up.
 	bolts_haste = SPOTTED_HASTE if players.any(func(each: Walker) -> bool: return each.spotted > 0.0) else 1.0
 	for cache in districts.caches:
@@ -451,6 +457,7 @@ func _follow(dt: float, players: Array[Walker], fx: Effects) -> void:
 	# Only the Landlord changes the Space. The rest move on the host.
 	var movers := live_enemies.filter(func(each: Enemy) -> bool: return is_instance_valid(each) and "phase" in each)
 	districts.tick(dt, _mine(players), movers, fx)
+	districts.tick_pulls(dt, [], fx, watch)
 	_hear_agents()
 	_draw_links()
 	if me and me.health > 0:
@@ -507,6 +514,30 @@ func apply_status(now: Array) -> void:
 		for done in range(before, stage):
 			districts.wave_cleared(done)
 			stage_cleared.emit(done)
+
+# The player at this screen has hold of a socket. A gold one does its work.
+func catch_ring(arch: int, fx: Effects) -> void:
+	var index := districts.ring(arch) if active else -1
+	if index < 0:
+		return
+	if not guest:
+		pull_ring(index, fx)
+	pulled.emit(index)
+
+# The sockets that are worth catching now.
+func gold_rings() -> Array[int]:
+	var found: Array[int] = []
+	if districts:
+		for pull in districts.pulls:
+			if pull.charged:
+				found.append(pull.arch)
+	return found
+
+func pull_ring(index: int, fx: Effects, who := 0) -> bool:
+	if index < 0 or index >= districts.pulls.size() or not districts.pulls[index].charged:
+		return false
+	districts.pulls[index].start(fx, who)
+	return true
 
 # Extra machines join whatever is going on.
 func _send(kinds: Array, amount: int) -> void:

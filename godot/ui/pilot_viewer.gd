@@ -137,8 +137,8 @@ func _stop() -> void:
 func _finish() -> void:
 	get_tree().paused = false
 	var saved := attempt.finish()
-	var summary := "%s    ·    Wave %d    ·    %d kills    ·    %d / %d shots hit" % [
-			attempt.result, attempt.game.wave_spawner.wave, attempt.total, attempt.hits, attempt.shots]
+	var summary := "%s    ·    %d rounds    ·    %d kills    ·    %d / %d shots hit" % [
+			attempt.result, attempt.game.wave_spawner.cleared(), attempt.total, attempt.hits, attempt.shots]
 	if attempt.result == Run.DIVERGED:
 		summary = "Replay mismatch at tick %d. Use the same game revision as the recording." % attempt.ticks
 	elif not saved:

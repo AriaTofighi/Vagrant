@@ -35,13 +35,12 @@ var choosing_mode: bool:
 var preferred_mode := 0
 var _solo := VBoxContainer.new()
 var coop_page := CoopPage.new()
-var format := OptionButton.new()
 var difficulty := OptionButton.new()
 var starting_weapon := OptionButton.new()
 var seed_code := LineEdit.new()
 var unlocks: Unlocks
-# The highest open tier for each kind of run.
-var tier_limits: Array[int] = [5, 5]
+# The highest open tier.
+var tier_limit := 5
 var _start := Button.new()
 var _aids := Label.new()
 var _aided := false
@@ -185,15 +184,11 @@ func _build_solo() -> void:
 		difficulty.add_item(Pause.DifficultyProfile.label(tier))
 	for title in Weapon.NAMES:
 		starting_weapon.add_item(title)
-	format.add_item("Agent hunt")
-	format.add_item("Ten waves")
-	_solo_field("Run", format)
 	_solo_field("Enemy difficulty", difficulty)
 	_solo_field("Starting weapon", starting_weapon)
 	# A long name in the list must not widen the button.
 	for picker: OptionButton in [difficulty, starting_weapon]:
 		picker.fit_to_longest_item = false
-	format.item_selected.connect(func(_index: int) -> void: _lock_choices())
 	seed_code.placeholder_text = "Random"
 	seed_code.max_length = 9
 	seed_code.text_changed.connect(func(_text: String) -> void: _note())
@@ -229,7 +224,6 @@ func _solo_field(caption: String, picker: Control) -> void:
 func configure_solo(settings: Pause) -> void:
 	# Share the native-size dropdown, popup and focus styles with Settings.
 	_solo.theme = settings.theme
-	format.select(settings.solo_format)
 	difficulty.select(settings.practice_tier)
 	_aided = settings.immortal or settings.unlimited or settings.unlimited_hover
 	_lock_choices()
@@ -237,7 +231,7 @@ func configure_solo(settings: Pause) -> void:
 
 # Locked choices stay in the lists, with what opens them.
 func _lock_choices() -> void:
-	var limit := tier_limits[maxi(0, format.selected)]
+	var limit := tier_limit
 	for tier in difficulty.item_count:
 		difficulty.set_item_disabled(tier, tier > limit)
 		difficulty.set_item_text(tier, Pause.DifficultyProfile.label(tier) + ("  (clear Tier %d)" % (tier - 1) if tier > limit else ""))
@@ -297,7 +291,7 @@ func _layout() -> void:
 	coop_page.offset_left = _left
 	coop_page.offset_top = -_px(46)
 	coop_page.layout(_px)
-	for picker: Control in [format, difficulty, starting_weapon, seed_code]:
+	for picker: Control in [difficulty, starting_weapon, seed_code]:
 		picker.custom_minimum_size = Vector2(_px(310), _px(50))
 	_start.custom_minimum_size.y = _px(54)
 	_solo.size = Vector2(_px(530), 0)

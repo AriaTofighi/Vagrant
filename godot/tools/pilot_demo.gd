@@ -52,7 +52,7 @@ func configure(args: PackedStringArray) -> bool:
 		if not args[i].is_valid_int():
 			return false
 	var variation := int(args[2]) if args.size() > 2 else 5
-	var goal := int(args[3]) if args.size() > 3 else 10
+	var goal := int(args[3]) if args.size() > 3 else 4
 	var tier := int(args[4]) if args.size() > 4 else 0
 	var profile := args[5].capitalize() if args.size() > 5 else Run.Skill.DEFAULT
 	if FileAccess.file_exists(path + ".csv") or not attempt.record(path, profile, variation, goal, tier, true):
@@ -61,13 +61,13 @@ func configure(args: PackedStringArray) -> bool:
 	events = FileAccess.open(path + ".csv", FileAccess.WRITE)
 	if not events:
 		return false
-	events.store_line("tick,wave,kills,hp,speed,height,visible,live,bolts,shots,hits,event")
+	events.store_line("tick,round,kills,hp,speed,height,visible,live,bolts,shots,hits,event")
 	return true
 
 func begin() -> void:
 	var args := OS.get_cmdline_user_args()
 	if not configure(args):
-		printerr("Expected run BASE [seed] [wave_goal] [tier] [profile], replay BASE or render BASE cuts.json output.mjpeg")
+		printerr("Expected run BASE [seed] [rounds] [tier] [profile], replay BASE or render BASE cuts.json output.mjpeg")
 		quit(2)
 		return
 	game = Practice.new()
@@ -127,8 +127,8 @@ func save_frame() -> void:
 
 func status() -> void:
 	var p := game.player
-	print("t=%d wave=%d kills=%d hp=%d speed=%d shots=%d/%d moves=%s wall=%.1f" % [
-		attempt.ticks / HZ, game.wave_spawner.wave, attempt.total, p.health, p.velocity.length(), attempt.hits,
+	print("t=%d cleared=%d kills=%d hp=%d speed=%d shots=%d/%d moves=%s wall=%.1f" % [
+		attempt.ticks / HZ, game.wave_spawner.cleared(), attempt.total, p.health, p.velocity.length(), attempt.hits,
 		attempt.shots, moves, (Time.get_ticks_msec() - start) / 1000.0])
 
 func log_events(cmd: Command, hp: int, previous: int) -> void:
@@ -151,7 +151,7 @@ func log_events(cmd: Command, hp: int, previous: int) -> void:
 		moves[tag] = moves.get(tag, 0) + 1
 	if events and (not tags.is_empty() or attempt.ticks % 12 == 0):
 		events.store_line("%d,%d,%d,%d,%.1f,%.1f,%d,%d,%d,%d,%d,%s" % [
-			attempt.ticks, s.wave, attempt.total, p.health, p.velocity.length(), p.position.y, attempt.pilot.visible,
+			attempt.ticks, s.cleared() + 1, attempt.total, p.health, p.velocity.length(), p.position.y, attempt.pilot.visible,
 			game.enemies.size(), game.projectiles.active_count(), attempt.shots, attempt.hits, " ".join(tags)])
 
 func _physics_process(dt: float) -> bool:

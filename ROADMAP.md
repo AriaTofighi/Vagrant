@@ -6,17 +6,20 @@ This is the only plan for the game. Anything marked **working name** or **propos
 
 **The whole game is playable from start to finish, alone or with friends.** You pick a gun and an upgrade, and clear four Spaces of three waves and an Agent, with a contract between each. Then you face the Landlord in the fifth.
 
-It has just been through a redesign, after a very picky review. The loop, all nine Agents, the Landlord, the scenery and the upgrade screens are new. Automated checks and bot runs pass. **Nobody has played this version yet.**
+A first full playthrough went well. It also showed that air dashes beat everything else: the grapple, wall kicks and each Space's own rule could all be ignored. That is what the latest changes are for. Automated checks pass. **Nobody has played them yet.**
 
 | | Step | Why |
 | --- | --- | --- |
-| **Now** | Play full runs, one Space at a time | Bots can time a fight, but not tell whether it is fun |
+| **Now** | Play full runs with the new grapple, kicks and gold rings | Do you reach for them without being told to? |
 | **Next** | Steam invites for co-op, so nobody forwards a port | See [Co-op](#co-op) |
 | **Then** | The polish list under [Milestone 7](#7--polish--next) | What the review asked for that is not built |
 
 ### Settled
 
 - **Movement:** you always run. Hover has its own key, which you can hold or toggle. There is no walk and no zoom.
+- **The grapple is the strongest way in.** A strike finishes small machines and cracks large ones. Air dashes come back slowly by themselves, and at once from a strike or a kick.
+- **Kicks work off machines as well as walls,** and so do the upgrades for them.
+- **Every Space can be turned on the machines.** Hook a gold ring to ring a bell, turn the light, drop a safe or move the walls.
 - **Weapons:** one gun for the whole run, chosen before it starts. The four are the Carbine, Shotgun, Locator and Blaster.
 - **The loop:** three waves, then one Agent. Waves land in small groups, and each one cleared pays an upgrade.
 - **Small machines matter.** They leave scrap that heals, and an Agent's guards have to fall before it can.
@@ -28,6 +31,7 @@ It has just been through a redesign, after a very picky review. The loop, all ni
 
 ### Dropped
 
+- The ten-wave run. There is one way to play, so there is no run to choose.
 - Three Agents at once, picked in any order, with survivors learning new attacks. The best plan was to ignore everything else, and it took reading to follow.
 - Surges, patrols and last stands. They made the loop harder to follow.
 - Automatic hover, zoom and walking.
@@ -161,21 +165,9 @@ Each milestone ends with something playable. Move on when its question has a goo
 - [x] Loitering, Free Practice and Traversal Trial
 - [ ] Finish the open checks listed in the [README](README.md#open-work-for-milestone-1)
 
-### 2 · Ten-wave run — built, replaced by the hunt
+### 2 · First run in Loitering — built, then replaced and removed
 
-**Do upgrades make you want one more run?** Loitering is the first playable Space. The ten-wave run uses its basin, terraces and wall-jump lanes.
-
-- [x] Make the air dangerous. Reduce the hover refund on kills, and let Skitterers and Striders reach low flyers.
-- [x] Prototype Momentum. Speed, tricks and close kills raise damage, and close kills heal.
-- [x] Make tricks pay. Slingshots, wall skims and dive slides load part of the magazine, and chains pay more.
-- [x] Shorten waves to 60–90 seconds, give each a theme, and reduce Warden health.
-- [x] Offer one of three upgrades at the start and after Waves 2, 4, 6 and 8, using the ten above.
-- [x] Test salvage. Marked enemies carry twelve visible pieces across the first nine waves.
-- [x] Add a first set of Landlord taunts as text.
-- [x] End on a boss wave with the first Agent, The Constable.
-- [x] Add a results screen with time, rank and build. Connect the existing rank and save code.
-
-Its lessons now live in the hunt, so it gets no more tuning.
+**Do upgrades make you want one more run?** Yes. A run of ten waves proved out Momentum, tricks, upgrades, salvage and the results screen. The waves and Agents replaced it, and it is gone from the game.
 
 ### 3 · Loitering agent hunt — built, then redesigned
 
@@ -198,6 +190,8 @@ Its lessons now live in the hunt, so it gets no more tuning.
 - [x] Add music that builds with speed and danger, without burying attack warnings.
 - [x] Replace the three Agents with waves that end in one. Add scrap and guards, so small machines matter.
 - [x] Give each Agent its own body, movement and fixed attacks.
+- [x] Make the grapple, kicks and each Space worth using, and rest the air dash.
+- [x] Give the Strider, Kestrel and Warden bodies to match the small machines: a mantis, a bird of prey and a horned beetle.
 - [ ] Playtest it with people who have not seen it. Tune the groups, scrap, guards and upgrade odds.
 
 **Done when** players clear a wave without being told to, and can say what each Agent does after one fight.
@@ -264,6 +258,6 @@ Gameplay runs on fixed 120 Hz steps from explicit player commands, separate from
 
 - **Is 20 pieces the right number?** Playtests will show whether builds come together too slowly or get lost in the noise.
 - **Should co-op clears open Clearance Tiers?** They do not for now.
-- **Should the ten-wave run stay?** It still appears under Solo. Removing it would leave one clear way to play, and less to maintain.
+- **How long should an air dash rest?** 1.8 seconds for now. Too short and dashing wins again. Too long and it feels stuck.
 - **Does the vagrant answer back?** The Landlord talks. The vagrant could stay silent or reply.
 - **Names.** The Agents, upgrades and salvage have working names. Keep them for now and revisit them during playtests.

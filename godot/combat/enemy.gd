@@ -84,6 +84,13 @@ var _shove := Vector3.ZERO
 var _last_push := Vector3.ZERO
 var _stagger := 0.0
 var _stagger_rest := 0.0
+# Seconds left with its plating knocked loose, after a grapple strike.
+var cracked := 0.0
+const CRACK_TIME := 3.0
+const CRACK_STUN := 1.1
+const CRACK_DAMAGE := 1.5
+const CRACK_AGENT := 1.25
+static var _crack_paint: StandardMaterial3D
 # Display only. The simulation always sees the live pose.
 var _frozen := 0
 var _pose_parts: Array[Node3D] = []
@@ -105,7 +112,8 @@ func spawn(at: Vector3, profile: DifficultyProfile, encounter: EncounterDirector
 	arena_bounds = bounds
 	obstacles = cover
 	_build()
-	if agent and _rig:
+	if not is_fodder and _rig:
+		# Larger machines move with some weight. The small ones animate themselves.
 		if flying:
 			_rig.walks = false
 		_rig.wake()
@@ -156,6 +164,41 @@ func daze(seconds: float) -> void:
 	if flying or is_on_floor():
 		stand_down()
 		_stagger = seconds
+
+# Knock its plating loose. It is stunned, unless it is an Agent, and everything
+# hurts it more until the gold fades.
+func crack(seconds := CRACK_TIME) -> void:
+	if not open_to_harm() or is_fodder:
+		return
+	if puppet:
+		claimed.emit("crack", seconds, Vector3.ZERO)
+	cracked = maxf(cracked, seconds)
+	_wear()
+	if not agent and not puppet:
+		daze(CRACK_STUN)
+
+# What a part wears when nothing has just hit it.
+func _plain_overlay() -> Material:
+	if cracked <= 0.0:
+		return null
+	if not _crack_paint:
+		_crack_paint = StandardMaterial3D.new()
+		_crack_paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_crack_paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_crack_paint.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_crack_paint.albedo_color = Color(Kit.GOLD, 0.42)
+	return _crack_paint
+
+func _wear() -> void:
+	for part in _flash_parts:
+		part.material_overlay = _plain_overlay()
+
+func _fade_crack(dt: float) -> void:
+	if cracked <= 0.0:
+		return
+	cracked = maxf(0.0, cracked - dt)
+	if _flash <= 0.0:
+		_wear()
 
 func middle() -> Vector3:
 	return global_position + (Vector3.ZERO if flying else Vector3.UP * marker_height * 0.5)
@@ -218,6 +261,7 @@ func reset() -> void:
 	_last_push = Vector3.ZERO
 	_stagger = 0.0
 	_stagger_rest = 0.0
+	cracked = 0.0
 	arriving = 0.0
 	warded = false
 	guarding = false
@@ -250,6 +294,8 @@ func damage(amount: int) -> bool:
 			return false
 	awake = true
 	dormant = false
+	if cracked > 0.0:
+		amount = roundi(amount * (CRACK_AGENT if agent else CRACK_DAMAGE))
 	if calls_guards and not enraged:
 		amount = mini(amount, maxi(1, hp - maximum / 2))
 	hp = maxi(0, hp - amount)
@@ -320,8 +366,9 @@ func update_flash(dt: float) -> void:
 		return
 	_flash -= dt
 	if _flash <= 0:
-		for part in _flash_parts + _core_parts:
+		for part in _core_parts:
 			part.material_overlay = null
+		_wear()
 
 # A flat warning ring that follows the ground under an attack.
 func ground_ring() -> MeshInstance3D:
@@ -487,6 +534,7 @@ func _thaw() -> void:
 func tick(dt: float, players: Array[Walker], fx: Effects, peaceful: bool) -> void:
 	_thaw()
 	_show_ward()
+	_fade_crack(dt)
 	if arriving > 0.0:
 		elapsed += dt
 		_advance_arrival(dt, fx)
@@ -501,12 +549,13 @@ func tick(dt: float, players: Array[Walker], fx: Effects, peaceful: bool) -> voi
 		_advance(dt, players, fx, peaceful)
 		if fx:
 			fx.audio.shared = false
-	if agent and _rig and puppet:
+	if not is_fodder and _rig and puppet:
 		# The host sends how a copy moves.
 		_rig.light_up(threat_urgent)
-	elif agent and _rig and hp > 0:
-		_tall = lerpf(_tall, _tall_goal, 1.0 - exp(-15.0 * dt))
-		shell.scale = Vector3(size, size * _tall, size)
+	elif not is_fodder and _rig and hp > 0:
+		if agent:
+			_tall = lerpf(_tall, _tall_goal, 1.0 - exp(-15.0 * dt))
+			shell.scale = Vector3(size, size * _tall, size)
 		_rig.live(dt, self, threat_urgent, flying or is_on_floor())
 	if _frozen > 0:
 		_frozen -= 1

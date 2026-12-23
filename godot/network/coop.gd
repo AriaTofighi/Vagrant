@@ -24,7 +24,7 @@ const Weapon = preload("res://combat/weapon.gd")
 const Barrier = preload("res://combat/barrier.gd")
 
 # Raise this whenever a message changes. Both sides have to match.
-const VERSION := 2
+const VERSION := 3
 const PORT := 27641
 const FRAME_STEPS := 6
 const STATE_STEPS := 4
@@ -209,7 +209,7 @@ func _peer_left(id: int) -> void:
 # Host only. Also starts the next run from the results screen.
 func launch(value := randi()) -> void:
 	if hosting:
-		open_run.rpc(_number + 1, value, game.unlocks.pool(), mini(wanted_tier, game.tier_limit(game.Pause.SoloFormat.HUNT)), slots)
+		open_run.rpc(_number + 1, value, game.unlocks.pool(), mini(wanted_tier, game.tier_limit()), slots)
 
 @rpc("authority", "call_local", "reliable")
 func open_run(number: int, value: int, pool: int, level: int, everyone: Array) -> void:
@@ -234,6 +234,11 @@ func open_run(number: int, value: int, pool: int, level: int, everyone: Array) -
 		hunt.enemy_defeated.connect(_enemy_down)
 		hunt.beacon.connect(func(id: String, at: Vector3, seconds: float) -> void: _note(["beacon", id, at, seconds]))
 		hunt.cache_opened.connect(func(cache) -> void: _note(["cache", hunt.districts.caches.find(cache)]))
+		hunt.pulled.connect(func(index: int) -> void:
+			if guest():
+				_claims.append(["pull", index])
+			else:
+				_note(["pull", index, multiplayer.get_unique_id()]))
 		hunt.caught.connect(func() -> void:
 			if guest():
 				_claims.append(["caught"]))
@@ -571,7 +576,7 @@ func _note_spawns() -> void:
 			_note(["spawn", id, enemy.archetype, enemy.position, enemy.maximum, enemy.cargo, _marks[id]])
 
 func _mark(enemy: Enemy) -> Array:
-	var bits := int(enemy.threat_urgent) | int(enemy.dormant) << 1 | int(enemy.warded) << 2 | int(enemy.enraged) << 3 | int(enemy.guarding) << 4
+	var bits := int(enemy.threat_urgent) | int(enemy.dormant) << 1 | int(enemy.warded) << 2 | int(enemy.enraged) << 3 | int(enemy.guarding) << 4 | int(enemy.cracked > 0.0) << 5
 	return [enemy.hp, bits, enemy.threat_label, enemy.phase if "phase" in enemy else 0]
 
 func _send_frame() -> void:
@@ -685,6 +690,7 @@ func _replay(event: Array) -> void:
 			var cache = hunt.districts.caches[event[1]]
 			cache.open()
 			hunt.cache_opened.emit(cache)
+		"pull": hunt.pull_ring(event[1], game.fx)
 		"walls":
 			for i in mini(event[1].size(), hunt.districts.barriers.size()):
 				var block: Barrier = hunt.districts.barriers[i]
@@ -707,6 +713,9 @@ func _apply_mark(id: int, mark: Array) -> void:
 	enemy.dormant = bits & 2 != 0
 	enemy.warded = bits & 4 != 0
 	enemy.guarding = bits & 16 != 0
+	if bits & 32 and enemy.cracked <= 0.0:
+		enemy.cracked = Enemy.CRACK_TIME
+		enemy._wear()
 	if bits & 8 and not enemy.enraged:
 		enemy.enraged = true
 		enemy.enraged_changed.emit()
@@ -752,4 +761,11 @@ func claim(epoch: int, list: Array) -> void:
 				var walls: Array = hunt.districts.barriers
 				if each[1] >= 0 and each[1] < walls.size():
 					walls[each[1]].present_hit(false, walls[each[1]].damage(int(each[2])), game.fx)
+			"crack":
+				var enemy := _machine(each[1])
+				if enemy and enemy.hp > 0:
+					enemy.crack(clampf(float(each[2]), 0.0, Enemy.CRACK_TIME))
+			"pull":
+				if hunt.pull_ring(int(each[1]), game.fx, id):
+					_note(["pull", int(each[1]), id])
 			"caught": hunt._send(["SKITTERER"], 3)

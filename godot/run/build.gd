@@ -33,7 +33,7 @@ const UPGRADES := {
 	"no_fixed_address": ["No Fixed Address", "Speed", "Common", 3,
 		"The faster you move, the harder you hit, up to {60%|90%} more damage.", "Above 30 m/s, you smash straight through smaller enemies."],
 	"slipstream": ["Slipstream", "Speed", "Common", 3,
-		"A grapple strike or well-timed release gives {40%|60%} fire rate for 3 seconds.", "Shots use no ammo while it lasts."],
+		"Grapple strikes and fast swings give {40%|60%} fire rate for 3 seconds.", "Shots use no ammo while it lasts."],
 	"kinetic_plating": ["Kinetic Plating", "Speed", "Common", 3,
 		"Start a slide at speed for a {30|50}-point shield.", "The shield explodes when it breaks."],
 	"adrenaline": ["Adrenaline", "Speed", "Rare", 2,
@@ -43,19 +43,19 @@ const UPGRADES := {
 	"second_wind": ["Second Wind", "Tricks", "Rare", 3,
 		"Carry {a second|a third} air dash.", "Air dashes load a fifth of the magazine."],
 	"right_of_entry": ["Right of Entry", "Tricks", "Common", 3,
-		"Grapple strikes hit {twice|three times} as hard and blast everything around the target.", "Killing with one reloads your gun."],
+		"Grapple strikes blast everything around the target{|, 50% harder}, and hit it {twice|three times} as hard.", "Killing with one reloads your gun."],
 	"air_miles": ["Air Miles", "Tricks", "Common", 3,
 		"Every second in the air adds {20%|35%} damage, up to {60%|105%}.", "Kills in the air heal you."],
 	"clean_getaway": ["Clean Getaway", "Tricks", "Rare", 1,
 		"Any kill gives back an air dash and some hover.", ""],
 	"whiplash": ["Whiplash", "Shots", "Common", 3,
-		"Your next few shots after a grapple strike or well-timed release do {double|triple} damage.", "They explode when they hit."],
+		"Your next few shots after a grapple strike or a fast swing do {double|triple} damage.", "They explode when they hit."],
 	"trick_shot": ["Trick Shot", "Shots", "Common", 3,
 		"Rounds loaded by a trick hit {35%|55%} harder.", "Kills with them load more of them."],
 	"rebound": ["Rebound", "Tricks", "Common", 3,
-		"A wall kick shocks the three nearest enemies{|, 60% harder}.", "Each shock jumps on to another enemy."],
-	"wall_tax": ["Wall Tax", "Tricks", "Rare", 3,
-		"Each wall kick adds {25%|40%} damage until just after you land. Up to five kicks.", "Landing turns your kicks into a shockwave."],
+		"Kick off a wall or a machine to shock the three nearest enemies{|, 60% harder}. Grapple strikes count.", "Each shock jumps on to another enemy."],
+	"wall_tax": ["Foot Traffic", "Tricks", "Rare", 3,
+		"Each kick off a wall or a machine adds {25%|40%} damage until just after you land, up to five times. Grapple strikes count.", "Landing turns your kicks into a shockwave."],
 	"backdraft": ["Backdraft", "Blasts", "Common", 3,
 		"Every air dash leaves an explosion behind you{|, 50% stronger}.", "Another goes off where the dash ends."],
 	"hard_landing": ["Hard Landing", "Blasts", "Common", 3,
@@ -105,7 +105,7 @@ const UPGRADES := {
 	"forwarding": ["Forwarding", "Locator", "Common", 3,
 		"A dart that kills sends {one|two|three} more into other enemies.", ""],
 	"knock_knock": ["Knock Knock", "Locator", "Rare", 3,
-		"A wall kick fires {six|nine|twelve} darts at nearby enemies.", ""],
+		"Kick off a wall or a machine to fire {six|nine|twelve} darts at nearby enemies. Grapple strikes count.", ""],
 	"late_fees": ["Late Fees", "Locator", "Common", 3,
 		"Each dart in an enemy makes the next hit harder, up to {40%|60%|80%}.", ""],
 	"sinkhole": ["Sinkhole", "Blaster", "Evolution", 1,
@@ -137,11 +137,13 @@ const SALVAGE := {
 }
 const HEALTH := 100
 const COAT := 20
-# Wave Arena pays less hover for kills than Free Practice, so floating has to end.
+# A run pays less hover for kills than Free Practice, so floating has to end.
 const ARENA_KILL_HOVER := 0.04
 const ARENA_DAMAGE_HOVER := 0.0003
 const ARENA_MOVE_HOVER := 0.0015
 const ARENA_PASSIVE_HOVER := 0.045
+# A dash is for getting out of trouble. Grapples and kicks keep it coming.
+const ARENA_DASH_REST := 1.8
 
 # The run's gun. Upgrades for the other three are never offered.
 var gun := Weapon.Kind.CARBINE
@@ -318,6 +320,7 @@ func apply(motion: Motion, tune: Setup, weapon: Weapon, player: Walker) -> void:
 	motion.hover_damage_rate = ARENA_DAMAGE_HOVER
 	motion.hover_move_rate = ARENA_MOVE_HOVER
 	motion.hover_passive_rate = ARENA_PASSIVE_HOVER
+	motion.air_dash_rest = ARENA_DASH_REST
 	motion.hover_drain_rate = base.hover_drain_rate / (1.0 + 0.3 * count("spare_tank"))
 	motion.slide_drag = base.slide_drag * pow(0.65, count("greased_soles"))
 	motion.ground_dash_cooldown = base.ground_dash_cooldown * pow(0.72, count("fresh_legs"))
@@ -334,10 +337,10 @@ func apply(motion: Motion, tune: Setup, weapon: Weapon, player: Walker) -> void:
 	player.extra_dashes = mini(2, level("second_wind"))
 	player.spare_dashes = mini(player.spare_dashes, player.extra_dashes)
 
-# Put back everything apply() changes when the player leaves Wave Arena.
+# Put back everything apply() changes when the player leaves a run.
 static func restore(motion: Motion, tune: Setup, weapon: Weapon, player: Walker) -> void:
 	var base := Motion.new()
-	for field in ["hover_kill_bonus", "hover_damage_rate", "hover_move_rate", "hover_passive_rate", "hover_drain_rate", "slide_drag", "ground_dash_cooldown"]:
+	for field in ["hover_kill_bonus", "hover_damage_rate", "hover_move_rate", "hover_passive_rate", "hover_drain_rate", "slide_drag", "ground_dash_cooldown", "air_dash_rest"]:
 		motion.set(field, base.get(field))
 	tune.swing_reach = Defaults.swing_reach
 	weapon.enlarge(Weapon.CAPACITY)

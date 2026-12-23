@@ -7,11 +7,15 @@ const Kit = preload("res://art/kit.gd")
 const Walker = preload("res://player/walker.gd")
 const Enemy = preload("res://combat/enemy.gd")
 const Effects = preload("res://combat/effects.gd")
+const Districts = preload("res://combat/districts.gd")
 const HEIGHT := 9.0
 const PERIOD := 13.0
 const WARNING := 2.0
 const TRAVEL := 0.65
 const THROW := 21.0
+# What a rising wall does to a machine standing on it.
+const HEAVE := 160
+const HEAVE_STUN := 1.0
 
 class Wall:
 	var body: StaticBody3D
@@ -21,6 +25,8 @@ class Wall:
 	var side := 0
 	var footprint := AABB()
 	var lines: MeshInstance3D
+	# Whoever it has already thrown this time.
+	var thrown: Array[int] = []
 	# 0 is flush with the floor and 1 is standing.
 	var raised := 0.0
 
@@ -30,6 +36,8 @@ var running := false
 var shifts := 0
 var _clock := 0.0
 var _moving := false
+# Whoever asked for the last change, by peer.
+var _by := 0
 var _routes: Array[AABB] = []
 var _lit: StandardMaterial3D
 var _dim: StandardMaterial3D
@@ -94,6 +102,12 @@ func run() -> void:
 		_clock = PERIOD - WARNING
 		_light()
 
+# Change places at once, without the warning.
+func shift_now(by := 0) -> void:
+	if running and not _moving:
+		_clock = PERIOD
+		_by = by
+
 func warning() -> bool:
 	return running and _clock >= PERIOD - WARNING
 
@@ -123,6 +137,7 @@ func tick(dt: float, players: Array[Walker], machines: Array, fx: Effects = null
 		for wall in walls:
 			# Machines plan around the new layout from the first step.
 			_routes.erase(wall.footprint)
+			wall.thrown.clear()
 			if wall.side == standing:
 				_routes.append(wall.footprint)
 			else:
@@ -140,8 +155,9 @@ func tick(dt: float, players: Array[Walker], machines: Array, fx: Effects = null
 		_moving = _moving or wall.raised != goal
 		_place(wall)
 		if goal > 0.0:
-			_lift(wall, players, machines)
+			_lift(wall, players, machines.duplicate(), fx)
 	if not _moving:
+		_by = 0
 		_light()
 
 # Counts through every change of wall, so one number says it all.
@@ -165,16 +181,20 @@ func _over(wall: Wall, at: Vector3, margin: float) -> bool:
 	return absf(at.x - wall.at.x) < wall.size.x * 0.5 + margin and absf(at.z - wall.at.z) < wall.size.z * 0.5 + margin
 
 # Carry everything on top instead of closing around it.
-func _lift(wall: Wall, players: Array[Walker], machines: Array) -> void:
+func _lift(wall: Wall, players: Array[Walker], machines: Array, fx: Effects) -> void:
 	var height := top(wall)
 	for walker in players:
 		if _over(wall, walker.position, 0.38) and walker.position.y < height + 0.3 and walker.position.y > wall.at.y - 1.0:
 			walker.position.y = height + 0.02
 			walker.velocity.y = maxf(walker.velocity.y, THROW if wall.raised >= 1.0 else HEIGHT / TRAVEL)
-	for machine: Enemy in machines:
-		if machine.hp > 0 and _over(wall, machine.position, 0.9) and machine.position.y < height + 0.3 and machine.position.y > wall.at.y - 1.0:
+	for machine in machines:
+		if is_instance_valid(machine) and machine.hp > 0 and _over(wall, machine.position, 0.9) and machine.position.y < height + 0.3 and machine.position.y > wall.at.y - 1.0:
 			machine.position.y = height + (1.4 if machine.flying else 0.02)
 			machine.velocity.y = maxf(machine.velocity.y, 6.0)
+			if not machine.puppet and not wall.thrown.has(machine.get_instance_id()):
+				wall.thrown.append(machine.get_instance_id())
+				machine.velocity.y = 15.0
+				Districts.batter(machine, HEAVE, Vector3.ZERO, _by, fx, HEAVE_STUN)
 
 # A hook cannot hold on to a wall that has gone into the floor.
 func _let_go(wall: Wall, players: Array[Walker]) -> void:

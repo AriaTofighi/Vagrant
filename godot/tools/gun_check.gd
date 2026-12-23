@@ -427,7 +427,6 @@ func test_blaster_mods() -> void:
 # Every evolution with every other upgrade at the top, in a live hunt. Agents
 # die mid-fight, so anything still tracking a removed machine shows up here.
 func test_soak(part := "") -> void:
-	game.hunting = true
 	game.hud.set_process(true)
 	for id: String in Build.FORMS:
 		if not part.is_empty() and Build.family(id) != part:
@@ -471,7 +470,6 @@ func test_soak(part := "") -> void:
 				game.step_local(pick, DT)
 		print("  ", id, ": ", run.kills, " kills, Space ", run.space)
 		expect(run.kills >= 3 and run.shots_hit > 0, id + " holds up in a real fight")
-	game.hunting = false
 
 func test_cleanup() -> void:
 	await arm(Weapon.Kind.SHOTGUN, ["both_barrels", "air_rights", "growing_concern"])

@@ -90,7 +90,7 @@ func _action(row: HBoxContainer, button: Button, caption: String, action: Callab
 # Share the dropdown and focus styles with Settings, and show what is unlocked.
 func configure() -> void:
 	theme = game.menu.theme
-	var limit: int = game.tier_limit(Pause.SoloFormat.HUNT)
+	var limit: int = game.tier_limit()
 	for level in tier.item_count:
 		tier.set_item_disabled(level, level > limit)
 	if tier.selected > limit:

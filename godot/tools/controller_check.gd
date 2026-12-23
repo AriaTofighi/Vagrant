@@ -41,7 +41,6 @@ func begin() -> void:
 	game = Practice.new()
 	game.automated = true
 	game.load_saved_settings = false
-	game.hunting = true
 	root.add_child(game)
 	game.set_physics_process(false)
 	controls = game.controls

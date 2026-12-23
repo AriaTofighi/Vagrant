@@ -6,11 +6,11 @@ extends RefCounted
 const Enemy = preload("res://combat/enemy.gd")
 
 # script      The enemy's class.
-# drop_time   Seconds its Wave Arena beacon warns before it arrives.
+# drop_time   Seconds its beacon warns before it arrives.
 # flying      Spawns in the air, and its position is its center, not its feet.
 # heavy       Lower-pitched arrival sounds.
 # agent       A mini-boss. It leads its wave and never carries salvage.
-# arena_hp    Health in Wave Arena, when it differs from the script's.
+# arena_hp    Health in a run, when it differs from the script's.
 # hunt_hp     Health of an Agent in the first Space of a hunt.
 # title       An Agent's name.
 const ENEMIES := {
@@ -18,7 +18,7 @@ const ENEMIES := {
 	"WEAVER": {"script": preload("res://combat/enemies/weaver.gd"), "drop_time": 1.25, "flying": true},
 	"STRIDER": {"script": preload("res://combat/enemies/strider.gd"), "drop_time": 1.45},
 	"KESTREL": {"script": preload("res://combat/enemies/kestrel.gd"), "drop_time": 1.45, "flying": true},
-	# Wave Arena moves quickly, so its Wardens fall faster than in Free Practice.
+	# A run moves quickly, so its Wardens fall faster than in Free Practice.
 	"WARDEN": {"script": preload("res://combat/enemies/warden.gd"), "drop_time": 1.45, "heavy": true, "arena_hp": 800},
 	"CONSTABLE": {"script": preload("res://combat/enemies/constable.gd"), "drop_time": 2.6, "agent": true, "hunt_hp": 5200,
 		"title": "The Constable"},

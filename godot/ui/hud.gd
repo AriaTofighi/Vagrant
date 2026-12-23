@@ -65,7 +65,6 @@ var _hover_flash_from := 0.0
 var _hover_gauge_alpha := 0.0
 var _boss_trail := 0.0
 var _wave_shown := 0
-var _cleared := false
 var _banner := ""
 var _banner_title := ""
 var _banner_left := 0.0
@@ -102,28 +101,14 @@ func clear_tech() -> void:
 	_hover_gauge_alpha = 0.0
 	_boss_trail = 0.0
 	_wave_shown = 0
-	_cleared = false
 	_banner_left = 0.0
 
 # Name each wave as it starts and mark the moment it ends.
 func track_wave(dt: float) -> void:
 	_banner_left = maxf(0.0, _banner_left - dt)
 	_spot_full = maxf(player.spotted, _spot_full if player.spotted > 0.0 else 0.01)
-	if run and run.game.hunting:
+	if run:
 		_track_hunt()
-		return
-	_banner_tint = Kit.WHITE
-	if wave_spawner.wave != _wave_shown:
-		_wave_shown = wave_spawner.wave
-		_banner = "Final wave" if _wave_shown == wave_spawner.FINAL_WAVE else "Wave %d" % _wave_shown
-		_banner_title = wave_spawner.theme
-		_banner_left = BANNER_SECONDS
-	var clear: bool = wave_spawner.breather_left > 0.0
-	if clear and not _cleared:
-		_banner = ""
-		_banner_title = "Wave cleared"
-		_banner_left = 1.6
-	_cleared = clear
 
 # A Space opens with its name. After that each wave and the Agent get a line.
 func _track_hunt() -> void:
@@ -496,14 +481,7 @@ func draw_wave() -> void:
 	if wave_spawner.preparation_left > 0.0:
 		words(Vector2(GUTTER, 50), wave_spawner.theme, TITLE, Kit.WHITE)
 		return
-	if run and run.game.hunting:
-		draw_hunt()
-		return
-	var title := "Wave %d" % maxi(1, wave_spawner.wave)
-	words(Vector2(GUTTER, 50), title, TITLE, Kit.WHITE)
-	words(Vector2(GUTTER + label_width(title, TITLE) + 8, 50), "/ %d" % wave_spawner.FINAL_WAVE, LABEL, MUTED)
-	if wave_spawner.breather_left <= 0.0:
-		words(Vector2(GUTTER, 76), "%d left" % wave_spawner.remaining_in_wave, LABEL, MUTED)
+	draw_hunt()
 
 # Count down above the sight. The arc drains over one beat and resets
 # with the next digit. Rasterize the pulse at the current window size.
@@ -537,8 +515,7 @@ func draw_run(area: Vector2) -> void:
 	if wave_spawner.preparation_left > 0.0:
 		draw_countdown(area, wave_spawner.preparation_left)
 		return
-	if run.game.hunting:
-		draw_build()
+	draw_build()
 	if run.boss and is_instance_valid(run.boss) and run.boss.hp > 0:
 		var most := float(run.boss.maximum)
 		var name_width := label_width(Catalog.title(run.boss.archetype), TITLE)
@@ -693,8 +670,7 @@ func _draw() -> void:
 		draw_group(area)
 	if run:
 		draw_momentum(area.x * .5, bottom)
-		if run.game.hunting:
-			draw_lesson(area)
+		draw_lesson(area)
 	draw_equipment(area.x - GUTTER, bottom)
 	if combat_active and not (wave_spawner and wave_spawner.preparation_left > 0.0):
 		draw_radar()

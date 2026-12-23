@@ -140,7 +140,7 @@ func _session() -> void:
 	for world in worlds:
 		expect(world.coop.active and world.run.state == world.run.State.CHOOSING, "everyone starts with a choice")
 		expect(world.players.size() == 3, "everyone sees everyone")
-		expect(world.run_seed == 77 and world.hunting, "it is the same hunt")
+		expect(world.run_seed == 77, "it is the same hunt")
 		offers.append(world.run.offer.duplicate())
 	expect(offers[0] != offers[1] or offers[1] != offers[2], "offers differ between players")
 	worlds[1]._choice = 1
@@ -383,6 +383,26 @@ func _world() -> void:
 	await wait(0.2)
 	expect(not here[0].standing() and not there[0].standing(), "and break it for everyone")
 	expect(not there[1].standing(), "and so can the host")
+	# A gold ring works for whoever catches it, once, in every game.
+	for turn in 2:
+		var bells: Array = worlds[turn].wave_spawner.districts.pulls
+		worlds[turn].wave_spawner.catch_ring(bells[turn].arch, worlds[turn].fx)
+		await wait(0.25)
+		for world in worlds:
+			expect(not world.wave_spawner.districts.pulls[turn].charged, "%s's bell rings for everyone" % ["the host", "a guest"][turn])
+	var large: Enemy = host._spawn_wave_enemy("WARDEN", Vector3(20, 0.1, -20))
+	host.wave_spawner.live_enemies.append(large)
+	await wait(0.3)
+	var twin := copy_of(guest, large.entity_id)
+	expect(twin != null, "both see the Warden")
+	if twin:
+		twin.crack()
+		await wait(0.2)
+		expect(large.cracked > 0.0, "a guest's strike cracks it for the host")
+		large.cracked = 0.0
+		large.crack()
+		await wait(0.2)
+		expect(twin.cracked > 0.0, "and the other way round")
 	# A crate opened by one player pays both.
 	choosing = false
 	var crates: Array = host.wave_spawner.districts.caches

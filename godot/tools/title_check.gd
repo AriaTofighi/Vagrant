@@ -65,18 +65,12 @@ func navigation() -> void:
 	expect(not home.choosing_mode and home._selected == home._main[2], "Back returns to Practice")
 	lobby()
 	game.home = home
-	for choice in 2:
-		home.format.select(choice)
-		game.apply_solo_choices()
-		expect(game.hunting == (choice == 0) and game.menu.solo_format == choice, "Solo starts the chosen run")
 	# Locked choices are listed but cannot be picked.
 	home.unlocks = MainMenu.Unlocks.new()
-	home.tier_limits = [1, 3]
+	home.tier_limit = 1
 	game.menu.practice_tier = 4
 	home.starting_weapon.select(3)
-	home.format.select(0)
 	home.configure_solo(game.menu)
-	home.format.select(0)
 	home._lock_choices()
 	expect(home.difficulty.selected == 1 and home.difficulty.is_item_disabled(2) and not home.difficulty.is_item_disabled(1), "locked tiers cannot be picked")
 	expect(home.starting_weapon.selected == 0 and home.starting_weapon.is_item_disabled(3), "nor can locked guns")
@@ -87,7 +81,7 @@ func navigation() -> void:
 	home.seed_code.text = ""
 	home._note()
 	home.unlocks = null
-	home.tier_limits = [5, 5]
+	home.tier_limit = 5
 	game.menu.practice_tier = 0
 	home.configure_solo(game.menu)
 	game.apply_solo_choices()

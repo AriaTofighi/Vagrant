@@ -9,6 +9,8 @@ var _phase := 1
 func build(arena) -> void:
 	_arena = arena
 	slots.append(Vector3(0, arena.TERRACE_Y + 0.02, -30))
+	for turn: float in [0.0, 0.25, 0.5, 0.75]:
+		_hang(Pull.Kind.SAFE, 44.0, turn, 24.0)
 
 func post(_walker: Walker, _flying: bool) -> Vector3:
 	return slots[0]

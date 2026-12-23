@@ -22,7 +22,9 @@ Use the helpers in [course.gd](../godot/course.gd). Give each new drill a ground
 
 ## Districts
 
-The Agent hunt adds three districts to Loitering in [districts.gd](../godot/combat/districts.gd). Give each one a landmark that reads from the opposite rim, one way of moving that it rewards, and something worth taking at the top of its climb. Keep a clear yard around the Agent's post. Register grounded walls as obstacles so machines route around them, and leave raised pieces out. The ten waves use the arena without districts.
+Loitering has three districts, built in [districts.gd](../godot/combat/districts.gd). Give each one a landmark that reads from the opposite rim, one way of moving that it rewards, and something worth taking at the top of its climb. Keep a clear yard around the Agent's post. Register grounded walls as obstacles so machines route around them, and leave raised pieces out.
+
+Every Space also hangs gold rings, from [pull.gd](../godot/combat/pull.gd). Place each one where a player on the ground can see it, over open floor where machines gather. Use the same ring everywhere and change only what hangs from it, so the load shows what will happen.
 
 ## HUD
 

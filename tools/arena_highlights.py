@@ -38,15 +38,15 @@ def shortlist(rows, seconds, feature=None):
 
 
 def load(path):
-    waves = {}
+    rounds = {}
     with open(path) as f:
         for r in csv.DictReader(f):
             if r['event'] is None:
                 continue
             row = {k: v if k == 'event' else float(v) for k, v in r.items()}
             row['tick'] = int(row['tick'])
-            waves.setdefault(int(row['wave']), []).append(row)
-    return waves
+            rounds.setdefault(int(row['round']), []).append(row)
+    return rounds
 
 
 if __name__ == '__main__':
@@ -57,12 +57,12 @@ if __name__ == '__main__':
     parser.add_argument('--cuts', type=Path)
     args = parser.parse_args()
     cuts = []
-    for wave, rows in load(args.log).items():
+    for number, rows in load(args.log).items():
         top = shortlist(rows, args.seconds, args.feature)
         if top:
             cuts.append(top[0][1:3])
             for score, start, end, kills, crowd, tags in top:
-                print(f'W{wave:02} {start:6}-{end:6} {score:4.1f}  kills {kills:g}  '
+                print(f'R{number:02} {start:6}-{end:6} {score:4.1f}  kills {kills:g}  '
                       f'on screen {crowd:g}  {" ".join(tags)}')
     if args.cuts:
         args.cuts.write_text(json.dumps(cuts))

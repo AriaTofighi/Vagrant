@@ -1,6 +1,6 @@
 extends ColorRect
 
-# Upgrade choice and end-of-run results for Wave Arena. The fight stands still
+# Upgrade choice and end-of-run results for a run. The fight stands still
 # underneath. Pick with the mouse, the number keys, or arrows and Enter.
 const Kit = preload("res://art/kit.gd")
 # The HUD's typeface, so the screens read as part of the same display.
@@ -523,11 +523,7 @@ func _build_results(run) -> void:
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(words)
 	_text(words, "NOTICE REFUSED" if won else "EVICTED", 52, Kit.WHITE, true)
-	var summary := "The Constable is down. You cleared all ten waves."
-	if run.game.hunting:
-		summary = "The Landlord has left the building." if won else ("You reached the Landlord." if run.space == run.SPACES else "You reached %s, Space %d of %d." % [run.game.wave_spawner.theme, run.space, run.SPACES])
-	elif not won:
-		summary = "You reached Wave %d of %d." % [run.game.wave_spawner.wave, run.game.wave_spawner.FINAL_WAVE]
+	var summary := "The Landlord has left the building." if won else ("You reached the Landlord." if run.space == run.SPACES else "You reached %s, Space %d of %d." % [run.game.wave_spawner.theme, run.space, run.SPACES])
 	_text(words, summary, 20, MUTED)
 	if won:
 		var badge := _text(top, run.record.rank, 92, Kit.GOLD, true)

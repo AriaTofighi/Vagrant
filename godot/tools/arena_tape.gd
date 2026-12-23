@@ -1,10 +1,10 @@
 extends RefCounted
 
-# Version 2. The weapon byte also holds an upgrade choice in its high bits.
+# Version 3, for runs through the Spaces. The weapon byte also holds an upgrade choice in its high bits.
 # Little endian, 120 Hz. Header (24 bytes), then one record
 # per tick (19 bytes) interleaved with a state fingerprint every second.
 const Command = preload("res://player/command.gd")
-const MAGIC := "VGR2"
+const MAGIC := "VGR3"
 const HEADER := 24
 const ACTIONS := [
 	"jump", "jump_held", "dash_pressed", "slide_pressed", "slide_held",
@@ -17,16 +17,16 @@ var goal: int
 var variation: int
 var ticks: int
 
-func record(path: String, level: int, waves: int, style: int) -> bool:
+func record(path: String, level: int, rounds: int, style: int) -> bool:
 	tier = level
-	goal = waves
+	goal = rounds
 	variation = style
 	file = FileAccess.open(path, FileAccess.WRITE)
 	if not file:
 		return false
 	file.store_buffer(MAGIC.to_ascii_buffer())
 	file.store_32(level)
-	file.store_32(waves)
+	file.store_32(rounds)
 	file.store_64(style)
 	file.store_32(0)
 	return file.get_position() == HEADER and file.get_error() == OK
@@ -41,7 +41,7 @@ func open_replay(path: String) -> bool:
 	ticks = file.get_32()
 	@warning_ignore("integer_division")
 	var expected := HEADER + ticks * 19 + (ticks / 120) * 4
-	return tier <= 5 and goal > 0 and goal <= 10 and ticks > 0 and file.get_length() == expected
+	return tier <= 5 and goal > 0 and goal <= 17 and ticks > 0 and file.get_length() == expected
 
 func write(cmd: Command, mouse: Vector2) -> void:
 	file.store_float(mouse.x)

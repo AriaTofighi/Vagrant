@@ -134,7 +134,7 @@ func steer() -> void:
 	# Preserve the central cover for close fights. During a pincer, take
 	# the faster line between the lip and the windbreaks on the terraces.
 	wide = (pressure >= 3 or p.health < 60
-			or game.wave_spawner.remaining_in_wave >= 28 or game.enemies.size() >= 8)
+			or game.wave_spawner.remaining >= 28 or game.enemies.size() >= 8)
 	var ideal := game.arena.ARENA_HALF * (0.64 if wide else 0.41 + sin(tick * 0.003) * 0.13)
 	var tangent := radial.cross(UP) * orbit
 	var wanted := (tangent + radial * clampf((ideal - radius) * 0.14, -2.5, 1.0)).normalized()
@@ -143,7 +143,7 @@ func steer() -> void:
 		var to := (focus.position - pos).slide(UP)
 		if to.length() > 34 or blocked:
 			wanted = (wanted * 0.55 + to.normalized()).normalized()
-	if not focus and tick - last_seen > 144 and game.wave_spawner.remaining_in_wave > 0:
+	if not focus and tick - last_seen > 144 and game.wave_spawner.remaining > 0:
 		wanted = (tangent * 0.45 - radial).normalized() if radius > 22 else tangent
 	var bolts: Array = []
 	for bolt in game.projectiles.bolts:
@@ -370,7 +370,7 @@ func _observe() -> void:
 func _search() -> Vector3:
 	var search := game.cam.eye + heading * 40
 	var seen_at := aim.last_seen if aim else last_seen
-	if game.wave_spawner.remaining_in_wave > 0 and seen_at > 0:
+	if game.wave_spawner.remaining > 0 and seen_at > 0:
 		var age := tick - seen_at
 		search = Vector3(0, 1, 0) if age > 63 else (aim.last_contact if aim else last_contact)
 		if age > 260:
@@ -439,7 +439,8 @@ func choose() -> Command:
 	var cmd := Command.new()
 	mouse = Vector2.ZERO
 	reading += 1
-	if reading > 150 and not game.run.offer.is_empty():
-		cmd.choice = rng.randi_range(1, game.run.offer.size())
+	var cards: int = maxi(game.run.offer.size(), game.run.contracts.size())
+	if reading > 150 and cards > 0:
+		cmd.choice = rng.randi_range(1, cards)
 		reading = 0
 	return cmd

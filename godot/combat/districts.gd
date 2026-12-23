@@ -11,6 +11,13 @@ const Barrier = preload("res://combat/barrier.gd")
 const Cache = preload("res://combat/cache.gd")
 const Walker = preload("res://player/walker.gd")
 const Effects = preload("res://combat/effects.gd")
+const Pull = preload("res://combat/pull.gd")
+const BELL_STUN := 2.4
+const BELL_DAMAGE := 30
+# Agents shake a stun off sooner.
+const BELL_AGENT := 0.9
+const SAFE_DAMAGE := 420
+const SAFE_STUN := 1.6
 
 # Flying Agents hold this far above where they land.
 var air := 15.0
@@ -20,6 +27,8 @@ const LANDING := 36.0
 var slots: Array[Vector3] = []
 var barriers: Array[Barrier] = []
 var caches: Array[Cache] = []
+# What a gold ring brings down. Each Space hangs its own kind.
+var pulls: Array[Pull] = []
 var _arena
 
 func build(arena) -> void:
@@ -28,6 +37,8 @@ func build(arena) -> void:
 	_overlook(Basis(Vector3.UP, PI * 0.5))
 	_cells(Basis(Vector3.UP, PI * 1.5))
 	_crates()
+	for turn: float in [0.12, 0.45, 0.79]:
+		_hang(Pull.Kind.BELL, 32.0, turn, 21.0)
 
 func _crates() -> void:
 	var arena = _arena
@@ -61,6 +72,65 @@ func post(walker: Walker, flying: bool) -> Vector3:
 			return at + Vector3.UP * (air if flying else 0.02)
 	return slots[0] + Vector3.UP * (air if flying else 0.0)
 
+# --- Gold rings -----------------------------------------------------------
+
+# Turn is a share of the full circle, and height counts from the ground.
+func _hang(kind: Pull.Kind, out: float, turn: float, height: float) -> void:
+	var at := Vector3.FORWARD.rotated(Vector3.UP, TAU * turn) * out
+	at.y = _arena.ground_y_at(at) + height
+	var pull := Pull.new()
+	_arena.add_child(pull)
+	pull.position = at
+	pull.rotation.y = TAU * turn
+	_arena._arch_id += 1
+	_arena.swing_points[at] = _arena._arch_id
+	pull.build(kind, _arena._arch_id)
+	pulls.append(pull)
+
+# The ring with this socket, if it is ready.
+func ring(arch: int) -> int:
+	for i in pulls.size():
+		if pulls[i].arch == arch and pulls[i].charged:
+			return i
+	return -1
+
+# Machines is empty on a guest's screen, where only the show plays.
+func tick_pulls(dt: float, machines: Array, fx: Effects, watch = null) -> void:
+	for pull in pulls:
+		if pull.tick(dt, fx):
+			_act(pull, machines.duplicate(), fx, watch)
+
+func _act(pull: Pull, machines: Array, fx: Effects, watch) -> void:
+	match pull.kind:
+		Pull.Kind.LAMP:
+			if watch:
+				watch.turn_on_them(pull.by)
+		Pull.Kind.WALLS: _arena.walls.shift_now(pull.by)
+		_:
+			var bell := pull.kind == Pull.Kind.BELL
+			var reach := Pull.BELL_REACH if bell else Pull.SAFE_REACH
+			for machine in machines:
+				if not is_instance_valid(machine) or machine.hp <= 0:
+					continue
+				var away: Vector3 = machine.position - pull.floor_at
+				if away.slide(Vector3.UP).length() > reach + (0.0 if bell else machine.marker_height * 0.3) or (not bell and absf(away.y) > 11.0):
+					continue
+				batter(machine, BELL_DAMAGE if bell else SAFE_DAMAGE, away.slide(Vector3.UP).normalized(), pull.by, fx,
+						BELL_AGENT if machine.agent else (BELL_STUN if bell else SAFE_STUN))
+
+# The Space itself hurts a machine. Whoever set it off gets the credit.
+static func batter(machine, amount: int, way: Vector3, by: int, fx: Effects, stun: float) -> void:
+	if not machine.open_to_harm():
+		return
+	machine.shove(way, amount)
+	machine.claimant = by
+	var lethal: bool = machine.damage(amount)
+	machine.claimant = 0
+	if fx:
+		machine.present_hit(false, lethal, fx)
+	if machine.hp > 0:
+		machine.daze(stun)
+
 # --- What each Space changes about the hunt ------------------------------
 
 # Called as each wave ends, with its number.
@@ -86,6 +156,8 @@ func watching() -> bool:
 func reset(variation := 0) -> void:
 	for block in barriers:
 		block.reset()
+	for pull in pulls:
+		pull.reset()
 	var prizes := caches.filter(func(cache: Cache) -> bool: return cache.kind == Cache.Kind.UPGRADE)
 	if prizes.is_empty():
 		return

@@ -419,7 +419,7 @@ func _bank(dt: float, victim: Walker) -> void:
 	rotation = Vector3(0, _yaw, lerpf(rotation.z, lean, 1.0 - exp(-6.0 * dt)))
 	facing = Basis(Vector3.UP, _yaw) * Vector3.FORWARD
 	var locking := state == State.LOCK or state == State.FOLLOWUP
-	var dihedral := 0.08 if locking else sin(elapsed * 2.4) * 0.05 + clampf(-velocity.y * 0.015, -0.18, 0.18)
+	var dihedral := 0.30 if locking else 0.10 + sin(elapsed * 7.5) * 0.26 + clampf(-velocity.y * 0.015, -0.18, 0.18)
 	_rig.rotate_bone(_wing_l, Quaternion(Vector3.BACK, -dihedral))
 	_rig.rotate_bone(_wing_r, Quaternion(Vector3.BACK, dihedral))
 	var target_gimbal := Quaternion.IDENTITY

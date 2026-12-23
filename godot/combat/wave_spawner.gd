@@ -1,41 +1,20 @@
 extends Node3D
 
-# Ten themed waves with a boss finish. Grounded wave spawner with telegraphed Coral drop beacons,
-# sector-spread ring spawning, wave-clear breathers + healing, and automatic
-# cleanup of defeated enemies.
+# Drops machines into an arena: coral beacons that warn of each landing, a queue
+# of what comes next, and cleanup of the defeated. hunt.gd decides who comes.
 const Kit = preload("res://art/kit.gd")
 const Walker = preload("res://player/walker.gd")
 const Enemy = preload("res://combat/enemy.gd")
 const Catalog = preload("res://combat/enemy_catalog.gd")
 const Effects = preload("res://combat/effects.gd")
 
-signal wave_started(wave_number: int)
-signal wave_cleared(wave_number: int)
 signal enemy_spawned(enemy: Enemy)
 signal enemy_defeated(enemy: Enemy)
 signal beacon(archetype: String, at: Vector3, seconds: float)
 
 const BEACON_POOL := 16
 const COUNTDOWN_SECONDS := 3.0
-const BREATHER_SECONDS := 2.5
-const WAVE_HEAL := 30
 const SECTOR_COUNT := 6
-# One idea per wave, sized for 60-90 seconds. "alive" caps how many can be
-# active or incoming together.
-const WAVES := [
-	{"name": "Loitering", "alive": 9, "roster": {"SKITTERER": 20, "WEAVER": 7, "STRIDER": 2}},
-	{"name": "Infestation", "alive": 14, "roster": {"SKITTERER": 42, "WEAVER": 6}},
-	{"name": "Neighbourhood watch", "alive": 11, "roster": {"KESTREL": 6, "WEAVER": 6, "SKITTERER": 20}},
-	{"name": "Stampede", "alive": 12, "roster": {"STRIDER": 8, "SKITTERER": 24}},
-	{"name": "Heavy handed", "alive": 12, "roster": {"WARDEN": 5, "WEAVER": 10, "SKITTERER": 18}},
-	{"name": "Airspace", "alive": 13, "roster": {"WEAVER": 18, "KESTREL": 7, "SKITTERER": 14}},
-	{"name": "Fumigation", "alive": 18, "roster": {"SKITTERER": 56, "STRIDER": 5, "WEAVER": 5}},
-	{"name": "Siege", "alive": 13, "roster": {"WARDEN": 6, "KESTREL": 6, "SKITTERER": 22}},
-	{"name": "All hands", "alive": 16, "roster": {"STRIDER": 5, "KESTREL": 4, "WARDEN": 3, "WEAVER": 9, "SKITTERER": 28}},
-	{"name": "The Constable", "alive": 10, "roster": {"CONSTABLE": 1, "SKITTERER": 30, "WEAVER": 8}},
-]
-const FINAL_WAVE := 10
-
 class PendingSpawn:
 	var archetype := ""
 	var position := Vector3.ZERO
@@ -48,16 +27,15 @@ class PendingSpawn:
 	var diamond: MeshInstance3D
 	var paint: StandardMaterial3D
 
-var wave := 0
 var theme := ""
 # Varies spawn order and placement between runs. Zero is the fixed test run.
 var run_seed := 0
 # Salvage IDs waiting for a carrier. The next larger enemies pick them up.
 var cargo: Array[String] = []
 var total_kills := 0
-var remaining_in_wave := 0
+# Machines still to come, on their way or standing.
+var remaining := 0
 var preparation_left := 0.0
-var breather_left := 0.0
 var active := false
 var max_alive := 7
 var spawn_callback: Callable
@@ -117,13 +95,15 @@ func _ready() -> void:
 
 		_pending.append(slot)
 
-func start(initial_wave := 1, overview_seconds := 0.0) -> void:
+func start(overview_seconds := 0.0) -> void:
 	stop()
 	_sector_cursor = 0
 	total_kills = 0
-	wave = initial_wave - 1
 	active = true
-	_begin_next_wave(overview_seconds)
+	_wave_drops = 0
+	preparation_left = overview_seconds + COUNTDOWN_SECONDS
+	_rng.seed = hash([1, 9187, run_seed])
+	_spawn_cd = 0.0
 
 # A player who takes over the camera early still gets all three beats.
 func skip_overview() -> void:
@@ -132,11 +112,10 @@ func skip_overview() -> void:
 func stop() -> void:
 	active = false
 	preparation_left = 0.0
-	breather_left = 0.0
 	_queue.clear()
 	cargo.clear()
 	_spawn_cd = 0.0
-	remaining_in_wave = 0
+	remaining = 0
 	for slot in _pending:
 		_hide_slot(slot)
 	for enemy in live_enemies:
@@ -153,42 +132,7 @@ func pending_count() -> int:
 			count += 1
 	return count
 
-func _begin_next_wave(overview_seconds := 0.0) -> void:
-	wave += 1
-	_wave_drops = 0
-	preparation_left = overview_seconds + COUNTDOWN_SECONDS if wave == 1 else 0.0
-	_rng.seed = hash([wave, 9187, run_seed])
-	_queue = _build_roster(wave)
-	_spawn_cd = 0.0
-	remaining_in_wave = _queue.size() + pending_count() + live_enemies.size()
-	wave_started.emit(wave)
-
-func _build_roster(number: int) -> Array[String]:
-	var plan: Dictionary = WAVES[mini(number, FINAL_WAVE) - 1]
-	theme = plan.name
-	max_alive = plan.alive
-	var list: Array[String] = []
-	for archetype: String in plan.roster:
-		for i in int(plan.roster[archetype]):
-			list.append(archetype)
-	# Shuffle the reinforcements. An Agent always leads its own wave.
-	for i in range(list.size() - 1, 0, -1):
-		var other := _rng.randi_range(0, i)
-		var held := list[i]
-		list[i] = list[other]
-		list[other] = held
-	for i in list.size():
-		if Catalog.is_agent(list[i]):
-			list.push_front(list.pop_at(i))
-			break
-	if number == 1:
-		# Show a ground pursuit before introducing the first projectile fan.
-		for id in ["WEAVER", "SKITTERER", "SKITTERER"]:
-			list.erase(id)
-			list.push_front(id)
-	return list
-
-# An Agent's death ends its wave. The remaining machines shut down.
+# An Agent's death ends the fight. The remaining machines shut down.
 func dismiss(fx: Effects) -> void:
 	_queue.clear()
 	for slot in _pending:
@@ -227,17 +171,6 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 				total_kills += 1
 				enemy_defeated.emit(enemy)
 
-	# Handle breather countdown between waves.
-	if breather_left > 0.0:
-		breather_left = maxf(0.0, breather_left - dt)
-		remaining_in_wave = 0
-		if breather_left <= 0.0:
-			if wave >= FINAL_WAVE:
-				active = false
-			else:
-				_begin_next_wave()
-		return
-
 	_advance_beacons(dt)
 	for slot in _pending:
 		if not slot.active:
@@ -262,28 +195,12 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 		if _open_beacon(_queue[0], focus, fx, yaw):
 			_queue.pop_front()
 			_wave_drops += 1
-		if wave == 1 and _wave_drops <= 4:
+		if _wave_drops <= 4:
 			_spawn_cd = 1.35
-		elif _wave_drops <= 3:
-			_spawn_cd = 0.75
 		else:
 			_spawn_cd = _rng.randf_range(0.4, 0.75)
 
-	remaining_in_wave = _queue.size() + pending_count() + maxi(0, live_enemies.size() - _prune_queue.size())
-
-	if remaining_in_wave == 0 and _queue.is_empty() and pending_count() == 0:
-		_wave_over(players, fx)
-
-# Wave cleared! Heal living players, refill hover charge, pause briefly.
-func _wave_over(players: Array[Walker], fx: Effects) -> void:
-	breather_left = BREATHER_SECONDS
-	for walker in players:
-		if is_instance_valid(walker) and walker.health > 0:
-			walker.health = mini(walker.max_health, walker.health + WAVE_HEAL)
-			walker.hover_charge = 1.0
-	if fx:
-		fx.audio.play("slingshot", -12, &"Movement", 1.05)
-	wave_cleared.emit(wave)
+	remaining = _queue.size() + pending_count() + maxi(0, live_enemies.size() - _prune_queue.size())
 
 func _advance_beacons(dt: float) -> void:
 	for slot in _pending:
@@ -318,7 +235,7 @@ func _open_beacon(archetype: String, player: Walker, fx: Effects, yaw: float) ->
 	if slot == null:
 		return false
 	var is_air := Catalog.is_flying(archetype)
-	var opening := wave == 1 and _wave_drops < 4
+	var opening := _wave_drops < 4
 	var seconds := maxf(Catalog.drop_time(archetype), 2.4 if opening else 1.4)
 	var pos := _pick_spawn_position(is_air, player, seconds, yaw, opening)
 	_place_beacon(slot, archetype, pos, seconds)
@@ -393,7 +310,7 @@ func _pick_spawn_position(is_air: bool, player: Walker, delay: float, yaw: float
 		for other in _pending:
 			if other.active and other.position.distance_squared_to(pt) < 196.0:
 				score -= 30.0
-		# Slight jitter so repeated waves feel organic.
+		# Slight jitter so repeated groups feel organic.
 		score += _rng.randf_range(0.0, 2.5)
 		if score > best_score:
 			best_score = score

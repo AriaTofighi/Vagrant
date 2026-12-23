@@ -61,9 +61,10 @@ func _ready() -> void:
 	_tier.tooltip_text = "Sets the arena's Clearance Tier. Pilot skill stays the same."
 	_select_setup(Run.Skill.DEFAULT, 0)
 	_goal.min_value = 1
-	_goal.max_value = 10
-	_goal.value = 10
-	_field(setup, "Wave goal", _goal)
+	_goal.max_value = Run.Practice.Hunt.ROUNDS
+	_goal.value = 4
+	_field(setup, "Rounds to clear", _goal)
+	_goal.tooltip_text = "Each Space has three waves and an Agent. The Landlord is round 17."
 	var seeds := HBoxContainer.new()
 	_seed.max_value = 2147483647
 	_seed.value = 5
@@ -272,7 +273,7 @@ func _select(index: int) -> void:
 		_details.text = "Incomplete or incompatible recording."
 		return
 	tape.close(0)
-	_details.text = "%s     Wave %d / %d     Seed %d     %s" % [Difficulty.label(tape.tier), int(info.get("wave", 0)),
+	_details.text = "%s     Cleared %d / %d     Seed %d     %s" % [Difficulty.label(tape.tier), int(info.get("cleared", 0)),
 			tape.goal, tape.variation, duration(tape.ticks)]
 	_details.text += "\n%d kills     %d damage taken     %s     %s" % [int(info.get("kills", 0)), int(info.get("damage", 0)),
 			_accuracy(info, "Carbine"), _accuracy(info, "Shotgun")]

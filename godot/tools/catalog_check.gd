@@ -47,8 +47,8 @@ func begin() -> void:
 	for id: String in Catalog.ENEMIES:
 		var enemy := game._spawn_wave_enemy(id, Vector3(0, 14 if Catalog.is_flying(id) else .02, -8))
 		if Catalog.arena_hp(id) > 0:
-			check(enemy.maximum == Catalog.arena_hp(id), id + " uses its Wave Arena health")
-		await watch(enemy, id + " in Wave Arena", Vector3(0, .02, 14))
+			check(enemy.maximum == Catalog.arena_hp(id), id + " uses its health for a run")
+		await watch(enemy, id + " in a run", Vector3(0, .02, 14))
 	# Reattach the Free Practice map so it is freed on exit.
 	game.menu.select_mode(Pause.PracticeMode.FREE)
 	game.reset()
@@ -77,9 +77,8 @@ func check_lists() -> void:
 			check(Landlord.LINES.has(moment), "the Landlord has an early line for " + moment)
 	for space in range(2, Practice.SPACES.size() + 1):
 		check(Landlord.LINES.has("enter%d" % space), "the Landlord greets Space %d" % space)
-	for wave: Dictionary in Practice.WaveSpawner.WAVES:
-		for id: String in wave.roster:
-			check(Catalog.ENEMIES.has(id), "%s: unknown enemy %s" % [wave.name, id])
+	for id: String in Practice.Hunt.LETTERS.values():
+		check(Catalog.ENEMIES.has(id), "unknown enemy %s in a wave" % id)
 	check(Squads.SQUADS.size() == Squads.Squad.size(), "every squad has a name in the enum")
 	for squad: Dictionary in Squads.SQUADS:
 		for member: Array in squad.members:

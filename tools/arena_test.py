@@ -1,4 +1,4 @@
-"""Run a set of fresh Wave Arena attempts and verify each replay."""
+"""Run a set of fresh pilot attempts and verify each replay."""
 import argparse
 import json
 from pathlib import Path
@@ -21,7 +21,7 @@ def main():
     args = parser.parse_args()
     args.folder.mkdir(exist_ok=True, parents=True)
     cmd = [args.godot, '--headless', '--path', Path(__file__).resolve().parents[1] / 'godot',
-           '--fixed-fps', '10', '--script', 'res://tools/wave_arena_demo.gd', '--']
+           '--fixed-fps', '10', '--script', 'res://tools/pilot_demo.gd', '--']
     cleared = 0
     for seed in args.seeds:
         base = args.folder.resolve() / f'tier{args.tier}-seed{seed}'
@@ -38,14 +38,14 @@ def main():
                 print(f'Invalid run or replay mismatch. See {log}')
                 raise SystemExit(2)
             original = summary
-        waves = load(base.with_suffix('.csv'))
-        rows = [r for wave in waves.values() for r in wave]
+        rounds = load(base.with_suffix('.csv'))
+        rows = [r for each in rounds.values() for r in each]
         last = json.loads(base.with_suffix('.json').read_text(encoding='utf-8'))
         cleared += result.returncode == 0
-        print(f"{last['profile']}   seed {seed}   wave {int(last['wave'])}   kills {int(last['kills'])}   "
+        print(f"{last['profile']}   seed {seed}   round {int(last['round'])}   kills {int(last['kills'])}   "
               f"peak crowd {int(max(r['visible'] for r in rows))}   "
               f"hits {last['hits']/max(1,last['shots']):.1%}   {summary[0]}", flush=True)
-    print(f'Cleared wave {args.goal} in {cleared}/{len(args.seeds)} runs')
+    print(f'Cleared {args.goal} rounds in {cleared}/{len(args.seeds)} runs')
     if args.require_clear and cleared != len(args.seeds):
         raise SystemExit(1)
 

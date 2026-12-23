@@ -12,7 +12,7 @@ Vagrant is a third-person movement shooter. Swing above the machines in Loiterin
 
 ## Practice
 
-Select **Solo**, choose a **Run** (**Agent hunt** or **Ten waves**), **Enemy difficulty** and **Starting weapon**, then select **Start run**. You keep that weapon for the whole run. Select **Practice** for **Free Practice** and **Traversal Trial**. Use the mouse, the arrow keys and Enter, or a controller. The menu remembers your last choice. Locked difficulties and weapons say what opens them. Leave **Seed** empty for a new run, or enter the code from a results screen to play that run again. Select **Co-op** to play with friends.
+Select **Solo**, choose **Enemy difficulty** and **Starting weapon**, then select **Start run**. You keep that weapon for the whole run. Select **Practice** for **Free Practice** and **Traversal Trial**. Use the mouse, the arrow keys and Enter, or a controller. The menu remembers your last choice. Locked difficulties and weapons say what opens them. Leave **Seed** empty for a new run, or enter the code from a results screen to play that run again. Select **Co-op** to play with friends.
 
 ### Co-op
 
@@ -39,14 +39,18 @@ Open **Settings** to adjust controls, camera, display, audio, or practice option
 
 The arena spans 224 m. Use the white grapple lights to cross the open center. Follow the bank to carry speed around the bowl or slide downhill from any direction. Each side has a pair of walls near the rim for alternating wall jumps.
 
-In the **Agent hunt**, a Space is three waves and then one Agent. A run is five Spaces: Loitering, Trespass, Breaking In, Resisting and Eviction. The last holds only the Landlord.
+A Space is three waves and then one Agent. A run is five Spaces: Loitering, Trespass, Breaking In, Resisting and Eviction. The last holds only the Landlord.
 
 1. **A wave lands in small groups.** Each comes down in one or two places ahead of you. The next arrives when the last is nearly gone. The three bars at the upper left fill as you go.
 2. **Clearing a wave pays an upgrade** and a little health.
 3. **After the third wave, the Agent drops in.** It wears a crown in the world, on the radar and on its health bar.
 4. **At half health it calls guards.** Bright lines join it to them, and nothing hurts it until they fall. Then it is stunned and open.
 
-- **Machines leave gold scrap.** It flies to you, heals you and feeds Momentum. In a hunt this is how you stay alive, so the small ones are worth the shots.
+- **Grapple into machines.** A strike destroys anything small and cracks the larger ones open: they are stunned, and take 50% more damage while they glow gold. Nothing hurts you on the way in, and you get your air dash back.
+- **Kick off anything.** Press jump in the air beside a wall or a machine to kick off it. It launches you, hurts the machine and gives your air dash back.
+- **Air dashes take a moment to return.** Landing gives one back 1.8 seconds after you used it. A strike or a kick gives it back at once.
+- **Gold rings do the Space's work for you.** Hook one and it goes off, holds your swing, then takes 15 to 24 seconds to come back.
+- **Machines leave gold scrap.** It flies to you, heals you and feeds Momentum. This is how you stay alive, so the small ones are worth the shots.
 - **The first Agent of a run evolves your gun.** Later ones pay a Rare or better upgrade.
 - **Contracts:** after each Agent, sign one of two for the next Space. Each shows the Agent at the end of it. The first pays two pieces of salvage. The hard one brings a tougher Agent and bigger groups, and pays another Rare or better upgrade. You never meet the same Agent twice in a run.
 - You enter the next Space at full health with your build.
@@ -71,13 +75,13 @@ Each Agent has its own body and its own few attacks. Below half health it uses t
 
 Loitering holds the Constable, the Witness or the Turnkey until you beat the Landlord. The Bailiff, the Surveyor and the Locksmith appear from the third Space on.
 
-| Space | Where | Its rule |
-| --- | --- | --- |
-| **Loitering** | A shopping square under a giant clock | Stand around for 4 seconds and a spotlight finds you, followed by Skitterers. |
-| **Trespass** | The grounds of a manor | A watchtower sweeps the yards. If a beam catches you in the open, bolts fly faster and beams follow you more tightly for 5 seconds. A roof shakes it off. A sunken lane runs round under the decks, out of the light. |
-| **Breaking In** | Inside a bank vault | It goes down. Each wave you clear opens a shutter to the next of three levels. |
-| **Resisting** | A burning prison city | Every 13 seconds one set of walls sinks and the other rises, after a 2-second warning. A rising wall throws you up. |
-| **Eviction** | A street of crooked houses, by moonlight | The Landlord, and all four rules in turn. |
+| Space | Where | Its rule | Its gold rings |
+| --- | --- | --- | --- |
+| **Loitering** | A shopping square under a giant clock | Stand around for 4 seconds and a spotlight finds you, followed by Skitterers. | Bells. The toll stuns every machine within 42 m. |
+| **Trespass** | The grounds of a manor | A watchtower sweeps the yards. If a beam catches you in the open, bolts fly faster and beams follow you more tightly for 5 seconds. A roof shakes it off. A sunken lane runs round under the decks, out of the light. | Lamps at the foot of the tower. They turn the light on the machines for 7 seconds. It burns and stuns them, and stops looking for you. |
+| **Breaking In** | Inside a bank vault | It goes down. Each wave you clear opens a shutter to the next of three levels. | Safes. They drop on whatever is below. |
+| **Resisting** | A burning prison city | Every 13 seconds one set of walls sinks and the other rises, after a 2-second warning. A rising wall throws you up, and hurts any machine it lifts. | Counterweights. The walls change places at once. |
+| **Eviction** | A street of crooked houses, by moonlight | The Landlord, and all four rules in turn. | Safes, for the Landlord. |
 
 **The Landlord** has four quarters. Each brings in the rule of an earlier Space. Nothing hurts them while they show it off, and then they are out of breath and take 50% more damage. Shoot the lit windows. One hit never skips a quarter.
 
@@ -85,11 +89,9 @@ The Landlord talks to you through the run and grows less sure of themselves as y
 
 ### Unlocks
 
-Runs earn new options, never permanent power. **Settings → Unlocks** lists each one and how to earn it. The Locator, the Blaster, five upgrades and one piece of salvage start locked. If you have played an earlier version, you keep every gun. Beating the Landlord lets any of the nine Agents turn up in Loitering. Clearing a Clearance Tier opens the next, separately for each kind of run.
+Runs earn new options, never permanent power. **Settings → Unlocks** lists each one and how to earn it. The Locator, the Blaster, five upgrades and one piece of salvage start locked. If you have played an earlier version, you keep every gun. Beating the Landlord lets any of the nine Agents turn up in Loitering. Clearing a Clearance Tier opens the next.
 
 A run's code holds its seed and the options it drew from. Start with the same gun and difficulty to get the same Agents, salvage and choices. Runs with a chosen seed, practice aids or developer tools are not saved and earn nothing.
-
-**Ten waves** is the original run. Choose one of three upgrades at the start and after Waves 2, 4, 6 and 8. Enemies marked with a gold label carry salvage, a smaller boost you take as soon as you kill them. Clearing a wave restores up to 30 HP and refills hover. In Wave 10, bring down **The Constable**. The results show your time, rank and build. Each run type keeps its own records. Finished runs save your best time and rank unless a practice aid is on.
 
 There are 23 shared upgrades in five families: Speed, Tricks, Blasts, Shots and Shock. Each gun adds a family of its own. Most have up to three levels. The second level of a shared upgrade makes it stronger, and the third adds something new, such as shots that explode or a shield that bursts when it breaks. Each family has its own symbol and color. The rim around the symbol shows the rarity, and the marks at the bottom of a card show its level. Upgrades you own, and the rest of their families, are more likely to appear. Effects can set each other off, so an exploding enemy can start a chain.
 
@@ -99,14 +101,14 @@ Your first Agent kill lets you evolve your gun. Pick one of two forms and keep i
 | --- | --- | --- |
 | Carbine | **Rail Order** pierces everything in line with slow, heavy shots. **Runaway Fire** raises the fire rate by up to 70% as you shoot on the move. | **Paid in Full** returns rounds for core hits. **Return Address** bounces misses into an enemy. **Marked** sets off a blast after repeated hits. |
 | Shotgun | **Final Demand** fires one long-range slug. **Both Barrels** fires two shells and throws you backwards in the air. | **Personal Space** loads shells for close kills. **Heating Bill** sets enemies alight. **Air Rights** tightens the pattern in the air. |
-| Locator | **Swarm** gathers darts around you, then sends them together. **Party Line** links enemies so they share damage. | **Forwarding** sends a new dart after a kill. **Knock Knock** fires darts from wall kicks. **Late Fees** adds damage for each dart in an enemy. |
+| Locator | **Swarm** gathers darts around you, then sends them together. **Party Line** links enemies so they share damage. | **Forwarding** sends a new dart after a kill. **Knock Knock** fires darts from kicks and grapple strikes. **Late Fees** adds damage for each dart in an enemy. |
 | Blaster | **Sinkhole** drags enemies in before it bursts. **Break Clause** scatters four more blasts. | **Raise the Roof** launches you with your own bursts. **Afterglow** leaves burning plasma. **Growing Concern** strengthens orbs in flight. |
 
-**Momentum** raises your damage by up to 50%. Build it with dashes, swings, wall kicks, slides and dives within 40 m of an enemy, and by landing tricks, hitting gold cores and killing at close range. Running and sprinting never build it or hold it up. It drains about a second after your last move or when you stay far from the fight, and each hit costs some. Landing shots while you hover holds off the drain. Kills within 30 m restore health. Closer kills, larger enemies and more Momentum restore more. With the Shotgun, you take 30% less damage while an enemy is within 11 m.
+**Momentum** raises your damage by up to 50%. Build it with swings, grapple strikes, kicks, slides and dives within 40 m of an enemy, and by landing tricks, hitting gold cores and killing at close range. A dash holds it up without building it. Running does neither. It drains about a second after your last move or when you stay far from the fight, and each hit costs some. Landing shots while you hover holds off the drain. Kills within 30 m restore health. Closer kills, larger enemies and more Momentum restore more. With the Shotgun, you take 30% less damage while an enemy is within 11 m.
 
-Skitterers leap at low flyers and Striders charge into the air, so keep changing direction. Hover refills slowly here. Grapple strikes, slingshots, wall skims and dive slides load 30% of your magazine and cancel a reload. Chain different tricks within 2.5 seconds to load up to 60%.
+Skitterers leap at low flyers and Striders charge into the air, so keep changing direction. Hover refills slowly here. Grapple strikes, kicks off machines, slingshots, wall skims and dive slides load 30% of your magazine and cancel a reload. Chain different tricks within 2.5 seconds to load up to 60%.
 
-The game's AI pilot plays in the trailer and in the older [Wave 2 demo](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/wave-arena.mp4). In a development build, press **F9** on the title screen or select **AI Pilot**. **Pilot skill** controls aiming and movement. Choose **Enemy difficulty** (Clearance Tier), **Wave goal** and **Seed**, then select **Watch run**. **Experienced** and **Save recording** are on by default. Press **Space** to pause, **H** to hide the pilot display or **Esc** to stop and return to the recordings. See the [Loitering pilot guide](docs/arena-pilot.md) for playback, statistics and video export.
+The game's AI pilot plays in the trailer. In a development build, press **F9** on the title screen or select **AI Pilot**. **Pilot skill** controls aiming and movement. Choose **Enemy difficulty** (Clearance Tier), **Rounds to clear** and **Seed**, then select **Watch run**. **Experienced** and **Save recording** are on by default. Press **Space** to pause, **H** to hide the pilot display or **Esc** to stop and return to the recordings. See the [Loitering pilot guide](docs/arena-pilot.md) for playback, statistics and video export.
 
 **Free Practice** has no timer. Enemy attacks start over the far combat deck. Turn off **Enemy attacks** to practice across the entire arena with passive targets. You can also enable invulnerability, unlimited ammunition, unlimited hover and immediate enemy respawns. Choose the squad under **Encounter**: **Full Triad** (default), **Strider (Solo)**, **Kestrel (Solo)**, **Warden (Solo)** or **Crossfire Squad** (one Strider, two Kestrels and one Warden). **Clearance Tier** runs from **Tier 0 · Standard** to **Tier 5 · Vagrant Protocol**. Higher tiers shorten windups and recoveries, track faster, shorten your hit protection and add one upgrade per enemy. Changing either list rebuilds the squad when you resume. After the last enemy falls, the squad returns after 1.2 seconds, or on the next tick with immediate respawns. Select **Reset targets** to restore all targets without moving your character.
 
@@ -225,7 +227,7 @@ Look above your health bar for the move name. If the speed display is on, you al
 
 ### Grappling
 
-Aim at an enemy and grapple to reel yourself in. You strike it, bounce clear and get your air dash back. Speed adds damage. The bracket around an enemy shows when it is in reach.
+Aim at a machine and grapple to reel yourself in. You strike it, bounce clear and get your air dash back. Speed adds damage. The bracket around an enemy shows when it is in reach.
 
 The hook flies to the point selected when you fire. A 30 m shot takes about 0.06 seconds. You can look away during flight. Release the grapple to cancel. The cable only pulls after the hook arrives.
 
@@ -265,7 +267,7 @@ The [roadmap](ROADMAP.md) covers the full game, how a run works and what each mi
 | --- | --- | --- |
 | 1 · Practice | In progress | Finish the offline course and tune movement, combat and sound. |
 | 2 · Loitering run | Ready for playtesting | Tune the waves, upgrades and boss fight. |
-| 3 · Loitering agent hunt | Ready for playtesting | Hunt three Agents in any order in the first full Space. |
+| 3 · Loitering | Ready for playtesting | Clear three waves and bring down one Agent in the first full Space. |
 | 4 · Short run | Ready for playtesting | Connect two Spaces with upgrades and a choice of contract. |
 | 5 · Full run | Ready for playtesting | Complete all five Spaces and face the Landlord. |
 | 6 · Online co-op | Ready for playtesting | Let one player host up to three others. Keep offline play independent. |

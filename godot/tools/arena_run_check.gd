@@ -1,7 +1,7 @@
 extends SceneTree
 
-# Headless checks for a Wave Arena run: air attacks, tricks, every upgrade and
-# piece of salvage, The Constable, winning, losing and cleaning up afterwards.
+# Headless checks for a run: air attacks, tricks, every upgrade and
+# piece of salvage, The Constable, losing and cleaning up afterwards.
 const Practice = preload("res://practice.gd")
 const Pause = preload("res://ui/pause.gd")
 const Command = preload("res://player/command.gd")
@@ -14,7 +14,7 @@ const Constable = preload("res://combat/enemies/constable.gd")
 const DT := 1.0 / 120.0
 # Each test runs to completion, so a script error cannot look like a pass.
 const TESTS := ["offers", "seeds", "air_attacks", "tricks", "momentum", "falloff", "weapon_lock", "passives", "triggers", "shots", "levels", "top_levels", "dives", "grapple", "removed", "combos", "salvage",
-	"constable", "win", "loss", "cleanup"]
+	"constable", "loss", "cleanup", "kicks"]
 
 var game: Practice
 var failures: Array[String] = []
@@ -339,7 +339,7 @@ func test_momentum() -> void:
 	m.reset()
 	expect(m.kill(5.0, true) == 0 and m.value > 0.0, "no healing without Momentum, but the kill builds it")
 
-	# A sprint, with jumps, drains a full meter. Dashes in the air hold it.
+	# A sprint, with jumps, drains a full meter. Dashes slow that and never build.
 	for dashing in [false, true]:
 		await quiet_run()
 		clear_enemies()
@@ -357,7 +357,7 @@ func test_momentum() -> void:
 			go.dash_pressed = dashing and i % 90 == 30
 			await step(go)
 		if dashing:
-			expect(game.run.momentum.value > 0.6, "air dashes hold Momentum up (%.2f)" % game.run.momentum.value)
+			expect(game.run.momentum.value > 0.36 and game.run.momentum.value <= 0.6, "dashes slow the drain without building Momentum (%.2f)" % game.run.momentum.value)
 		else:
 			expect(game.run.momentum.value < 0.35, "sprinting and jumping let it drain (%.2f)" % game.run.momentum.value)
 
@@ -374,10 +374,15 @@ func test_momentum() -> void:
 	expect(is_equal_approx(game.weapon.damage_scale, 1.5), "full Momentum adds 50% damage")
 	hold(Vector3(0, 0.02, 0))
 	game.player.health = 50
-	run._enemy_defeated(spawn("STRIDER", Vector3(0, 0.02, -6)))
-	expect(game.player.health == 59, "a close kill heals (%d)" % game.player.health)
-	game.player.health = 98
-	run._enemy_defeated(spawn("STRIDER", Vector3(0, 0.02, -6)))
+	for from: int in [50, 98]:
+		game.player.health = from
+		spawn("STRIDER", Vector3(0, 0.02, -6)).dormant = true
+		run._enemy_defeated(game.enemies.back())
+		clear_enemies()
+		for i in 240:
+			await step()
+		if from == 50:
+			expect(game.player.health == 50 + run.LARGE_SCRAP + 9, "a close kill heals (%d)" % game.player.health)
 	expect(game.player.health == 100, "healing stops at maximum health")
 	game.player.protection = 0.0
 	game.hurt(game.player, 10, "STRIDER")
@@ -969,13 +974,10 @@ func test_salvage() -> void:
 	game.reset()
 	await physics_frame
 	await pick()
-	var total := 0
-	for wave in range(1, 10):
-		game.wave_spawner.start(wave)
-		total += game.wave_spawner.cargo.size()
-	expect(total == 12, "twelve pieces before the boss (%d)" % total)
-	game.wave_spawner.start(1)
+	game.wave_spawner.cargo = game.run._salvage(1)
 	game.wave_spawner.preparation_left = 0.0
+	await step()
+	game.wave_spawner._send(["STRIDER"], 1)
 	var carrier: Enemy
 	for i in 1200:
 		game.player.health = 100
@@ -1025,30 +1027,6 @@ func test_constable() -> void:
 			"stays inside Loitering")
 	finished += 1
 
-func test_win() -> void:
-	game.reset()
-	await physics_frame
-	await pick()
-	game.wave_spawner.start(10)
-	for i in 1200:
-		game.player.health = 100
-		await step()
-		if game.run.boss:
-			break
-	expect(game.run.boss != null, "Wave 10 brings The Constable")
-	if game.run.boss:
-		game.run.boss.damage(99999)
-	for i in 600:
-		game.player.health = 100
-		await step()
-		if game.run.halted():
-			break
-	expect(game.run.state == game.run.State.WON, "killing the boss wins the run")
-	expect(game.enemies.is_empty() and game.projectiles.active_count() == 0, "the rest shut down")
-	expect(["S", "A", "B", "C"].has(game.run.record.get("rank", "")), "a win is ranked")
-	expect(game.screen.visible and not game.screen.choosing, "results open")
-	finished += 1
-
 func test_loss() -> void:
 	await quiet_run()
 	give("thick_coat")
@@ -1073,11 +1051,76 @@ func test_cleanup() -> void:
 	game.reset()
 	await physics_frame
 	var base := Practice.Motion.new()
-	for field in ["hover_kill_bonus", "hover_damage_rate", "hover_move_rate", "hover_passive_rate", "hover_drain_rate", "slide_drag", "ground_dash_cooldown"]:
+	for field in ["hover_kill_bonus", "hover_damage_rate", "hover_move_rate", "hover_passive_rate", "hover_drain_rate", "slide_drag", "ground_dash_cooldown", "air_dash_rest"]:
 		expect(game.motion.get(field) == base.get(field), "%s restored in Free Practice" % field)
 	expect(game.weapon.capacities == Weapon.CAPACITY and game.weapon.ammo == 30, "magazines restored")
 	expect(game.player.max_health == 100 and game.player.health == 100 and game.player.extra_dashes == 0, "player restored")
 	expect(game.tune.swing_reach == Practice.Defaults.swing_reach, "grapple reach restored")
 	expect(not game.weapon.carbine_falloff and game.weapon.damage_scale == 1.0, "carbine range and damage restored")
 	expect(game.run == null and not game.screen.visible, "run released")
+	finished += 1
+
+# Air dashes rest after use. A kick off a machine gives one back at once, and a
+# grapple strike finishes small machines and cracks the large ones.
+func test_kicks() -> void:
+	var p := game.player
+	await quiet_run()
+	clear_enemies()
+	hold(Vector3(0, 6, 20))
+	var dash := Command.new()
+	dash.move = Vector2(0, -1)
+	dash.dash_pressed = true
+	await step(dash)
+	expect(p.dash_started and not p.dash_ready, "an air dash is spent")
+	p.position.y = 0.05
+	p.velocity = Vector3.ZERO
+	for i in 60:
+		await step()
+	expect(p.is_on_floor() and not p.dash_ready, "landing does not give it straight back")
+	for i in 200:
+		await step()
+	expect(p.dash_ready, "but a rest on the ground does")
+	for kind: String in ["SKITTERER", "WEAVER", "STRIDER", "KESTREL", "WARDEN"]:
+		clear_enemies()
+		# Let the last jump press run out.
+		for i in 40:
+			await step()
+		game.run.momentum.reset()
+		var flying := kind in ["WEAVER", "KESTREL"]
+		var machine := spawn(kind, Vector3(0, 9 if flying else 0.02, 0))
+		machine.dormant = true
+		var tall := machine.marker_height
+		var side := Vector3(tall * 0.5 + 0.8, 0, 0)
+		hold(machine.position + side + Vector3.UP * (0.0 if flying else maxf(1.5, tall * 0.4)))
+		p._kick_rest = 0.0
+		await step()
+		p._grace = 0.0
+		p.dash_ready = false
+		var jump := Command.new()
+		jump.jump = true
+		jump.jump_held = true
+		jump.move = Vector2(1, 0)
+		await step(jump)
+		expect(p.kicked == machine and p.jump_number == p.Jump.WALL, "kicks off a " + kind)
+		expect(p.dash_ready and p.velocity.y > 5.0 and p.velocity.length() > 18.0, "which launches and gives a dash back (%s)" % p.velocity)
+		expect(machine.hp < machine.maximum, "and hurts it")
+		await step()
+		await step(jump)
+		expect(p.kicked != machine, "but not twice in a row")
+	for kind: String in ["SKITTERER", "STRIDER"]:
+		clear_enemies()
+		hold(Vector3(0, 10, 24))
+		var target := spawn(kind, Vector3(0, 0.02, 0))
+		target.dormant = true
+		expect(await grapple_into(target) > 0, "reaches a " + kind)
+		if target.is_fodder:
+			expect(target.hp <= 0, "a strike finishes anything small")
+		else:
+			expect(target.hp > 0 and target.cracked > 2.0, "and cracks what is not")
+			var before := target.hp
+			target.damage(100)
+			expect(before - target.hp == 150, "so everything hurts it more")
+			for i in 400:
+				await step()
+			expect(target.cracked == 0.0, "for a while")
 	finished += 1

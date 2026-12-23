@@ -26,6 +26,9 @@ func build(arena) -> void:
 		label.position = at + Vector3.UP * (arena.terrain_y(at) + 0.05)
 		arena.add_child(label)
 	_crates()
+	# High enough to reach from every level, and they fall as far as they can.
+	for spot: Vector2 in [Vector2(20, 0.25), Vector2(20, 0.75), Vector2(56, 0.083), Vector2(56, 0.417), Vector2(56, 0.75), Vector2(91, 0.32), Vector2(91, 0.90)]:
+		_hang(Pull.Kind.SAFE, spot.x, spot.y, 14.0)
 
 func reset(variation := 0) -> void:
 	super(variation)
