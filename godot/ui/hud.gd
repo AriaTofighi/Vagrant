@@ -5,6 +5,7 @@ const Walker = preload("res://player/walker.gd")
 const Enemy = preload("res://combat/enemy.gd")
 const Catalog = preload("res://combat/enemy_catalog.gd")
 const Weapon = preload("res://combat/weapon.gd")
+const Rounds = preload("res://combat/rounds.gd")
 const Controls = preload("res://player/controls.gd")
 const Motion = preload("res://tuning/motion.gd")
 const DISPLAY = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
@@ -45,6 +46,7 @@ var player: Walker
 var enemies: Array[Enemy] = []
 var camera: Camera3D
 var weapon: Weapon
+var rounds: Rounds
 var controls: Controls
 var motion: Motion
 var invulnerable := false
@@ -80,6 +82,23 @@ var _shotgun := PackedVector2Array([
 	Vector2(104, 26), Vector2(98, 26), Vector2(75, 16), Vector2(66, 18),
 	Vector2(48, 18), Vector2(46, 15), Vector2(5, 15), Vector2(5, 11),
 	Vector2(0, 11)
+])
+var _locator := PackedVector2Array([
+	Vector2(0, 9), Vector2(10, 6), Vector2(16, 6), Vector2(17, 8), Vector2(29, 8), Vector2(29, 2),
+	Vector2(35, 2), Vector2(35, 8), Vector2(41, 7), Vector2(56, 6), Vector2(62, 5), Vector2(63, 0),
+	Vector2(77, 0), Vector2(79, 5), Vector2(83, 5), Vector2(87, 1), Vector2(90, 1), Vector2(88, 7),
+	Vector2(101, 6), Vector2(104, 8), Vector2(104, 20), Vector2(101, 20), Vector2(100, 12), Vector2(86, 13),
+	Vector2(90, 27), Vector2(82, 28), Vector2(78, 16), Vector2(70, 16), Vector2(65, 30), Vector2(56, 28),
+	Vector2(61, 16), Vector2(44, 15), Vector2(35, 12), Vector2(35, 18), Vector2(29, 18), Vector2(29, 12),
+	Vector2(17, 12), Vector2(16, 14), Vector2(10, 14), Vector2(0, 11)
+])
+var _blaster := PackedVector2Array([
+	Vector2(0, 4), Vector2(12, 3), Vector2(30, 3), Vector2(31, 6), Vector2(36, 6), Vector2(37, 3),
+	Vector2(44, 3), Vector2(46, 0), Vector2(64, 0), Vector2(80, 1), Vector2(83, 5), Vector2(88, 7),
+	Vector2(104, 6), Vector2(104, 25), Vector2(99, 25), Vector2(87, 14), Vector2(89, 27), Vector2(81, 28),
+	Vector2(77, 18), Vector2(74, 18), Vector2(73, 31), Vector2(63, 31), Vector2(63, 19), Vector2(60, 22),
+	Vector2(46, 22), Vector2(43, 17), Vector2(37, 17), Vector2(36, 14), Vector2(31, 14), Vector2(30, 17),
+	Vector2(12, 17), Vector2(0, 16), Vector2(0, 13), Vector2(9, 13), Vector2(9, 7), Vector2(0, 7)
 ])
 
 func _ready() -> void:
@@ -278,19 +297,20 @@ func draw_hover_meter(rect: Rect2, alpha: float) -> void:
 		slab(Rect2(rect.position + Vector2(rect.size.x * _hover_flash_from, 0), Vector2(rect.size.x * (charge - _hover_flash_from), rect.size.y)),
 			Color(Kit.WHITE, smoothstep(0.0, .38, _hover_flash) * alpha))
 
-func draw_weapon_icon(origin: Vector2, shotgun: bool) -> void:
+func draw_weapon_icon(origin: Vector2, kind: Weapon.Kind) -> void:
 	var transform_px := Transform2D(0.0, Vector2.ONE * _unit, 0.0, (origin * _unit).round())
 	var offset := (Vector2(2, 3) * _unit).round()
-	draw_weapon_shape(transform_px.translated(offset), shotgun, Color(SHADOW, .64))
-	draw_weapon_shape(transform_px, shotgun, Kit.WHITE)
+	draw_weapon_shape(transform_px.translated(offset), kind, Color(SHADOW, .64))
+	draw_weapon_shape(transform_px, kind, Kit.WHITE)
 
-func draw_weapon_shape(transform_px: Transform2D, shotgun: bool, tint: Color) -> void:
-	if shotgun:
+func draw_weapon_shape(transform_px: Transform2D, kind: Weapon.Kind, tint: Color) -> void:
+	if kind == Weapon.Kind.SHOTGUN:
 		var lever := transform_px * PackedVector2Array([
 			Vector2(52, 16), Vector2(56, 23), Vector2(74, 28), Vector2(80, 26), Vector2(76, 15)
 		])
 		draw_polyline(lever, tint, 3 * _unit, true)
-	var profile := transform_px * (_shotgun if shotgun else _carbine)
+	var profiles: Array[PackedVector2Array] = [_carbine, _shotgun, _locator, _blaster]
+	var profile := transform_px * profiles[kind]
 	draw_colored_polygon(profile, tint)
 
 func draw_equipment(right: float, bottom: float) -> void:
@@ -305,7 +325,7 @@ func draw_equipment(right: float, bottom: float) -> void:
 		edge -= label_width(capacity, LABEL) + 8
 	var rounds := "∞" if weapon.unlimited else str(weapon.ammo)
 	words(Vector2(edge, bottom - 22), rounds, VALUE, tint, HORIZONTAL_ALIGNMENT_RIGHT)
-	draw_weapon_icon(Vector2(right - WIDTH, bottom - 53), shotgun)
+	draw_weapon_icon(Vector2(right - WIDTH, bottom - 53), weapon.kind)
 
 	# The strip appears only while the gun is busy, on the same line as health.
 	var progress := -1.0
@@ -315,6 +335,8 @@ func draw_equipment(right: float, bottom: float) -> void:
 		progress = weapon.reload_progress
 	elif shotgun and weapon.cooldown > 0.0:
 		progress = weapon.lever_progress
+	elif weapon.kind == Weapon.Kind.BLASTER and weapon.cooldown > 0.0:
+		progress = 1.0 - clampf(weapon.cooldown / Weapon.BLASTER_CYCLE, 0.0, 1.0)
 	if progress >= 0.0:
 		meter(Rect2(Vector2(right - WIDTH, bottom - 6) * _unit, Vector2(WIDTH, 6) * _unit), progress, Kit.WHITE)
 	var above := bottom - 74
@@ -580,6 +602,19 @@ func draw_sight(c: Vector2) -> void:
 			var angle := (i + .5) * TAU / 8
 			draw_arc(c, radius_px, angle - .18, angle + .18, 10, SHADOW, 3.5 * _unit, true)
 			draw_arc(c, radius_px, angle - .18, angle + .18, 10, Kit.WHITE, 1.5 * _unit, true)
+	elif weapon.kind == Weapon.Kind.LOCATOR:
+		# Open corners. The darts only need a target near the middle.
+		for i in 4:
+			var out := Vector2.ONE.rotated(i * PI / 2) * 15 * _unit
+			var bracket := PackedVector2Array([c + out - Vector2(out.x * .5, 0), c + out, c + out - Vector2(0, out.y * .5)])
+			draw_polyline(bracket, SHADOW, 3.5 * _unit, true)
+			draw_polyline(bracket, Kit.WHITE, 1.5 * _unit, true)
+		mark_locks()
+	elif weapon.kind == Weapon.Kind.BLASTER:
+		for i in 3:
+			var angle := PI / 2 + i * TAU / 3
+			draw_arc(c, radius_px, angle - .62, angle + .62, 16, SHADOW, 4 * _unit, true)
+			draw_arc(c, radius_px, angle - .62, angle + .62, 16, Kit.WHITE, 2 * _unit, true)
 	var clearance := maxf(radius_px, 20.0 * _unit)
 	# Keep both bars below the spread ring even while zooming.
 	var hook := player.hook
@@ -608,6 +643,23 @@ func draw_sight(c: Vector2) -> void:
 			stroke(c + d * 6, tip, hit_color, 2.6 * _unit)
 			if weapon.armored and not weapon.weak:
 				stroke(tip - d.orthogonal() * 3, tip + d.orthogonal() * 3, hit_color, 2 * _unit)
+
+# A small diamond on each enemy that darts are chasing.
+func mark_locks() -> void:
+	var seen: Array[Node3D] = []
+	for item in rounds.rounds:
+		if item.aim == null or seen.has(item.aim):
+			continue
+		seen.append(item.aim)
+		var at := Rounds.center(item.aim)
+		if camera.is_position_behind(at):
+			continue
+		var spot := camera.unproject_position(at)
+		var diamond := PackedVector2Array()
+		for i in 5:
+			diamond.append(spot + Vector2.UP.rotated(i * PI / 2) * 11 * _unit)
+		draw_polyline(diamond, SHADOW, 4 * _unit, true)
+		draw_polyline(diamond, Kit.CYAN, 2 * _unit, true)
 
 # Mark only what the player needs to find or answer: attacks, salvage and
 # larger enemies in view. Off-screen arrows are for attacks, salvage and the

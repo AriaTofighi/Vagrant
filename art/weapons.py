@@ -264,7 +264,7 @@ def build_weapons():
     return rifle, frame
 
 
-def preview(rifle, shotgun, folder):
+def preview(rifle, shotgun, folder, name='weapons.png'):
     scene = bpy.context.scene
     # Show the baked vertex shading in the studio as well as in Godot.
     for mat in {m for ob in [rifle,*rifle.children,shotgun,*shotgun.children] for m in ob.data.materials}:
@@ -305,5 +305,5 @@ def preview(rifle, shotgun, folder):
             part.hide_render = False
         gun.rotation_euler = (.06, .17 if gun == rifle else -.14, -1.86 if gun == rifle else 1.22)
         gun.location = Vector((0,0,.204 if gun == rifle else -.144))-gun.rotation_euler.to_matrix() @ Vector((0,.5,0))
-    scene.render.filepath = str(folder/'weapons.png')
+    scene.render.filepath = str(folder/name)
     bpy.ops.render.render(write_still=True)

@@ -13,6 +13,7 @@ const Defaults = preload("res://tuning/practice.tres")
 const Target = preload("res://combat/target.gd")
 const Plate = preload("res://combat/plate.gd")
 const Weapon = preload("res://combat/weapon.gd")
+const Rounds = preload("res://combat/rounds.gd")
 const WeaponPad = preload("res://art/weapon_pad.gd")
 const Effects = preload("res://combat/effects.gd")
 const Volley = preload("res://combat/volley.gd")
@@ -33,6 +34,7 @@ const TitleStage = preload("res://ui/title_stage.gd")
 const Progression = preload("res://tuning/progression.gd")
 const RunScreen = preload("res://ui/run_screen.gd")
 const CLEAR_BEAT := 1.2
+const ORB_CHIPS := Color("a983ff")
 var trial: Trial
 var arena: GroundedArena = null
 var wave_spawner: WaveSpawner = null
@@ -59,6 +61,7 @@ var weapon := Weapon.new()
 var pads: Array[WeaponPad] = []
 var fx := Effects.new()
 var projectiles := Volley.new()
+var rounds := Rounds.new()
 var hud := Hud.new()
 var home: MainMenu
 var stage: TitleStage
@@ -94,7 +97,8 @@ func _ready() -> void:
 	add_child(model)
 	range_root.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(range_root)
-	pads = [WeaponPad.new(Weapon.Kind.CARBINE, model.carbine), WeaponPad.new(Weapon.Kind.SHOTGUN, model.shotgun)]
+	for kind: Weapon.Kind in Weapon.Kind.values():
+		pads.append(WeaponPad.new(kind, model.guns[kind]))
 	for pad in pads:
 		add_child(pad)
 		_pad_homes.append(pad.position)
@@ -103,6 +107,9 @@ func _ready() -> void:
 	add_child(fx)
 	fx.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(projectiles)
+	add_child(rounds)
+	rounds.process_mode = Node.PROCESS_MODE_PAUSABLE
+	rounds.landed.connect(_round_landed)
 	add_child(hazards)
 	hazards.process_mode = Node.PROCESS_MODE_PAUSABLE
 	hazards.fx = fx
@@ -132,6 +139,7 @@ func _ready() -> void:
 	hud.player = player
 	hud.camera = cam
 	hud.weapon = weapon
+	hud.rounds = rounds
 	hud.controls = controls
 	hud.motion = motion
 	overlay.add_child(hud)
@@ -178,6 +186,7 @@ func show_home() -> void:
 	close_trial()
 	_attach_world(false)
 	fx.clear()
+	rounds.clear()
 	reset_targets()
 	home.record = best_run()
 	stage.enter()
@@ -209,7 +218,7 @@ func start_practice(index: int) -> void:
 	if index == Pause.PracticeMode.ARENA:
 		menu.practice_tier = home.difficulty.selected
 		menu.tier_choice.select(menu.practice_tier)
-		starting_weapon = Weapon.Kind.SHOTGUN if home.starting_weapon.selected == 1 else Weapon.Kind.CARBINE
+		starting_weapon = maxi(0, home.starting_weapon.selected) as Weapon.Kind
 	menu.select_mode(index)
 	menu.save()
 	at_home = false
@@ -276,8 +285,7 @@ func _attach_world(use_arena: bool) -> void:
 		wave_spawner.ground_points = arena.ground_spawn_points
 		wave_spawner.air_points = arena.air_spawn_points
 		for i in pads.size():
-			var side := -1.0 if i == 0 else 1.0
-			pads[i].position = Vector3(side * 7.0, 0.02, 26.0)
+			pads[i].position = Vector3((i - 1.5) * 7.0, 0.02, 26.0)
 		player.hook.swing_points = arena.swing_points
 		hud.wave_spawner = wave_spawner
 		hud.enemies.assign(enemies)
@@ -338,6 +346,7 @@ func remove_enemy(enemy: Enemy) -> void:
 	enemies.erase(enemy)
 	if enemy == weapon.focus:
 		weapon.focus = null
+	rounds.forget(enemy)
 	if enemy.is_inside_tree():
 		remove_child(enemy)
 	enemy.queue_free()
@@ -619,7 +628,7 @@ func reset() -> void:
 		apply_settings()
 	reset_view()
 	weapon.reset(starting_weapon if use_arena else Weapon.Kind.CARBINE)
-	model.equip(weapon.kind == Weapon.Kind.SHOTGUN)
+	model.equip(weapon.kind)
 	for pad in pads:
 		pad.set_occupied(false)
 	model.stride = 0.0
@@ -627,6 +636,7 @@ func reset() -> void:
 	model.reset_physics_interpolation()
 	cam.reset_physics_interpolation()
 	fx.clear()
+	rounds.clear()
 	configure_practice(true)
 	player.health = player.max_health
 	player.protection = 0.5
@@ -759,6 +769,7 @@ func step_local(cmd: Command, dt: float) -> void:
 			fx.audio.clear()
 		fx.audio.play("slingshot" if trial.finished else "anchor", -17, &"Movement", 1.12)
 	fx.advance_tracers(dt, cam.global_position)
+	rounds.tick(dt, targets, cam.global_position)
 	fire_weapon(cmd, dt)
 	hud.track_hover(dt)
 	if arena != null:
@@ -874,7 +885,7 @@ func update_equipment(cmd: Command, dt: float) -> void:
 	for cue in weapon.cues:
 		match cue:
 			Weapon.Cue.EQUIP:
-				model.equip(shotgun)
+				model.equip(weapon.kind)
 				fx.audio.play("equip", -15, &"Weapons")
 			Weapon.Cue.MAG_OUT: fx.audio.play("magout", -15, &"Weapons")
 			Weapon.Cue.MAG_IN: fx.audio.play("magin", -14, &"Weapons")
@@ -882,7 +893,7 @@ func update_equipment(cmd: Command, dt: float) -> void:
 			Weapon.Cue.SHELL: fx.audio.play("shell", -14, &"Weapons")
 			Weapon.Cue.LEVER_OPEN: fx.audio.play("lever", -13, &"Weapons")
 			Weapon.Cue.LEVER_CLOSE: fx.audio.play("chamber", -12, &"Weapons")
-	model.loading.sample(weapon.reload_time, weapon.loading_duration, shotgun)
+	model.loading.sample(weapon.reload_time, weapon.loading_duration, weapon.kind)
 	if shotgun:
 		model.cycle_lever(weapon.lever_progress)
 
@@ -894,7 +905,39 @@ func fire_weapon(cmd: Command, dt: float) -> void:
 		get_world_3d().direct_space_state, tune)
 	if not shot:
 		return
+	if shot.launched:
+		rounds.launch(shot, -cam.aim.z)
+		shot_fired.emit(shot)
+		present_launch(shot)
+		return
 	weapon.apply_damage(shot)
+	reward_hits(shot)
+	shot_fired.emit(shot)
+	present_shot(shot)
+
+# A dart or an orb arrived. Settle it like any other shot, just later.
+func _round_landed(shot: Weapon.Shot, origin: Vector3) -> void:
+	weapon.apply_damage(shot)
+	reward_hits(shot)
+	present_hits(shot)
+	if shot.kind == Weapon.Kind.BLASTER:
+		fx.audio.spatial("burst", origin, -3, &"Impacts")
+		fx.burst(origin, Vector3.UP, ORB_CHIPS, 18, true)
+		return
+	var impact := shot.impacts[0]
+	if impact.victim:
+		fx.burst(impact.point, impact.normal, Kit.GOLD if impact.weak else Kit.CYAN, 5, true)
+	elif impact.hit:
+		fx.audio.surface(impact.point, false)
+		fx.burst(impact.point, impact.normal, Kit.CYAN, 2, true)
+
+func present_launch(shot: Weapon.Shot) -> void:
+	var blaster := shot.kind == Weapon.Kind.BLASTER
+	fx.audio.launch(blaster, weapon.ammo == 0)
+	model.fire(shot.barrel_clear)
+	cam.apply_recoil(blaster, .85 if blaster else .45)
+
+func reward_hits(shot: Weapon.Shot) -> void:
 	if not shot.hits.is_empty():
 		var dealt := 0
 		var kills := 0
@@ -907,17 +950,13 @@ func fire_weapon(cmd: Command, dt: float) -> void:
 		player.add_hover_charge(refund)
 		if run:
 			run.after_shot(shot)
-	shot_fired.emit(shot)
-	present_shot(shot)
 
 func present_shot(shot: Weapon.Shot) -> void:
 	var shotgun := weapon.kind == Weapon.Kind.SHOTGUN
-	fx.audio.fire(shotgun, not shot.hits.is_empty(), weapon.weak, weapon.lethal, weapon.ammo == 0)
+	fx.audio.fire(shotgun, weapon.ammo == 0)
 	model.fire(shot.barrel_clear)
 	cam.apply_recoil(shotgun)
-	for victim: Target in shot.hits:
-		var total := shot.hits[victim]
-		victim.present_hit(total.weak, total.lethal, fx)
+	present_hits(shot)
 	# Bring the visual round onto its sight ray before it clears a ledge.
 	var tracer_depth := (cam.global_position - cam.eye).dot(cam.aim.z) + 2.0
 	var heard_surface := false
@@ -935,3 +974,11 @@ func present_shot(shot: Weapon.Shot) -> void:
 				var direction := impact.origin.direction_to(impact.point)
 				fx.audio.surface(impact.point, absf(direction.dot(impact.normal)) < .42)
 			fx.burst(impact.point, impact.normal, Kit.WHITE, 1 if shotgun else 4, true)
+
+func present_hits(shot: Weapon.Shot) -> void:
+	if shot.hits.is_empty():
+		return
+	fx.audio.confirm(weapon.weak, weapon.lethal)
+	for victim: Target in shot.hits:
+		var total := shot.hits[victim]
+		victim.present_hit(total.weak, total.lethal, fx)

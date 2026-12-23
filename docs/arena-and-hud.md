@@ -45,7 +45,7 @@ Use `VALUE` (44) for health and ammunition, `TITLE` (24) for names and events, a
 
 - **Lower left:** health, shield and dash arrows. The last trick appears above them.
 - **Bottom center:** Momentum and its damage bonus, hidden at zero.
-- **Lower right:** weapon, rounds and magazine size. A thin strip appears only during a reload, swap or shotgun cycle. The reload key appears only when ammunition is low.
+- **Lower right:** weapon, rounds and magazine size. A thin strip appears only during a reload, swap, shotgun cycle or Blaster recharge. The reload key appears only when ammunition is low.
 - **Upper left:** wave number and enemies left. Traversal Trial uses this space for timing and splits.
 - **Top center:** boss health, then the Landlord.
 - **Under the sight:** release bars, then hover. The hover gauge is hidden at full charge, and it is the only one.

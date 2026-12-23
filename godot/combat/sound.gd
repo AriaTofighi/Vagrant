@@ -2,7 +2,7 @@ extends Node
 
 const BANK := "res://audio/"
 const VARIANTS := {"shot": 6, "blast": 6, "action": 3, "echo": 3, "step": 4, "land": 3,
-	"hit": 6, "core": 4, "kill": 3}
+	"hit": 6, "core": 4, "kill": 3, "dart": 4, "orb": 3, "burst": 3}
 const BEDS := {"wind": -26.0, "air": -29.0, "strain": -23.0, "slide": -25.0}
 const ARRIVAL_DB := {"descent": -21.5, "assemble": -19.5, "materialize": -12.5}
 var _arrival: Dictionary[String, AudioStreamPlayer] = {}
@@ -147,15 +147,24 @@ func crossfire(point: Vector3) -> void:
 		spatial("flyby", point, -13)
 		_flyby_delay = .16
 
-func fire(shotgun: bool, confirmed: bool, weak: bool, lethal: bool, empty: bool) -> void:
-	_combat = maxf(_combat, .7)
+# The confirmation for a hit. Slower rounds play it when they arrive.
+func confirm(weak: bool, lethal: bool) -> void:
 	# Each confirmation has its own player so a burst cannot cut off a kill tail.
-	if confirmed:
-		var id := "kill" if lethal else ("core" if weak else "hit")
-		var marker := markers[id]
-		marker.stream = sample(id)
-		marker.play()
-	# Keep the muzzle report consistent on hits and misses.
+	var id := "kill" if lethal else ("core" if weak else "hit")
+	var marker := markers[id]
+	marker.stream = sample(id)
+	marker.play()
+
+func launch(blaster: bool, empty: bool) -> void:
+	_combat = maxf(_combat, .7)
+	play("orb" if blaster else "dart", -7.0 if blaster else -10.5, &"Weapons")
+	play("echo", -21 if blaster else -27, &"Weapons", .9 if blaster else 1.25)
+	if empty:
+		play("empty", -15, &"Weapons")
+
+# Keep the muzzle report consistent on hits and misses.
+func fire(shotgun: bool, empty: bool) -> void:
+	_combat = maxf(_combat, .7)
 	play("blast" if shotgun else "shot", -5.5 if shotgun else -6.5, &"Weapons")
 	if not shotgun:
 		play("action", -16, &"Weapons")

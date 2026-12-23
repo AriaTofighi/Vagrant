@@ -1,0 +1,476 @@
+extends Node3D
+
+# Rounds that take time to arrive. The Locator's darts steer towards enemies.
+# The Blaster's orbs burst. Both keep the damage they left the barrel with, so
+# changing guns or slowing down in the meantime makes no difference.
+const Kit = preload("res://art/kit.gd")
+const Weapon = preload("res://combat/weapon.gd")
+const Target = preload("res://combat/target.gd")
+const Enemy = preload("res://combat/enemy.gd")
+const Plate = preload("res://combat/plate.gd")
+const Plasma = preload("res://art/plasma.gdshader")
+
+const DART_SPEED := 72.0
+const DART_LIFE := 1.0
+# Turning is limited, so a dart cannot reach a target far off the sight line
+# at close range. Aim still matters.
+const DART_TURN := deg_to_rad(230.0)
+const SEEK_RANGE := 48.0
+const SEEK_CONE := deg_to_rad(20.0)
+# Each dart already chasing a target makes it look this much further off line,
+# which shares a burst across a crowd.
+const CROWDING := deg_to_rad(5.0)
+const SEEK_EVERY := 4
+const DART_SPREAD := deg_to_rad(1.1)
+const ORB_SPEED := 58.0
+const ORB_LIFE := 2.2
+# An orb bursts this close to a machine, so a near miss still counts.
+const ORB_FUSE := 1.1
+const BLAST_LIFE := .36
+const TRAIL := 12
+const DART_TINT := Color("35eaff")
+const ORB_TINT := Color("9465ff")
+
+# One finished hit. origin is where a blast went off.
+signal landed(shot: Weapon.Shot, origin: Vector3)
+
+class Round:
+	var shot: Weapon.Shot
+	var position := Vector3.ZERO
+	var velocity := Vector3.ZERO
+	var travelled := 0.0
+	var ttl := 0.0
+	var age := 0
+	var aim: Target
+	var sighted := 0 # Instance ID of the target under the crosshair.
+	var trail: Array[Vector3] = []
+	var part: Node3D
+	var orb: bool:
+		get: return shot.kind == Weapon.Kind.BLASTER
+
+class Blast:
+	var part: MeshInstance3D
+	var core: MeshInstance3D
+	var ring: MeshInstance3D
+	var paint: StandardMaterial3D
+	var light: OmniLight3D
+	var life := 0.0
+
+var rounds: Array[Round] = []
+var _darts: Array[Node3D] = []
+var _orbs: Array[Node3D] = []
+var _blasts: Array[Blast] = []
+var _ribbon := ImmediateMesh.new()
+var _ribbon_paint := StandardMaterial3D.new()
+var _drawn := false
+
+func _ready() -> void:
+	_ribbon_paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ribbon_paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_ribbon_paint.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_ribbon_paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_ribbon_paint.vertex_color_use_as_albedo = true
+	var trails := _visual(_ribbon, _ribbon_paint)
+	# The mesh is rebuilt in world space every step.
+	trails.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(trails)
+	for i in 4:
+		_blasts.append(_make_blast())
+
+func _visual(mesh: Mesh, paint: Material) -> MeshInstance3D:
+	var part := MeshInstance3D.new()
+	part.mesh = mesh
+	part.material_override = paint
+	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return part
+
+func _ball(radius: float, segments := 24) -> SphereMesh:
+	var ball := SphereMesh.new()
+	ball.radius = radius
+	ball.height = radius * 2.0
+	ball.radial_segments = segments
+	@warning_ignore("integer_division")
+	ball.rings = segments / 2
+	return ball
+
+func _plasma() -> ShaderMaterial:
+	var paint := ShaderMaterial.new()
+	paint.shader = Plasma
+	return paint
+
+func _make_dart() -> Node3D:
+	# A white-hot needle inside a cyan sheath, nose along local -Z.
+	var dart := Node3D.new()
+	for sheath: bool in [false, true]:
+		var spindle := CylinderMesh.new()
+		spindle.top_radius = .002
+		spindle.bottom_radius = .048 if sheath else .026
+		spindle.height = .46 if sheath else .62
+		spindle.radial_segments = 6
+		var part := _visual(spindle, Kit.material(DART_TINT if sheath else Color("e8fdff"), 2.4 if sheath else 3.4))
+		part.rotation.x = -PI * .5
+		part.position.z = .05 if sheath else 0.0
+		dart.add_child(part)
+	add_child(dart)
+	return dart
+
+func _make_orb() -> Node3D:
+	var orb := Node3D.new()
+	orb.add_child(_visual(_ball(.15, 16), Kit.material(Color("f0e8ff"), 3.6)))
+	orb.add_child(_visual(_ball(.34), _plasma()))
+	var light := OmniLight3D.new()
+	light.light_color = ORB_TINT
+	light.light_energy = 2.6
+	light.omni_range = 6.5
+	light.shadow_enabled = false
+	orb.add_child(light)
+	add_child(orb)
+	return orb
+
+func _make_blast() -> Blast:
+	var blast := Blast.new()
+	blast.part = _visual(_ball(1.0, 40), _plasma())
+	blast.core = _visual(_ball(1.0, 24), _plasma())
+	var hoop := TorusMesh.new()
+	hoop.inner_radius = .95
+	hoop.outer_radius = 1.0
+	hoop.rings = 48
+	hoop.ring_segments = 6
+	blast.paint = Kit.material(Color("c9b0ff"), 2.8).duplicate() as StandardMaterial3D
+	blast.paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	blast.paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	blast.ring = _visual(hoop, blast.paint)
+	blast.light = OmniLight3D.new()
+	blast.light.light_color = Color("b18cff")
+	blast.light.omni_range = 13.0
+	blast.light.shadow_enabled = false
+	for part: Node3D in [blast.part, blast.core, blast.ring, blast.light]:
+		part.hide()
+		add_child(part)
+	return blast
+
+func _take(pool: Array[Node3D], orb: bool) -> Node3D:
+	if pool.is_empty():
+		return _make_orb() if orb else _make_dart()
+	return pool.pop_back()
+
+# --- Firing --------------------------------------------------------------
+
+func launch(shot: Weapon.Shot, forward: Vector3) -> void:
+	var item := Round.new()
+	item.shot = shot
+	var start := shot.impacts[0]
+	item.position = start.origin
+	# Converge on the sight. Up close the aim point can sit beside the barrel.
+	var heading := start.origin.direction_to(start.point)
+	if heading.dot(forward) < .7:
+		heading = forward
+	if item.orb:
+		item.velocity = heading * ORB_SPEED
+		item.ttl = ORB_LIFE
+	else:
+		# A fixed spiral, so a recording replays the same burst.
+		var turn := shot.number * 2.39996
+		var lean := DART_SPREAD * sqrt(fposmod(shot.number * .618034, 1.0))
+		var side := heading.cross(Vector3.RIGHT if absf(heading.y) > .99 else Vector3.UP).normalized()
+		heading = heading.rotated(side.rotated(heading, turn), lean)
+		item.velocity = heading * DART_SPEED
+		item.ttl = DART_LIFE
+	if start.aimed_at:
+		item.sighted = start.aimed_at.get_instance_id()
+	item.trail.append(item.position)
+	item.part = _take(_orbs if item.orb else _darts, item.orb)
+	_place(item)
+	item.part.reset_physics_interpolation()
+	item.part.show()
+	rounds.append(item)
+
+func _place(item: Round) -> void:
+	var up := Vector3.RIGHT if absf(item.velocity.normalized().y) > .99 else Vector3.UP
+	item.part.global_transform = Transform3D(Basis.looking_at(item.velocity, up), item.position)
+
+# --- Seeking -------------------------------------------------------------
+
+static func center(target: Target) -> Vector3:
+	var enemy := target as Enemy
+	if enemy:
+		return enemy.position + (Vector3.ZERO if enemy.flying else Vector3.UP * enemy.marker_height * .42)
+	return target.global_position + Vector3.UP * (Plate.HEIGHT if target is Plate else 1.2)
+
+# Walls are never sought.
+static func _alive(target: Target) -> bool:
+	return is_instance_valid(target) and target.is_inside_tree() and target.hp > 0 and target.collision_layer != 0
+
+static func _seekable(target: Target) -> bool:
+	return _alive(target) and (target is Enemy or target is Plate)
+
+func seek(item: Round, targets: Array[Target], space: PhysicsDirectSpaceState3D) -> Target:
+	var heading := item.velocity.normalized()
+	var chasing: Dictionary[Target, int] = {}
+	for other in rounds:
+		if other != item and other.aim:
+			chasing[other.aim] = chasing.get(other.aim, 0) + 1
+	var best: Target
+	var score := INF
+	for target in targets:
+		if not _seekable(target):
+			continue
+		var sighted := target.get_instance_id() == item.sighted
+		var offset := center(target) - item.position
+		var angle := heading.angle_to(offset)
+		if angle > SEEK_CONE or offset.length() > SEEK_RANGE:
+			continue
+		# What the player points at comes first, until enough darts are on it.
+		var rank := (0.0 if sighted else angle) + CROWDING * mini(chasing.get(target, 0), 6)
+		if rank < score and Kit.ray(space, item.position, center(target), Weapon.COVER).is_empty():
+			score = rank
+			best = target
+	return best
+
+func _steer(item: Round, dt: float) -> void:
+	var heading := item.velocity.normalized()
+	var wanted := item.position.direction_to(center(item.aim))
+	var angle := heading.angle_to(wanted)
+	# Let go of anything it has already flown past.
+	if angle > PI * .5:
+		item.aim = null
+		return
+	if angle > .0005:
+		var axis := heading.cross(wanted).normalized()
+		item.velocity = heading.rotated(axis, minf(angle, DART_TURN * dt)) * DART_SPEED
+
+# --- Fixed step ----------------------------------------------------------
+
+func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
+	var space := get_world_3d().direct_space_state
+	var finished: Array[Round] = []
+	var hits: Array[Dictionary] = []
+	for item in rounds:
+		if item.aim and not _alive(item.aim):
+			item.aim = null
+		if not item.orb:
+			if not item.aim and item.age % SEEK_EVERY == 0:
+				item.aim = seek(item, targets, space)
+			if item.aim:
+				_steer(item, dt)
+		item.age += 1
+		item.ttl -= dt
+		var from := item.position
+		var to := from + item.velocity * dt
+		var hit := Kit.ray(space, from, to, Weapon.MASK)
+		var fused := Vector3.INF
+		if item.orb and Weapon.target_of(hit) == null:
+			fused = _fuse(from, hit.get("position", to), item.shot.impacts[0].origin, targets, space)
+		if fused != Vector3.INF:
+			to = fused
+			hit = {}
+		elif not hit.is_empty():
+			to = hit.position
+		item.travelled += from.distance_to(to)
+		item.position = to
+		_place(item)
+		item.trail.push_front(to)
+		if item.trail.size() > TRAIL:
+			item.trail.pop_back()
+		if not hit.is_empty() or item.ttl <= 0.0 or fused != Vector3.INF:
+			finished.append(item)
+			hits.append(hit)
+	# Settle damage after the loop. A kill can clear or replace targets.
+	for item in finished:
+		rounds.erase(item)
+		_retire(item)
+	for i in finished.size():
+		if finished[i].orb:
+			_burst(finished[i], hits[i], targets, space)
+		elif not hits[i].is_empty():
+			_strike(finished[i], hits[i])
+	_advance_blasts(dt)
+	_draw_trails(camera_position)
+
+# The point on this step's path where an orb passes close enough to go off.
+func _fuse(from: Vector3, to: Vector3, muzzle: Vector3, targets: Array[Target], space: PhysicsDirectSpaceState3D) -> Vector3:
+	for target in targets:
+		if not _alive(target) or not target is Enemy:
+			continue
+		var middle := center(target)
+		# Never go off on something that was already behind the barrel.
+		if (middle - muzzle).dot(to - from) <= 0.0:
+			continue
+		var near := Geometry3D.get_closest_point_to_segment(middle, from, to)
+		var reach := ORB_FUSE + (target as Enemy).marker_height * .3
+		# Wait for the closest point unless the orb is about to leave.
+		if near.distance_to(middle) <= reach and near.distance_squared_to(to) > .0001 \
+				and Kit.ray(space, near, middle, Weapon.COVER).is_empty():
+			return near
+	return Vector3.INF
+
+func _strike(item: Round, hit: Dictionary) -> void:
+	var impact := _impact(item, hit)
+	impact.victim = _struck(hit)
+	var shot := _settled(item, impact)
+	if impact.victim:
+		impact.zone = impact.victim.hit_zone(hit, item.position - item.velocity) as Weapon.Zone
+		var amount := Weapon.LOCATOR_DAMAGE * item.shot.scale
+		amount *= lerpf(1.0, Weapon.FAR_LOCATOR, smoothstep(Weapon.LOCATOR_FULL_RANGE, Weapon.LOCATOR_FAR_RANGE, item.travelled))
+		if impact.zone == Weapon.Zone.CORE:
+			amount *= item.shot.weak_multiplier
+		elif impact.zone == Weapon.Zone.ARMOR:
+			amount *= item.shot.front_multiplier
+		shot.add(impact, amount)
+	landed.emit(shot, impact.point)
+
+# A blast reaches around armor. Only a direct hit can use a core.
+func _burst(item: Round, hit: Dictionary, targets: Array[Target], space: PhysicsDirectSpaceState3D) -> void:
+	var impact := _impact(item, hit)
+	impact.victim = _struck(hit)
+	var shot := _settled(item, impact)
+	var at := impact.point + impact.normal * .12
+	if impact.victim:
+		var amount := Weapon.BLASTER_DAMAGE * item.shot.scale
+		if impact.victim.hit_zone(hit, item.position - item.velocity) == Weapon.Zone.CORE:
+			impact.zone = Weapon.Zone.CORE
+			amount *= item.shot.weak_multiplier
+		shot.add(impact, amount)
+	for target in targets:
+		if not _alive(target) or shot.hits.has(target):
+			continue
+		var middle := center(target)
+		var enemy := target as Enemy
+		var edge := Weapon.BLAST_RADIUS + (enemy.marker_height * .3 if enemy else .4)
+		var distance := middle.distance_to(at)
+		if distance > edge:
+			continue
+		var cover := Kit.ray(space, at, middle, Weapon.COVER)
+		if not cover.is_empty() and Weapon.target_of(cover) != target:
+			continue
+		var splash := Weapon.Impact.new()
+		splash.origin = at
+		splash.point = middle
+		splash.normal = middle.direction_to(at)
+		splash.hit = true
+		splash.victim = target
+		shot.add(splash, Weapon.BLASTER_DAMAGE * item.shot.scale * lerpf(1.0, Weapon.BLAST_EDGE, distance / edge))
+		shot.impacts.append(splash)
+	show_blast(at)
+	landed.emit(shot, at)
+
+# Another round in the same step may have finished it already.
+func _struck(hit: Dictionary) -> Target:
+	var victim := Weapon.target_of(hit)
+	return victim if victim and _alive(victim) else null
+
+func _impact(item: Round, hit: Dictionary) -> Weapon.Impact:
+	var impact := Weapon.Impact.new()
+	impact.origin = item.position - item.velocity.normalized()
+	impact.point = item.position
+	impact.normal = hit.get("normal", Vector3.ZERO)
+	impact.hit = not hit.is_empty()
+	return impact
+
+func _settled(item: Round, impact: Weapon.Impact) -> Weapon.Shot:
+	var shot := Weapon.Shot.new()
+	shot.kind = item.shot.kind
+	shot.shooter_id = item.shot.shooter_id
+	shot.sequence = item.shot.sequence
+	shot.scale = item.shot.scale
+	shot.heading = item.velocity.normalized()
+	shot.impacts.append(impact)
+	return shot
+
+# --- Display -------------------------------------------------------------
+
+func _retire(item: Round) -> void:
+	item.part.hide()
+	(_orbs if item.orb else _darts).append(item.part)
+
+func show_blast(at: Vector3) -> void:
+	var blast := _blasts[0]
+	for candidate in _blasts:
+		if candidate.life < blast.life:
+			blast = candidate
+	blast.life = BLAST_LIFE
+	for part: Node3D in [blast.part, blast.core, blast.ring, blast.light]:
+		part.position = at
+		part.scale = Vector3.ONE * .1
+		part.reset_physics_interpolation()
+		part.show()
+	blast.part.set_instance_shader_parameter("seed", fposmod(at.x * 3.7 + at.z, 40.0))
+	blast.core.set_instance_shader_parameter("seed", fposmod(at.z * 5.1 + at.y, 40.0))
+	# The first frame already shows a flash.
+	_pose_blast(blast)
+
+func _pose_blast(blast: Blast) -> void:
+	var t := 1.0 - blast.life / BLAST_LIFE
+	var size := Weapon.BLAST_RADIUS * (.22 + .78 * (1.0 - pow(1.0 - t, 3.0)))
+	blast.part.scale = Vector3.ONE * size
+	blast.part.set_instance_shader_parameter("fade", smoothstep(.12, 1.0, t))
+	blast.core.scale = Vector3.ONE * size * lerpf(.62, .34, t)
+	blast.core.set_instance_shader_parameter("fade", smoothstep(0.0, .55, t))
+	blast.ring.scale = Vector3(size, 1.0, size) * 1.04
+	blast.paint.albedo_color.a = 1.0 - smoothstep(.2, .9, t)
+	blast.light.light_energy = 9.0 * (1.0 - t) * (1.0 - t)
+
+func _advance_blasts(dt: float) -> void:
+	for blast in _blasts:
+		if blast.life <= 0.0:
+			continue
+		blast.life -= dt
+		if blast.life > 0.0:
+			_pose_blast(blast)
+			continue
+		for part: Node3D in [blast.part, blast.core, blast.ring, blast.light]:
+			part.hide()
+
+# One ribbon per round, turned to face the camera and joined into one mesh.
+func _draw_trails(camera_position: Vector3) -> void:
+	if rounds.is_empty() and not _drawn:
+		return
+	_ribbon.clear_surfaces()
+	_drawn = false
+	for item in rounds:
+		if item.trail.size() >= 2:
+			_drawn = true
+			break
+	if not _drawn:
+		return
+	_ribbon.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for item in rounds:
+		var last := item.trail.size() - 1
+		var tint := ORB_TINT if item.orb else DART_TINT
+		var width := .20 if item.orb else .045
+		var before: Array[Vector3] = []
+		var before_tint := tint
+		for i in last + 1:
+			var point := item.trail[i]
+			var along := item.trail[maxi(0, i - 1)] - item.trail[mini(last, i + 1)]
+			var side := along.cross(camera_position - point).normalized()
+			var age := float(i) / TRAIL
+			side *= width * (1.0 - age)
+			var shade := Color(tint, .8 * (1.0 - age) * (1.0 - age))
+			var edges: Array[Vector3] = [point - side, point + side]
+			if i > 0:
+				_quad(before, edges, before_tint, shade)
+			before = edges
+			before_tint = shade
+	_ribbon.surface_end()
+
+func _quad(a: Array[Vector3], b: Array[Vector3], near: Color, far: Color) -> void:
+	for corner: Array in [[a[0], near], [a[1], near], [b[0], far], [a[1], near], [b[1], far], [b[0], far]]:
+		_ribbon.surface_set_color(corner[1])
+		_ribbon.surface_add_vertex(corner[0])
+
+func forget(target: Target) -> void:
+	for item in rounds:
+		if item.aim == target:
+			item.aim = null
+
+func clear() -> void:
+	for item in rounds:
+		_retire(item)
+	rounds.clear()
+	_ribbon.clear_surfaces()
+	_drawn = false
+	for blast in _blasts:
+		blast.life = 0.0
+		for part: Node3D in [blast.part, blast.core, blast.ring, blast.light]:
+			part.hide()

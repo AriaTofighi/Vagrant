@@ -4,6 +4,9 @@ const Kit = preload("res://art/kit.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const DISPLAY = preload("res://art/fonts/ChakraPetch-Bold.ttf")
 const RADIUS := 1.42
+const TITLES := ["CARBINE", "LEVER SHOTGUN", "LOCATOR", "BLASTER"]
+const TINTS := [Kit.CYAN, Kit.GOLD, Kit.WHITE, Color("9465ff")]
+const ACROSS := [-3.25, 3.25, -7.1, 7.1]
 
 var kind: Weapon.Kind
 var display := Node3D.new()
@@ -14,9 +17,8 @@ var occupied := false
 func _init(item: Weapon.Kind, source: Node3D) -> void:
 	kind = item
 	process_mode = Node.PROCESS_MODE_PAUSABLE
-	var shotgun := kind == Weapon.Kind.SHOTGUN
-	var accent := Kit.GOLD if shotgun else Kit.CYAN
-	position = Vector3(3.25 if shotgun else -3.25, 4, 3.5)
+	var accent: Color = TINTS[kind]
+	position = Vector3(ACROSS[kind], 4, 3.5)
 	# Flush, nonblocking plinth. The existing deck supplies the walking surface.
 	var base := CylinderMesh.new()
 	base.top_radius = RADIUS - .05
@@ -38,7 +40,7 @@ func _init(item: Weapon.Kind, source: Node3D) -> void:
 	preview.show()
 	preview.position = Vector3(0, 0, .5)
 	display.scale = Vector3.ONE * 1.9
-	title.text = "LEVER SHOTGUN" if shotgun else "CARBINE"
+	title.text = TITLES[kind]
 	title.font = DISPLAY
 	title.font_size = 64
 	title.pixel_size = .0038

@@ -65,7 +65,7 @@ func read(game) -> Command:
 	cmd.weapon_slot = picks & 15
 	cmd.choice = picks >> 4
 	if not mouse.is_finite() or not cmd.move.is_finite() or cmd.move.length_squared() > 1.001 \
-			or cmd.weapon_slot > 2 or cmd.choice > 3 or mask >> ACTIONS.size() != 0:
+			or cmd.weapon_slot > 4 or cmd.choice > 3 or mask >> ACTIONS.size() != 0:
 		return null
 	game.cam.look(mouse, game.tune)
 	return cmd

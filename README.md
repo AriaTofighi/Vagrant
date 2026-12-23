@@ -30,7 +30,7 @@ The demo shows the game's AI pilot in Wave 2. In a development build, press **F9
 
 **Free Practice** has no timer. Enemy attacks start over the far combat deck. Turn off **Enemy attacks** to practice across the entire arena with passive targets. You can also enable invulnerability, unlimited ammunition, unlimited hover and immediate enemy respawns. Choose the squad under **Encounter**: **Full Triad** (default), **Strider (Solo)**, **Kestrel (Solo)**, **Warden (Solo)** or **Crossfire Squad** (one Strider, two Kestrels and one Warden). **Clearance Tier** runs from **Tier 0 · Standard** to **Tier 5 · Vagrant Protocol**. Higher tiers shorten windups and recoveries, track faster, shorten your hit protection and add one upgrade per enemy. Changing either list rebuilds the squad when you resume. After the last enemy falls, the squad returns after 1.2 seconds, or on the next tick with immediate respawns. Select **Reset targets** to restore all targets without moving your character.
 
-In Free Practice, turn right at spawn for four distance lanes and a fifth bay for shooting over low cover. The gold weapon pad gives you the shotgun. The cyan pad gives you the carbine. For movement drills, take the right turn closer to the launch edge. This path stays clear of the firing lanes.
+In Free Practice, turn right at spawn for four distance lanes and a fifth bay for shooting over low cover. Each weapon has a pad at spawn: cyan for the carbine, gold for the shotgun, white for the Locator and violet for the Blaster. For movement drills, take the right turn closer to the launch edge. This path stays clear of the firing lanes.
 
 **Traversal Trial** is a separate circuit without enemy attacks. Move, jump, slide, dash or grapple to start the clock. Cross the ten gates in order. Gold marks the current gate and cyan marks the next one. Choose your own route between them. Press T to restart. A fall below the circuit also restarts the run. Pauses do not count.
 
@@ -91,7 +91,11 @@ From Tier 3, armor drops to 0.40× and cores rise to 2.25×.
 
 The carbine fires 9 rounds per second with no random spread. Its 30-round magazine takes 1.5 seconds to reload. Recoil moves your aim after each shot. The carbine starts at 0.40° and increases to 0.60° per shot. The total rise stops at 2.4°. Release the trigger for 0.14 seconds to start the 0.28-second recovery. Pull down to compensate during a burst. The shotgun lifts your aim by 1.05° per shot. In Loitering, carbine damage starts to drop at 35 m and reaches 40% at 80 m. Free Practice has no carbine falloff.
 
-The six-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern about 0.98 m wide at 7 m and 1.96 m at 14 m. The sight ring shows the pattern at the center aim point. Each pellet deals 17 damage through 15 m, then gradually drops to 20% at 32 m and beyond. Both weapons trace up to 320 m.
+The six-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern about 0.98 m wide at 7 m and 1.96 m at 14 m. The sight ring shows the pattern at the center aim point. Each pellet deals 17 damage through 15 m, then gradually drops to 20% at 32 m and beyond. The carbine and shotgun trace up to 320 m.
+
+The **Locator** fires 12 darts per second at 72 m/s. Each dart turns towards an enemy within 20° of its path and 48 m, as long as nothing blocks the way. The turn is limited, so a wide shot at close range still misses. Darts favor the enemy in your sights, then spill over to its neighbors. A dart deals 13 damage, which gives 156 damage per second on one body against the carbine's 180. Damage starts to drop after 30 m of flight and reaches 40% at 60 m. The magazine holds 40.
+
+The **Blaster** fires an orb every 0.62 seconds at 58 m/s. It bursts on contact or as it passes close to a machine. The blast deals 120 damage at the center and falls to 45% at its 5.5 m edge. It reaches around armor but not through walls, and it cannot hurt you. A direct hit on a gold core takes the core multiplier. The cell holds 8. Darts and orbs keep the damage bonuses you had when you fired.
 
 ### Default controls
 
@@ -104,7 +108,7 @@ The six-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern
 | Booster dash | Press Shift on the ground or in the air for the same 0.17-second burst. A ground dash stays flat on the deck and has a 0.85-second cooldown. In the air, Shift spends one dash charge. With the cable attached, it boosts your swing. |
 | Slide and dive | Hold Ctrl to slide. Press Ctrl in the air to dive. Keep it down through landing to slide. |
 | Hover | Hold Alt in the air. Enable Toggle hover in Controls to use a single press. |
-| Change weapons | Q or mouse wheel to swap. Press 1 for the carbine or 2 for the shotgun. |
+| Change weapons | Q or mouse wheel to swap. Press 1 for the carbine, 2 for the shotgun, 3 for the Locator or 4 for the Blaster. |
 | Reload | R |
 | Both modes | T to restart. F3 for diagnostics. Esc to pause. |
 
@@ -173,7 +177,7 @@ The [roadmap](ROADMAP.md) covers the full game, how a run works and what each mi
 ### Available in Practice
 
 - Third-person camera, grappling, wall jumps, mantles, air dashes, and swing boosters.
-- Floating islands, four distance lanes, a cover bay, a hover drill, a timed traversal circuit, and two weapons with separate reloads and recoil.
+- Floating islands, four distance lanes, a cover bay, a hover drill, a timed traversal circuit, and four weapons with separate reloads and recoil.
 - Music, spatial effects, saved controls and settings, replay tools, and a benchmark.
 - A separate loopback tool for network development. Online play is still pending.
 
@@ -225,7 +229,9 @@ Run `godot --headless --path godot --script res://tools/settings_check.gd` to ch
 
 Run `godot --headless --path godot --script res://tools/benchmark_check.gd` to check that the benchmark fields the Full Triad and repeats the same route on every lap. It does not measure frame rates.
 
-## Weapon range check
+## Weapon checks
+
+Run `godot --headless --path godot --script res://tools/arsenal_check.gd` to check the Locator and the Blaster. It covers weapon selection, reloads, damage rates, dart steering, crowds, blast range, cover and rounds still in the air at a restart. Name tests after `--` to run only those.
 
 Run `godot --headless --path godot --script res://tools/range_check.gd` to check recoil, manual compensation and recovery. The script also checks the shotgun pattern, sight ring, armor and mixed core hits against a stationary Warden at 7 m and 14 m. It compares damage rates at 26 m. It repeats the shooting checks at both ends of the camera distance slider.
 
@@ -261,6 +267,8 @@ Each shot records hit counts and unrounded damage by target ID and location. The
 Open `godot/project.godot` in Godot 4.8 stable, press **F5**, then select **Solo** and **Start run**.
 
 To make a standalone build, install the matching export templates and create a `build` folder at the repository root. Export with the **Windows x64** or **macOS** preset. The project uses Forward+, Jolt and 120 physics ticks per second.
+
+The Locator and Blaster sounds are synthesized. To regenerate them, install the same packages and run `python art/arsenal_audio.py`. Their models come from `blender --background --python art/build_arsenal.py`. Add `-- --preview` to render `art/arsenal.png`.
 
 The Solo intro includes three stereo WAV files. To regenerate them, install NumPy, SciPy and SoundFile, then run `python art/arrival_audio.py`. In **Settings → Audio**, **Ambience** controls the camera descent and **Movement** controls the suit scan and teleport.
 

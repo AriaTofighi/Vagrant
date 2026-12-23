@@ -71,19 +71,19 @@ func look(delta: Vector2, tune: Setup) -> void:
 	place()
 
 # Apply the kick after the trace. Downward input in look() pays off the same offset.
-func apply_recoil(shotgun: bool) -> void:
+func apply_recoil(shotgun: bool, strength := 1.0) -> void:
 	if shotgun:
 		_pending_rise = 0.0
 		_burst_shots = 0
-		recoil = minf(SHOTGUN_KICK * 2.0, recoil + SHOTGUN_KICK)
+		recoil = minf(SHOTGUN_KICK * 2.0, recoil + SHOTGUN_KICK * strength)
 		return
 	if _since_shot >= BURST_GAP:
 		_burst_shots = 0
 	_since_shot = 0.0
-	var rise := CARBINE_KICK * (1.0 + 0.1 * mini(_burst_shots, 5))
+	var rise := CARBINE_KICK * strength * (1.0 + 0.1 * mini(_burst_shots, 5))
 	_burst_shots += 1
 	# Spread the pitch change over 4–6 physics ticks, before the next shot.
-	_pending_rise = minf(CARBINE_CAP - recoil, _pending_rise + rise)
+	_pending_rise = minf(CARBINE_CAP * strength - recoil, _pending_rise + rise)
 
 func _recover_recoil(dt: float) -> void:
 	if _burst_shots == 0:

@@ -49,12 +49,12 @@ const HINTS := {
 const KEY_HINT := "Select a control, then press a key or mouse button. A key already in use swaps places."
 const KEY_GROUPS := {
 	"Movement": ["Forward", "Back", "Left", "Right", "Jump", "Dodge", "Slide", "Hover", "Hook", "Walk"],
-	"Weapons": ["Fire", "Zoom", "Reload", "Carbine", "Shotgun", "Previous", "Cycle up", "Cycle down"],
+	"Weapons": ["Fire", "Zoom", "Reload", "Carbine", "Shotgun", "Locator", "Blaster", "Previous", "Cycle up", "Cycle down"],
 	"General": ["Reset", "Diagnostics"],
 }
 const KEY_NAMES := {
 	"Jump": "Jump / mantle", "Walk": "Precision walk", "Dodge": "Dash",
-	"Slide": "Slide / dive", "Hook": "Grapple", "Previous": "Swap weapons",
+	"Slide": "Slide / dive", "Hook": "Grapple", "Previous": "Cycle weapons",
 	"Cycle up": "Previous weapon", "Cycle down": "Next weapon", "Reset": "Restart"
 }
 const PATH := "user://practice.cfg"

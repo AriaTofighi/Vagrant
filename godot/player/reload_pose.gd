@@ -2,8 +2,11 @@ extends RefCounted
 
 const Weapon = preload("res://combat/weapon.gd")
 const Kit = preload("res://art/kit.gd")
+const PATHS := {Weapon.Kind.CARBINE: "Carbine/Magazine", Weapon.Kind.LOCATOR: "Locator/Magazine", Weapon.Kind.BLASTER: "Blaster/Cell"}
 
 var magazine: Node3D
+var _magazines: Dictionary[int, Node3D] = {}
+var _rests: Dictionary[int, Vector3] = {}
 var shell := Node3D.new()
 var weight := 0.0
 var hand := 0.0
@@ -11,7 +14,10 @@ var grip := Vector3.ZERO
 var cant := 0.0
 
 func _init(gun: Node3D) -> void:
-	magazine = gun.get_node("Carbine/Magazine")
+	for kind: int in PATHS:
+		_magazines[kind] = gun.get_node(PATHS[kind])
+		_rests[kind] = _magazines[kind].position
+	magazine = _magazines[Weapon.Kind.CARBINE]
 	gun.add_child(shell)
 	shell.hide()
 	# The brass head stays outside the gate until the last push.
@@ -28,9 +34,11 @@ func _init(gun: Node3D) -> void:
 		part.material_override = Kit.material(Kit.GOLD if brass else Color("b92d20"))
 		shell.add_child(part)
 
-func sample(elapsed: float, duration: float, shotgun: bool) -> void:
+func sample(elapsed: float, duration: float, kind: Weapon.Kind) -> void:
+	var shotgun := kind == Weapon.Kind.SHOTGUN
 	shell.hide()
-	magazine.transform = Transform3D.IDENTITY
+	magazine.transform = Transform3D(Basis.IDENTITY, _rests[_magazines.find_key(magazine)])
+	magazine = _magazines.get(kind, magazine)
 	weight = 0.0
 	hand = 0.0
 	if duration == 0.0:

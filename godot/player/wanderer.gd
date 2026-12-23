@@ -14,6 +14,32 @@ const MuzzleFlash = preload("res://art/muzzle_flash.gd")
 const Boosters = preload("res://art/boosters.gd")
 const ReloadPose = preload("res://player/reload_pose.gd")
 const Weapon = preload("res://combat/weapon.gd")
+const LocatorModel = preload("res://art/locator.glb")
+const BlasterModel = preload("res://art/blaster.glb")
+
+# How each gun moves in the hands, by Weapon.Kind.
+class Handling:
+	var settle: float # Seconds for one kick and its return.
+	var kick: float
+	var rise: float
+	var hold: float # Seconds the pose stays on aim after a shot.
+	var stock: float # Height of the butt plate against the shoulder.
+	var muzzle: Vector3
+
+	func _init(time: float, back: float, up: float, aim: float, pad: float, tip: Vector3) -> void:
+		settle = time
+		kick = back
+		rise = up
+		hold = aim
+		stock = pad
+		muzzle = tip
+
+var _handling: Array[Handling] = [
+	Handling.new(.105, .062, .108, .15, .055, Vector3(0, .014, -1.0)),
+	Handling.new(.205, .095, .19, .54, .085, Vector3(0, .014, -1.0)),
+	Handling.new(.078, .034, .046, .15, .055, Vector3(0, .014, -.94)),
+	Handling.new(.31, .112, .15, .42, .055, Vector3(0, .018, -.89)),
+]
 const GRIPS: Array[Vector3] = [Vector3(-0.041, -0.042, -0.463), Vector3(0, -0.049, -0.212)]
 # Forward reach, sole clearance in metres, boot pitch in radians. The foot rolls
 # around its contact point. Ankle height depends on the sole and toe angles.
@@ -82,6 +108,17 @@ var gun := Node3D.new()
 var loading: ReloadPose
 var carbine: Node3D
 var shotgun: Node3D
+var guns: Array[Node3D] = []
+var held := Weapon.Kind.CARBINE
+var _gyro: Node3D
+var _gyro_speed := 0.0
+var _rotor: Node3D
+var _rotor_goal := 0.0
+var _sleeve: Node3D
+var _sleeve_rest := 0.0
+# Glowing parts of the energy guns flare with each shot.
+var _glow: Dictionary[StandardMaterial3D, float] = {}
+var _heat := 0.0
 var lever: MeshInstance3D
 var _spin_weight := 0.0
 var _spin_angle := 0.0
@@ -185,6 +222,11 @@ func _ready() -> void:
 	shotgun.reparent(gun, false)
 	lever = shotgun.get_node("Lever")
 	bolt = shotgun.get_node("Bolt")
+	guns = [carbine, shotgun, _add_gun(LocatorModel, "Locator"), _add_gun(BlasterModel, "Blaster")]
+	_gyro = guns[Weapon.Kind.LOCATOR].get_node("Gyro")
+	_rotor = guns[Weapon.Kind.BLASTER].get_node("Rotor")
+	_sleeve = guns[Weapon.Kind.BLASTER].get_node("Sleeve")
+	_sleeve_rest = _sleeve.position.z
 	loading = ReloadPose.new(gun)
 	shotgun.hide()
 	for suffix: String in ["L", "R"]:
@@ -205,10 +247,34 @@ func _ready() -> void:
 	twill.backlight = Color("e68439")
 	add_child(tails)
 	gun.add_child(flash)
-	flash.position = Vector3(0, 0.014, -1.0)
+	flash.position = _handling[held].muzzle
 	get_parent().add_child(cable)
 	for part: GeometryInstance3D in find_children("*", "GeometryInstance3D", true, false):
 		_fade_parts.append(part)
+
+func _add_gun(source: PackedScene, title: String) -> Node3D:
+	var scene := source.instantiate()
+	var item := scene.get_node(title) as Node3D
+	item.owner = null
+	for child in item.find_children("*", "", true, false):
+		child.owner = null
+	scene.remove_child(item)
+	scene.free()
+	gun.add_child(item)
+	item.transform = Transform3D.IDENTITY
+	item.hide()
+	var lit: Dictionary[Material, StandardMaterial3D] = {}
+	for part: MeshInstance3D in [item] + item.find_children("*", "MeshInstance3D", true, false):
+		Finishes.apply(part.mesh)
+		for i in part.mesh.get_surface_count():
+			var paint := part.mesh.surface_get_material(i) as StandardMaterial3D
+			if not paint or not paint.emission_enabled:
+				continue
+			if not lit.has(paint):
+				lit[paint] = paint.duplicate()
+				_glow[lit[paint]] = paint.emission_energy_multiplier
+			part.set_surface_override_material(i, lit[paint])
+	return item
 
 func fade_near_camera(distance: float) -> void:
 	var fade := 1.0 - smoothstep(1.05, 1.95, distance)
@@ -222,22 +288,35 @@ func fade_near_camera(distance: float) -> void:
 func muzzle() -> Vector3:
 	return flash.global_position
 
-func equip(use_shotgun: bool) -> void:
-	carbine.visible = not use_shotgun
-	shotgun.visible = use_shotgun
+func equip(kind: Weapon.Kind) -> void:
+	held = kind
+	for i in guns.size():
+		guns[i].visible = i == kind
+	flash.position = _handling[kind].muzzle
+	_gyro_speed = 0.0
+	_rotor.rotation.z = _rotor_goal
+	_heat = 0.0
 	_shot_age = 1.0
 	_stock_kick = 0.0
 	_muzzle_rise = 0.0
 	_aim_hold = 0.0
 	flash.hide()
-	loading.sample(0, 0, use_shotgun)
+	loading.sample(0, 0, kind)
 	cycle_lever(0.0)
 
 func fire(barrel_clear: bool) -> void:
 	_shot_age = 0.0
-	_aim_hold = 0.54 if shotgun.visible else 0.15
+	_aim_hold = _handling[held].hold
+	_heat = 1.0
+	if held == Weapon.Kind.LOCATOR:
+		_gyro_speed = minf(34.0, _gyro_speed + 9.0)
+	elif held == Weapon.Kind.BLASTER:
+		_rotor.rotation.z = _rotor_goal
+		_rotor_goal = wrapf(_rotor_goal + TAU / 6.0, 0.0, TAU)
+		if _rotor_goal < _rotor.rotation.z:
+			_rotor.rotation.z -= TAU
 	if barrel_clear:
-		flash.ignite(shotgun.visible)
+		flash.ignite(held)
 
 func cycle_lever(progress: float) -> void:
 	# A quick flick followed by a longer catch and return to the shoulder.
@@ -311,12 +390,27 @@ func advance_recoil(dt: float) -> void:
 	# The stock hits the shoulder before the muzzle reaches its highest point.
 	# Settle the carbine before the next round and the shotgun into the spin.
 	_shot_age = minf(1.0, _shot_age + dt)
-	var t := _shot_age / (.205 if shotgun.visible else .105)
+	var t := _shot_age / _handling[held].settle
 	_stock_kick = smoothstep(0.0, .105, t) - smoothstep(.14, .79, t)
 	_muzzle_rise = smoothstep(0.0, .22, t) - smoothstep(.24, .86, t)
 	# A small dip as the support hand arrests the return.
 	_muzzle_rise -= .08 * (smoothstep(.72, .86, t) - smoothstep(.86, 1.0, t))
-	_muzzle_rise *= .19 if shotgun.visible else .108
+	_muzzle_rise *= _handling[held].rise
+	_run_mechanism(dt)
+
+# The Locator's ring coasts down after a burst. The Blaster's outer barrel
+# slams back at once, then the magnets turn as it returns.
+func _run_mechanism(dt: float) -> void:
+	_heat *= exp(-dt * 7.0)
+	for paint in _glow:
+		paint.emission_energy_multiplier = _glow[paint] * (.85 + 1.5 * _heat)
+	if held == Weapon.Kind.LOCATOR:
+		_gyro_speed = maxf(1.4, _gyro_speed * exp(-dt * 1.7))
+		_gyro.rotation.z = wrapf(_gyro.rotation.z - _gyro_speed * dt, -PI, PI)
+	elif held == Weapon.Kind.BLASTER:
+		var back := smoothstep(0.0, .035, _shot_age) - smoothstep(.07, .40, _shot_age)
+		_sleeve.position.z = _sleeve_rest + .046 * back
+		_rotor.rotation.z = lerpf(_rotor.rotation.z, _rotor_goal, smoothstep(.10, .44, _shot_age))
 
 func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming := false) -> void:
 	var speed := body.velocity.length()
@@ -559,7 +653,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 		carry_angle += chest_yaw
 	weapon_frame = weapon_frame.rotated(basis.y, carry_angle - (0.30 + 0.045 * _sprint) * arm_swing)
 	var bob := 0.013 * breath - 0.08 * _land - 0.032 * compression
-	var setback := _stock_kick * (.095 if shotgun.visible else .062)
+	var setback := _stock_kick * _handling[held].kick
 	# The collision capsule lowers in one tick. Follow the visible shoulder
 	# during the drop, but clear cover immediately when the trigger is down.
 	var chest := body.chest()
@@ -596,7 +690,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 	gun.position += torso.basis * Vector3(0.065 * arm_swing, -0.055 * carry_weight, -0.115 * carry_weight)
 	# Seat the butt plate just inside the right shoulder. The shotgun comb
 	# sits lower relative to the barrel, so lift its bore a little farther.
-	var pad := shoulder_position(1) + Vector3(-.032, .085 if shotgun.visible else .055, -.085)
+	var pad := shoulder_position(1) + Vector3(-.032, _handling[held].stock, -.085)
 	if body.low and firing:
 		pad.y = minf(pad.y, body.chest().y - body.global_position.y)
 	gun.position = gun.position.lerp(pad + gun.basis.z * setback * .55, mount)

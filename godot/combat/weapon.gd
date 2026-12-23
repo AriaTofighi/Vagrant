@@ -7,7 +7,8 @@ const Target = preload("res://combat/target.gd")
 const COVER := 1
 const MASK := COVER | 2 | 4
 const SHOT_RANGE := 320.0
-enum Kind { CARBINE, SHOTGUN }
+enum Kind { CARBINE, SHOTGUN, LOCATOR, BLASTER }
+const NAMES: Array[String] = ["Carbine", "Shotgun", "Locator", "Blaster"]
 enum Zone { BODY, ARMOR, CORE }
 const ZONE_NAMES := ["body", "armor", "core"]
 enum Action { READY, SWITCHING, CYCLING, MAGAZINE, INSERTING, CHAMBERING }
@@ -24,7 +25,18 @@ const FAR_SCALE := .20
 const CARBINE_FULL_RANGE := 35.0
 const CARBINE_FAR_RANGE := 80.0
 const CARBINE_FAR_SCALE := .40
-const CAPACITY: Array[int] = [30, 6]
+# The Locator trades damage for darts that steer themselves. See combat/rounds.gd.
+const LOCATOR_DAMAGE := 13.0
+const LOCATOR_RATE := 12.0
+const LOCATOR_FULL_RANGE := 30.0
+const LOCATOR_FAR_RANGE := 60.0
+const FAR_LOCATOR := .40
+# The Blaster hits everything near the burst, down to this share at the edge.
+const BLASTER_DAMAGE := 120.0
+const BLASTER_CYCLE := .62
+const BLAST_RADIUS := 5.5
+const BLAST_EDGE := .45
+const CAPACITY: Array[int] = [30, 6, 40, 8]
 const MAG_TIME := 1.5
 const SHELL_TIME := .52
 const TILT_TIME := .20
@@ -60,6 +72,21 @@ class Shot:
 	var barrel_clear: bool
 	var impacts: Array[Impact] = []
 	var hits: Dictionary[Target, Damage] = {}
+	var kind := Kind.CARBINE
+	# A launched shot has not hit anything yet. It keeps the bonuses it left with.
+	var launched := false
+	var number := 0
+	var scale := 1.0
+	var weak_multiplier := 1.0
+	var front_multiplier := 1.0
+	var heading := Vector3.ZERO
+
+	func add(impact: Impact, amount: float) -> void:
+		if not hits.has(impact.victim):
+			hits[impact.victim] = Damage.new()
+		impact.damage = amount
+		hits[impact.victim].counts[impact.zone] += 1
+		hits[impact.victim].raw += amount
 
 var kind := Kind.CARBINE
 var action := Action.READY
@@ -114,7 +141,7 @@ var weak := false
 var armored := false
 var sight_spread := 0.0
 var lethal := false
-var _cooldowns: Array[float] = [0.0, 0.0]
+var _cooldowns: Array[float] = [0.0, 0.0, 0.0, 0.0]
 var cooldown: float:
 	get: return _cooldowns[kind]
 var switch_left := 0.0
@@ -124,6 +151,17 @@ var obstructed := false
 var focus: Target
 var last_damage := 0
 var damage_time := 0.0
+
+# Guns with a long gap between shots remember a press made just too early.
+var slow: bool:
+	get: return kind == Kind.SHOTGUN or kind == Kind.BLASTER
+
+func interval(tune: Setup) -> float:
+	match kind:
+		Kind.SHOTGUN: return CYCLE
+		Kind.LOCATOR: return 1.0 / LOCATOR_RATE
+		Kind.BLASTER: return BLASTER_CYCLE
+	return 1.0 / tune.rate
 
 func clear_requests() -> void:
 	_reload_queued = false
@@ -184,11 +222,10 @@ func reset(initial: Kind = Kind.CARBINE) -> void:
 func _select_weapon(cmd: Command, entered_pad: int, dt: float) -> void:
 	var next := kind
 	if cmd.weapon_slot > 0:
-		next = Kind.CARBINE if cmd.weapon_slot == 1 else Kind.SHOTGUN
+		next = clampi(cmd.weapon_slot - 1, 0, Kind.size() - 1) as Kind
 	elif cmd.weapon_steps == 0 and entered_pad >= 0:
-		next = Kind.CARBINE if entered_pad == Kind.CARBINE else Kind.SHOTGUN
-	if absi(cmd.weapon_steps) % 2 == 1:
-		next = Kind.SHOTGUN if next == Kind.CARBINE else Kind.CARBINE
+		next = entered_pad as Kind
+	next = posmod(next + cmd.weapon_steps, Kind.size()) as Kind
 	if next != kind:
 		_equip(next)
 		action = Action.SWITCHING
@@ -204,7 +241,7 @@ func _select_weapon(cmd: Command, entered_pad: int, dt: float) -> void:
 func advance_action(cmd: Command, entered_pad: int, dt: float) -> void:
 	cues.clear()
 	_select_weapon(cmd, entered_pad, dt)
-	if kind == Kind.SHOTGUN and cmd.fire_pressed and ammo > 0 and cooldown > 0.0 and maxf(cooldown, switch_left) <= FIRE_BUFFER:
+	if slow and cmd.fire_pressed and ammo > 0 and cooldown > 0.0 and maxf(cooldown, switch_left) <= FIRE_BUFFER:
 		_pending_shot = true
 	if not reloading and ammo < capacity and (cmd.reload_pressed or ammo == 0):
 		_reload_queued = true
@@ -279,7 +316,7 @@ func _lever_cues(elapsed: float, duration: float, dt: float) -> void:
 	if elapsed >= closing and elapsed - dt < closing:
 		cues.append(Cue.LEVER_CLOSE)
 
-func target_of(hit: Dictionary) -> Target:
+static func target_of(hit: Dictionary) -> Target:
 	if hit.is_empty():
 		return null
 	var object: Node = hit.collider
@@ -389,7 +426,7 @@ func tick(dt: float, cmd: Command, shooter_id: int, eye: Vector3, view: Transfor
 	if not ready_to_fire:
 		return null
 	_pending_shot = false
-	_cooldowns[kind] += CYCLE if kind == Kind.SHOTGUN else 1.0 / tune.rate
+	_cooldowns[kind] += interval(tune)
 	if not unlimited:
 		_magazines[kind] -= 1
 	if kind == Kind.SHOTGUN:
@@ -399,7 +436,17 @@ func tick(dt: float, cmd: Command, shooter_id: int, eye: Vector3, view: Transfor
 	var shot := Shot.new()
 	shot.shooter_id = shooter_id
 	shot.sequence = cmd.sequence
-	record(shot, center, eye, tune)
+	shot.kind = kind
+	shot.number = shots
+	shot.scale = damage_scale
+	shot.heading = -view.basis.z
+	shot.launched = kind == Kind.LOCATOR or kind == Kind.BLASTER
+	if shot.launched:
+		shot.weak_multiplier = tune.weak_multiplier
+		shot.front_multiplier = tune.front_multiplier
+		shot.impacts.append(center)
+	else:
+		record(shot, center, eye, tune)
 	if obstructed:
 		mismatches += 1
 	if kind == Kind.SHOTGUN:

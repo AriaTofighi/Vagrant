@@ -64,7 +64,7 @@ func enter() -> void:
 	player.reset()
 	player.position = MARK
 	player.reset_physics_interpolation()
-	game.model.equip(false)
+	game.model.equip(0)
 	game.model.fade_near_camera(5.0)
 	for part: GeometryInstance3D in game.model.find_children("*", "GeometryInstance3D", true, false):
 		part.layers |= HERO_LAYER

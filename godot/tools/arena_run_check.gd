@@ -245,7 +245,7 @@ func test_passives() -> void:
 	give("thick_coat")
 	expect(p.max_health == 140 and p.health == 140, "Thick Coat stacks and heals its share")
 	give("deep_pockets")
-	expect(str(game.weapon.capacities) == "[39, 8]", "Deep Pockets enlarges both magazines")
+	expect(str(game.weapon.capacities) == "[39, 8, 52, 10]", "Deep Pockets enlarges every magazine")
 	give("long_line")
 	expect(game.tune.swing_reach == 89.0, "Long Line extends the grapple")
 	give("spare_tank")

@@ -3,6 +3,7 @@ extends Control
 # The front end. It draws over the live title shot and uses the same typeface,
 # colors and leaning shapes as the HUD.
 const Kit = preload("res://art/kit.gd")
+const Weapon = preload("res://combat/weapon.gd")
 const Pause = preload("res://ui/pause.gd")
 const Wordmark = preload("res://ui/wordmark.gd")
 const HEADING = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
@@ -143,8 +144,8 @@ func _build_solo() -> void:
 	_solo.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
 	for tier in Pause.DifficultyProfile.MAX_TIER + 1:
 		difficulty.add_item(Pause.DifficultyProfile.label(tier))
-	starting_weapon.add_item("Carbine")
-	starting_weapon.add_item("Shotgun")
+	for title in Weapon.NAMES:
+		starting_weapon.add_item(title)
 	_solo_field("Enemy difficulty", difficulty)
 	_solo_field("Starting weapon", starting_weapon)
 	var actions := HBoxContainer.new()

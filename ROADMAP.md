@@ -126,7 +126,7 @@ Each milestone ends with something playable. Move on when its question has a goo
 **Does moving and shooting feel great?**
 
 - [x] Grapple, dash, slide, dive, hover, wall skims and mantles
-- [x] Carbine and shotgun
+- [x] Carbine, shotgun, Locator and Blaster
 - [x] Skitterer, Weaver, Strider, Kestrel and Warden
 - [x] Loitering, Free Practice and Traversal Trial
 - [ ] Finish the open checks listed in the [README](README.md#open-work-for-milestone-1)

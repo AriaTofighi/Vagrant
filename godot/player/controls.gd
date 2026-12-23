@@ -6,11 +6,12 @@ const DEFAULTS := {
 	"Forward": KEY_W, "Back": KEY_S, "Left": KEY_A, "Right": KEY_D,
 	"Jump": KEY_SPACE, "Walk": KEY_C, "Dodge": KEY_SHIFT, "Slide": KEY_CTRL, "Hover": KEY_ALT,
 	"Hook": -MOUSE_BUTTON_RIGHT, "Zoom": KEY_F, "Fire": -MOUSE_BUTTON_LEFT, "Reload": KEY_R,
-	"Previous": KEY_Q, "Carbine": KEY_1, "Shotgun": KEY_2,
+	"Previous": KEY_Q, "Carbine": KEY_1, "Shotgun": KEY_2, "Locator": KEY_3, "Blaster": KEY_4,
 	"Cycle up": -MOUSE_BUTTON_WHEEL_UP, "Cycle down": -MOUSE_BUTTON_WHEEL_DOWN,
 	"Reset": KEY_T, "Diagnostics": KEY_F3
 }
-const WHEEL_ACTIONS := ["Previous", "Carbine", "Shotgun", "Cycle up", "Cycle down",
+const SLOTS := ["Carbine", "Shotgun", "Locator", "Blaster"]
+const WHEEL_ACTIONS := ["Previous", "Carbine", "Shotgun", "Locator", "Blaster", "Cycle up", "Cycle down",
 	"Dodge", "Reload", "Reset", "Diagnostics"]
 const OPTIONS := ["toggle_hook", "toggle_zoom", "toggle_hover", "auto_hop"]
 var bindings := DEFAULTS.duplicate()
@@ -131,8 +132,8 @@ func sample(event: InputEvent) -> String:
 		held[action] = true
 	edges[action] = int(edges.get(action, 0)) + 1
 	match action:
-		"Carbine", "Shotgun":
-			_slot = 1 if action == "Carbine" else 2
+		"Carbine", "Shotgun", "Locator", "Blaster":
+			_slot = SLOTS.find(action) + 1
 			_steps = 0
 		"Previous", "Cycle up": _steps -= 1
 		"Cycle down": _steps += 1
