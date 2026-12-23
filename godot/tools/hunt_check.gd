@@ -149,6 +149,10 @@ func trespass(index := 1) -> void:
 	await physics_frame
 
 func check_trespass() -> void:
+	# Aiming at a breakable wall on the way out used to stop the next Space.
+	game.weapon.focus = hunt.districts.barriers[0]
+	game.load_space(1)
+	expect(game.weapon.focus == null, "the gun lets go of a wall that is left behind")
 	var began := Time.get_ticks_msec()
 	await trespass()
 	print("  Trespass opens in %d ms" % (Time.get_ticks_msec() - began))

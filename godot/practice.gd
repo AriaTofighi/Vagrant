@@ -401,6 +401,8 @@ func load_space(index: int) -> void:
 		return
 	wave_spawner.stop()
 	clear_enemies()
+	# It may be aimed at a wall that goes with the arena.
+	weapon.focus = null
 	remove_child(arena)
 	arena.queue_free()
 	_build_arena(index)
