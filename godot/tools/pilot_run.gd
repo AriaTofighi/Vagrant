@@ -5,6 +5,7 @@ const Practice = preload("res://practice.gd")
 const Pilot = preload("res://tools/arena_pilot.gd")
 const Aim = preload("res://tools/pilot_aim.gd")
 const Skill = preload("res://tools/pilot_skill.gd")
+const Style = preload("res://tools/pilot_style.gd")
 const Tape = preload("res://tools/arena_tape.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Command = preload("res://player/command.gd")
@@ -20,6 +21,8 @@ var game: Practice
 var pilot: Pilot
 var tape := Tape.new()
 var profile := Skill.DEFAULT
+# How a trained pilot plays, and the moves it has to do without.
+var style: Style
 var replay := false
 var ticks := 0
 var shots := 0
@@ -74,7 +77,9 @@ func begin(world: Practice) -> void:
 	game.cam.update_fov(game.tune)
 	game.shot_fired.connect(_on_shot)
 	if not replay:
-		pilot = Pilot.new(game, tape.variation, profile)
+		if style and not style.allows("strike"):
+			game.tune.reel_speed = 0.0
+		pilot = Pilot.new(game, tape.variation, profile, style)
 
 func _count(key: String, hit: bool) -> void:
 	if not stats.has(key):
@@ -150,10 +155,14 @@ func step(dt: float) -> Command:
 	return cmd
 
 func summary() -> Dictionary:
-	return {"profile": profile, "seed": str(tape.variation), "tier": tape.tier, "goal": tape.goal,
+	var info := {"profile": profile, "seed": str(tape.variation), "tier": tape.tier, "goal": tape.goal,
 			"cleared": game.wave_spawner.cleared(), "ticks": ticks, "outcome": result, "kills": total,
 			"damage": damage, "shots": shots, "hits": hits, "stats": stats,
 			"checkpoint": str(_checkpoint()), "version": ProjectSettings.get_setting("application/config/version")}
+	if style:
+		info["style"] = style.values()
+		info["banned"] = style.banned
+	return info
 
 func finish() -> bool:
 	game.shot_fired.disconnect(_on_shot)

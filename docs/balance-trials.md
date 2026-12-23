@@ -1,0 +1,52 @@
+# Balance trials
+
+The AI pilot can learn how to fight, then learn again without one of its moves. If a pilot trained without a move does just as well, nobody needs that move. If it does much worse, the game leans on it.
+
+The first question is the one from the first full playthrough: **does the air dash still beat everything else?**
+
+## Run it
+
+Use Godot 4.8 and Python 3 from the repository root. Set `GODOT` if it is not on your path.
+
+```sh
+python3 tools/pilot_train.py train build/dash
+python3 tools/pilot_train.py test build/dash --tier 3
+python3 tools/pilot_train.py test build/dash --tier 0
+```
+
+Training takes about 50 minutes on four cores and saves after each generation. Run it again to carry on. Use a new folder after changing the game, because old scores no longer apply.
+
+## What it does
+
+1. Three pilots start from the same hand-written style. One may do anything, one has no air dash, and one has no grapple strikes or kicks (off machines or walls). The driver enforces the bans.
+2. Each generation tries 12 styles for each pilot in the same three fights, one in each of the first three Spaces. The next generation starts around the best four.
+3. The final styles play new fights on seeds they never trained on. Every pilot gets the same seeds, so the comparison is between pilots rather than between lucky runs.
+
+A style is 11 numbers in [pilot_style.gd](../godot/tools/pilot_style.gd), such as the distance to keep, how often to dash or strike and how often to hover. Aim, reactions and mouse speed stay at **Experienced**, so nothing wins through inhuman aim.
+
+A fight lasts 60 seconds, or less if the Space is cleared or the pilot dies. Later Spaces start with five random upgrades for each Space before them. The score is **rounds cleared, minus one for each 100 damage taken**. Part of a round counts.
+
+## Read the result
+
+A gap counts as **needed** when its whole 95% interval is above a tenth of the full pilot's score, and **spare** when all of it is below. Anything else is **unclear** and needs more `--fights`.
+
+- **Dash needed, strikes and kicks spare:** the dash still dominates.
+- **Strikes and kicks needed, dash spare:** the balance has flipped.
+- **Both needed:** compare the two gaps.
+- **Dash taken away** is the full pilot losing its dash without retraining. A large gap here that closes after training means the dash was a habit, not a need.
+
+## Limits
+
+- It uses the Carbine only and picks upgrades at random.
+- It knows the map and reads projectile paths better than a person can.
+- It takes gold rings only by accident, so this says nothing about each Space's own rule.
+- It finds what is strong, not what is fun. Playtests decide that.
+
+## Watch a trained pilot
+
+Copy a style from the end of training. This saves a run from Space 1 that [the replay command](arena-pilot.md#watch-your-recording) can play. The values are the style, banned moves or `none`, rounds, Clearance Tier and seed.
+
+```sh
+godot --headless --path godot --fixed-fps 10 --script res://tools/pilot_trial.gd -- save "$PWD/build/trained" '{"distance":12}' none 4 0 5
+godot --path godot --script res://tools/pilot_demo.gd -- replay "$PWD/build/trained"
+```
