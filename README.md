@@ -2,9 +2,9 @@
 
 Vagrant is a third-person movement shooter. Swing above the machines in Loitering, dive into a slide to reload, and build a loadout to bring down the Agents in your way. Then face the Landlord, alone or with up to three friends.
 
-[![Grappling and shooting above a swarm of machines in Wave 2 of Wave Arena](docs/wave-arena.webp)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/wave-arena.mp4)
+[![Vagrant trailer: swinging through the Spaces, fighting Agents and facing the Landlord](docs/trailer.webp)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/trailer.mp4)
 
-[Download Vagrant for Windows or macOS](https://github.com/AriaTofighi/Vagrant/releases/latest) · [Watch Wave 2 with sound (MP4)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/wave-arena.mp4) · [Build from source](#build-from-source)
+[Download Vagrant for Windows or macOS](https://github.com/AriaTofighi/Vagrant/releases/latest) · [Watch the trailer with sound (MP4)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/trailer.mp4) · [Build from source](#build-from-source)
 
 **[v0.2.0](https://github.com/AriaTofighi/Vagrant/releases/tag/v0.2.0)** includes Wave Arena, Free Practice and Traversal Trial. Both builds are unsigned. On Windows x64, extract the ZIP and keep `Vagrant.exe` and `Vagrant.pck` together. On macOS, extract the ZIP and open `Vagrant.app`. The universal build supports Apple silicon and Intel Macs.
 
@@ -106,7 +106,7 @@ Your first Agent kill lets you evolve your gun. Pick one of two forms and keep i
 
 Skitterers leap at low flyers and Striders charge into the air, so keep changing direction. Hover refills slowly here. Grapple strikes, slingshots, wall skims and dive slides load 30% of your magazine and cancel a reload. Chain different tricks within 2.5 seconds to load up to 60%.
 
-The demo shows the game's AI pilot in Wave 2. In a development build, press **F9** on the title screen or select **AI Pilot**. **Pilot skill** controls aiming and movement. Choose **Enemy difficulty** (Clearance Tier), **Wave goal** and **Seed**, then select **Watch run**. **Experienced** and **Save recording** are on by default. Press **Space** to pause, **H** to hide the pilot display or **Esc** to stop and return to the recordings. See the [Loitering pilot guide](docs/arena-pilot.md) for playback, statistics and video export.
+The game's AI pilot plays in the trailer and in the older [Wave 2 demo](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/wave-arena.mp4). In a development build, press **F9** on the title screen or select **AI Pilot**. **Pilot skill** controls aiming and movement. Choose **Enemy difficulty** (Clearance Tier), **Wave goal** and **Seed**, then select **Watch run**. **Experienced** and **Save recording** are on by default. Press **Space** to pause, **H** to hide the pilot display or **Esc** to stop and return to the recordings. See the [Loitering pilot guide](docs/arena-pilot.md) for playback, statistics and video export.
 
 **Free Practice** has no timer. Enemy attacks start over the far combat deck. Turn off **Enemy attacks** to practice across the entire arena with passive targets. You can also enable invulnerability, unlimited ammunition, unlimited hover and immediate enemy respawns. Choose the squad under **Encounter**: **Full Triad** (default), **Strider (Solo)**, **Kestrel (Solo)**, **Warden (Solo)** or **Crossfire Squad** (one Strider, two Kestrels and one Warden). **Clearance Tier** runs from **Tier 0 · Standard** to **Tier 5 · Vagrant Protocol**. Higher tiers shorten windups and recoveries, track faster, shorten your hit protection and add one upgrade per enemy. Changing either list rebuilds the squad when you resume. After the last enemy falls, the squad returns after 1.2 seconds, or on the next tick with immediate respawns. Select **Reset targets** to restore all targets without moving your character.
 

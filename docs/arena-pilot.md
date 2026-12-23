@@ -1,6 +1,6 @@
 # Loitering pilot and replay
 
-The [Wave Arena demo](../README.md#vagrant) shows the AI pilot in Wave 2. The pilot runs only when you start it from the developer menu or the command line.
+The [Wave Arena demo](wave-arena.mp4) shows the AI pilot in Wave 2. The pilot runs only when you start it from the developer menu or the command line.
 
 ## Watch in the game
 
