@@ -6,7 +6,7 @@ Vagrant is a third-person movement shooter. Swing above the machines in Loiterin
 
 [Download Vagrant for Windows or macOS](https://github.com/AriaTofighi/Vagrant/releases/latest) · [Watch the trailer with sound (MP4)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/trailer.mp4) · [Build from source](#build-from-source)
 
-**[v0.3.0](https://github.com/AriaTofighi/Vagrant/releases/tag/v0.3.0)** includes the full Agent hunt, solo or in online co-op, along with Ten waves, Free Practice and Traversal Trial. Both builds are unsigned. On Windows x64, extract the ZIP and keep `Vagrant.exe` and `Vagrant.pck` together. On macOS, extract the ZIP and open `Vagrant.app`. The universal build supports Apple silicon and Intel Macs.
+**[v0.3.0](https://github.com/AriaTofighi/Vagrant/releases/tag/v0.3.0)** includes the full Agent hunt, solo or in online co-op, along with Free Practice and Traversal Trial. Both builds are unsigned. On Windows x64, extract the ZIP and keep `Vagrant.exe` and `Vagrant.pck` together. On macOS, extract the ZIP and open `Vagrant.app`. The universal build supports Apple silicon and Intel Macs.
 
 **The hunt** — Clear three waves in each Space, bring down the Agent that answers, and build a loadout on the way to the Landlord in the fifth. Play solo or with up to three friends online. The full run and co-op are built but not yet tuned by play. See the [roadmap](ROADMAP.md).
 
