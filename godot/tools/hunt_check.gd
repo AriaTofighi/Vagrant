@@ -1080,6 +1080,7 @@ func check_rings() -> void:
 	var out: Vector3 = bell.global_position.slide(Vector3.UP).normalized()
 	p.position = bell.global_position.slide(Vector3.UP) - out * 22.0 + Vector3.UP * 0.02
 	p.reset_physics_interpolation()
+	p.hook.strike_ready = false
 	for i in 60:
 		var look: Vector3 = (bell.global_position - game.cam.global_position).normalized()
 		game.cam.yaw = atan2(-look.x, -look.z)
@@ -1091,4 +1092,5 @@ func check_rings() -> void:
 		game.step_local(cmd, DT)
 		await physics_frame
 	expect(not bell.charged and p.hook.active, "hooking a bell rings it, and it holds the swing")
+	expect(p.hook.strike_ready, "and earns a grapple strike")
 	finished += 1
