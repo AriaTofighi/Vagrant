@@ -22,7 +22,7 @@ var marker_height := 3.2
 var is_fodder := false
 # Salvage this enemy drops during a run, by ID.
 var cargo := ""
-# Wave Arena enemies also chase players who stay in the air.
+# Loitering enemies also chase players who stay in the air.
 var hunts_air := false
 var threat_label := ""
 var threat_urgent := false
@@ -32,6 +32,7 @@ var awake := false
 var timer := 0.0
 var facing := Vector3.FORWARD
 var obstacles: Array[AABB] = []
+var diagonal_limit := INF
 # Extra corner clearance when routing around cover.
 var chase_clearance := .45
 var _torso: CollisionShape3D
@@ -141,7 +142,20 @@ func inside_arena(point: Vector3, inset := 1.5) -> Vector3:
 	var high := arena_bounds.end
 	point.x = clampf(point.x, low.x + inset, high.x - inset)
 	point.z = clampf(point.z, low.z + inset, high.z - inset)
+	var beyond := absf(point.x) + absf(point.z) - diagonal_limit + inset * sqrt(2.0)
+	if beyond > 0.0:
+		point.x -= signf(point.x) * beyond * 0.5
+		point.z -= signf(point.z) * beyond * 0.5
 	return point
+
+# Keep low orbits over the basin. Follow a climb partway and let machines
+# descend from high reinforcement pads under their own acceleration.
+func flight_base(target_y: float) -> float:
+	var floor_y := arena_bounds.position.y
+	return floor_y + clampf((target_y - floor_y) * 0.65, 0.0, 20.0) if hunts_air else floor_y
+
+func flight_ceiling(normal_height: float) -> float:
+	return arena_bounds.position.y + normal_height + (20.0 if hunts_air else 0.0)
 
 func closest(players: Array[Walker]) -> Walker:
 	var best: Walker

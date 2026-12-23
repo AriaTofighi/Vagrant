@@ -314,7 +314,7 @@ func _pick_vantage(victim: Walker) -> void:
 	for attempt in 10:
 		var quadrant := (here + 1 + _rng.randi_range(0, 2)) % 4
 		var angle := (quadrant + _rng.randf_range(0.1, 0.9)) * PI * 0.5
-		var altitude := arena_bounds.position.y + _rng.randf_range(VANTAGE_LOW, VANTAGE_HIGH)
+		var altitude := flight_base(center.y) + _rng.randf_range(VANTAGE_LOW, VANTAGE_HIGH)
 		var distance := _rng.randf_range(VANTAGE_NEAR, VANTAGE_FAR)
 		var rise := altitude - victim.chest().y
 		var reach := sqrt(maxf(distance * distance - rise * rise, 16.0))
@@ -385,7 +385,7 @@ func _clear_spawn(point: Vector3) -> Vector3:
 func _clamp_envelope(point: Vector3) -> Vector3:
 	point = inside_arena(point, INSET)
 	var deck := arena_bounds.position.y
-	point.y = clampf(point.y, deck + LOW_ALTITUDE, deck + HIGH_ALTITUDE)
+	point.y = clampf(point.y, deck + LOW_ALTITUDE, flight_ceiling(HIGH_ALTITUDE))
 	return point
 
 # True while drifting this way stays inside the envelope for another 2 m.

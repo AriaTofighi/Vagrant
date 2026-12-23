@@ -64,7 +64,7 @@ Streamline two overlapping movement systems before building enemies so every inp
    - Tick `ground_dash_cooldown = maxf(0.0, ground_dash_cooldown - dt)` every physics step in `step()`.
 3. **Triggering Dash in `step()`:**
    - Allow `request_dash` when:
-     - **Airborne:** `cmd.dash_pressed and not grounded and not mantling and dash_ready` (consumes `dash_ready = false`, detaches/disarms hook, allows upward `dash_climb` when looking up).
+     - **Airborne:** `cmd.dash_pressed and not grounded and not mantling and dash_ready` (consumes `dash_ready = false`, boosts along the swing arc when attached, otherwise cancels hook flight and allows upward `dash_climb` when looking up).
      - **Grounded:** `cmd.dash_pressed and grounded and not mantling and ground_dash_cooldown <= 0.000001 and can_stand()` (sets `ground_dash_cooldown = motion.ground_dash_cooldown`, sets `dash_grounded = true`, keeps `dash_climb = 0.0` so ground dashes always stay flat along the deck, does **not** consume air `dash_ready`).
    - **Physics during a Ground Dash (`mode == Mode.DASH` and `grounded`):**
      - On `dash_started`: compute `dash_direction` from `wish.normalized()` (or camera forward if neutral), set `dash_time = motion.dash_duration`, `entry = maxf(motion.dash_speed, _dash_carry(flat, dash_direction, motion))`, `_dash_excess = maxf(0.0, entry - maxf(dash_exit, carried))`, `flat = dash_direction * entry`. Do **not** add upward `velocity.y` lift while grounded (keep floor snap intact!).

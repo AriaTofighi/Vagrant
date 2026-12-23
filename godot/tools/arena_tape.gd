@@ -18,6 +18,9 @@ var variation: int
 var ticks: int
 
 func record(path: String, level: int, waves: int, style: int) -> bool:
+	tier = level
+	goal = waves
+	variation = style
 	file = FileAccess.open(path, FileAccess.WRITE)
 	if not file:
 		return false
@@ -26,7 +29,7 @@ func record(path: String, level: int, waves: int, style: int) -> bool:
 	file.store_32(waves)
 	file.store_64(style)
 	file.store_32(0)
-	return true
+	return file.get_position() == HEADER and file.get_error() == OK
 
 func open_replay(path: String) -> bool:
 	file = FileAccess.open(path, FileAccess.READ)
@@ -38,7 +41,7 @@ func open_replay(path: String) -> bool:
 	ticks = file.get_32()
 	@warning_ignore("integer_division")
 	var expected := HEADER + ticks * 19 + (ticks / 120) * 4
-	return tier <= 5 and goal > 0 and ticks > 0 and file.get_length() == expected
+	return tier <= 5 and goal > 0 and goal <= 10 and ticks > 0 and file.get_length() == expected
 
 func write(cmd: Command, mouse: Vector2) -> void:
 	file.store_float(mouse.x)
@@ -53,7 +56,7 @@ func write(cmd: Command, mouse: Vector2) -> void:
 
 func read(game) -> Command:
 	var cmd := Command.new()
-	game.cam.look(Vector2(file.get_float(), file.get_float()), game.tune)
+	var mouse := Vector2(file.get_float(), file.get_float())
 	cmd.move = Vector2(file.get_float(), file.get_float())
 	var mask := file.get_16()
 	for i in ACTIONS.size():
@@ -61,10 +64,20 @@ func read(game) -> Command:
 	var picks := file.get_8()
 	cmd.weapon_slot = picks & 15
 	cmd.choice = picks >> 4
+	if not mouse.is_finite() or not cmd.move.is_finite() or cmd.move.length_squared() > 1.001 \
+			or cmd.weapon_slot > 2 or cmd.choice > 3 or mask >> ACTIONS.size() != 0:
+		return null
+	game.cam.look(mouse, game.tune)
 	return cmd
 
-func close(recorded: int) -> void:
+func close(recorded: int) -> bool:
+	var ok := file.get_error() == OK
 	if recorded:
+		@warning_ignore("integer_division")
+		ok = ok and file.get_position() == HEADER + recorded * 19 + (recorded / 120) * 4
 		file.seek(HEADER - 4)
 		file.store_32(recorded)
+		file.flush()
+		ok = ok and file.get_error() == OK
 	file.close()
+	return ok

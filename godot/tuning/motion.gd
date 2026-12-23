@@ -15,6 +15,7 @@ extends Resource
 @export var acceleration := 13.3 / 0.15
 @export var brake := 100.0
 @export var dash_speed := 33.75
+@export var swing_dash_impulse := 16.0
 @export var dash_carry_speed := 28.5
 @export_range(0.0, 1.0, 0.01) var dash_side_carry := 0.88
 @export var dash_duration := 0.17

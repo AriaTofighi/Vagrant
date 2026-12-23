@@ -16,7 +16,7 @@ A full run has five Spaces and should take 20–30 minutes. Each Space is named 
 
 | # | Space | What it asks of you (proposal) |
 | --- | --- | --- |
-| 1 | **Loitering** | Learn the hunt. Wide islands, forgiving falls, and Agents who open their attacks one at a time. |
+| 1 | **Loitering** | Learn the hunt. A central bowl, terraced climbs, high grapple routes and Agents who open their attacks one at a time. |
 | 2 | **Trespass** | Cross ground that someone is watching. Long sightlines, with a hidden route underneath. |
 | 3 | **Breaking In** | Go down. Terraces around a deep shaft, with fights above and below you. |
 | 4 | **Resisting** | Hold your nerve. Tight routes, moving cover and the hardest mix of Agents. |
@@ -26,7 +26,7 @@ A full run has five Spaces and should take 20–30 minutes. Each Space is named 
 
 Agents are the mini-bosses. Each of the first four Spaces has three, all present from the start.
 
-- **They are named elites.** Each Agent is a larger version of an enemy you already know, with its own silhouette and extra attacks. Wave Arena teaches you the basics.
+- **They are named elites.** Each Agent is a larger version of an enemy you already know, with its own silhouette and extra attacks. Loitering teaches you the basics.
 - **Survivors get stronger.** Each kill gives the Agents still standing one new attack. The one you leave for last is the hardest, so the order is a real decision.
 - **You see it coming.** The HUD shows the salvage each Agent carries and the attack it will gain if you leave it standing.
 - **Only Agents count.** Regular enemies add pressure, but you never have to hunt down stragglers to finish a Space.
@@ -128,14 +128,15 @@ Each milestone ends with something playable. Move on when its question has a goo
 - [x] Grapple, dash, slide, dive, hover, wall skims and mantles
 - [x] Carbine and shotgun
 - [x] Skitterer, Weaver, Strider, Kestrel and Warden
-- [x] Wave Arena, Free Practice and Traversal Trial
+- [x] Loitering, Free Practice and Traversal Trial
 - [ ] Finish the open checks listed in the [README](README.md#open-work-for-milestone-1)
 
-### 2 · Wave Arena run — built, ready to playtest
+### 2 · Loitering run — built, ready to playtest
 
-**Do upgrades make you want one more run?** Test this in the arena we already have, before building new levels.
+**Do upgrades make you want one more run?** Loitering is the first playable Space. The ten-wave run uses its basin, terraces and wall-jump lanes.
 
 - [x] Make the air dangerous. Reduce the hover refund on kills, and let Skitterers and Striders reach low flyers.
+- [x] Prototype Momentum. Speed, tricks and close kills raise damage, and close kills heal.
 - [x] Make tricks pay. Slingshots, wall skims and dive slides load part of the magazine, and chains pay more.
 - [x] Shorten waves to 60–90 seconds, give each a theme, and reduce Warden health.
 - [x] Offer one of three upgrades at the start and after Waves 2, 4, 6 and 8, using the ten above.
@@ -147,11 +148,11 @@ Each milestone ends with something playable. Move on when its question has a goo
 
 **Done when** players can say how an upgrade changed the way they moved, and start another run without being asked.
 
-### 3 · Loitering
+### 3 · Loitering agent hunt
 
 **Is hunting three Agents fun in one Space?**
 
-- [ ] Block out the level with simple shapes. Every Agent has at least two approaches, and no single perch covers all three.
+- [ ] Adapt the terraces and basin for three Agent encounters. Every Agent has at least two approaches, and no single perch covers all three.
 - [ ] Add The Witness and The Turnkey alongside The Constable.
 - [ ] Give survivors a new attack after each kill. Show it on the HUD beside the salvage each Agent carries.
 - [ ] Add safe recovery from falls.
@@ -202,8 +203,8 @@ Keep earlier milestones ready for this. Gameplay runs on fixed 120 Hz steps from
 
 ## Open questions
 
-- **Is 17 the right number?** Five upgrades and 12 pieces of salvage is a first guess. Wave Arena will show whether builds come together too slowly or get lost in the noise.
+- **Is 17 the right number?** Five upgrades and 12 pieces of salvage is a first guess. Loitering will show whether builds come together too slowly or get lost in the noise.
 - **What is the Landlord fight?** One boss with three phases, or a boss backed by two Agents?
-- **Can you grapple enemies?** It could give the hook a role in combat, but it is a big change. Try it in Wave Arena before deciding.
+- **Can you grapple enemies?** It could give the hook a role in combat, but it is a big change. Try it in Loitering before deciding.
 - **Does the vagrant answer back?** The Landlord talks. The vagrant could stay silent or reply.
 - **Names.** The Agents, upgrades and salvage have working names. Keep them for now and revisit them during playtests.

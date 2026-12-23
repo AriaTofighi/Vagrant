@@ -3,6 +3,7 @@ extends Node
 const Practice = preload("res://practice.gd")
 const Benchmark = preload("res://tools/benchmark.gd")
 const Results = preload("res://ui/benchmark_results.gd")
+const PilotViewer = preload("res://ui/pilot_viewer.gd")
 
 var play := Practice.new()
 var run: Benchmark
@@ -14,6 +15,10 @@ var cancelled := false
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(play)
+	if Practice.MainMenu.developer_tools():
+		var viewer := PilotViewer.new(play)
+		add_child(viewer)
+		play.home.pilot_requested.connect(viewer.open)
 	play.menu.benchmark_requested.connect(start_benchmark, CONNECT_DEFERRED)
 	set_process(false)
 	set_physics_process(false)

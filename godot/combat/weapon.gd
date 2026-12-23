@@ -20,6 +20,10 @@ const PELLET_DAMAGE := 17
 const FULL_RANGE := 15.0
 const FAR_RANGE := 32.0
 const FAR_SCALE := .20
+# Loitering weakens distant carbine fire. Free Practice keeps it flat.
+const CARBINE_FULL_RANGE := 35.0
+const CARBINE_FAR_RANGE := 80.0
+const CARBINE_FAR_SCALE := .40
 const CAPACITY: Array[int] = [30, 6]
 const MAG_TIME := 1.5
 const SHELL_TIME := .52
@@ -65,6 +69,7 @@ var capacities: Array[int] = CAPACITY.duplicate()
 var haste := 1.0
 var handling := 1.0
 var damage_scale := 1.0
+var carbine_falloff := false
 var _magazines: Array[int] = CAPACITY.duplicate()
 var unlimited := false:
 	set(enabled):
@@ -164,10 +169,10 @@ func _equip(next: Kind) -> void:
 	obstructed = false
 	focus = null
 
-func reset() -> void:
+func reset(initial: Kind = Kind.CARBINE) -> void:
 	cues.clear()
 	_magazines = capacities.duplicate()
-	_equip(Kind.CARBINE)
+	_equip(initial)
 	switch_left = 0.0
 	_cooldowns.fill(0.0)
 	_needs_chamber = false
@@ -320,6 +325,9 @@ func record(shot: Shot, impact: Impact, eye: Vector3, tune: Setup) -> void:
 	if kind == Kind.SHOTGUN:
 		var falloff := smoothstep(FULL_RANGE, FAR_RANGE, eye.distance_to(impact.point))
 		impact.damage = PELLET_DAMAGE * lerpf(1.0, FAR_SCALE, falloff)
+	elif carbine_falloff:
+		var falloff := smoothstep(CARBINE_FULL_RANGE, CARBINE_FAR_RANGE, eye.distance_to(impact.point))
+		impact.damage *= lerpf(1.0, CARBINE_FAR_SCALE, falloff)
 	impact.damage *= damage_scale
 	match impact.zone:
 		Zone.CORE:

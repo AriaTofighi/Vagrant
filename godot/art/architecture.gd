@@ -12,6 +12,7 @@ const DECK_END_PANEL_DEPTH := .18
 
 # Build each repeated assembly once. All its finishes share one draw.
 var _material := ShaderMaterial.new()
+var muted := false
 var _placements := {}
 var _meshes := {}
 var _points := PackedVector3Array()
@@ -83,6 +84,12 @@ func _block(at: Vector3, size: Vector3, paint: Color, bevel: float, taper := 0.0
 		BRASS: properties = Vector2(.31, .67)
 		AMBER: glow = 1.55
 		LENS: glow = 2.35
+	if muted:
+		match paint:
+			BRASS: paint = Color("917a72")
+			AMBER: paint = Color("b78c80")
+			LENS: paint = Color("d4ccbf")
+		glow = 0.0
 	var linear := paint.srgb_to_linear()
 	var half_size := size * .5
 	var cut := minf(bevel, half_size[half_size.min_axis_index()] * .85)
@@ -242,9 +249,51 @@ func slide_frame(at: Vector3) -> void:
 		_block(Vector3(x, 1.70, 0), Vector3(.37, .77, 2.61), SHALE, .065)
 	_bake("slide_frame")
 
+func suspended_socket(frame: Transform3D) -> void:
+	if not _place("suspended_socket", frame):
+		return
+	# A broad shoulder and recessed underside keep the catch readable from below.
+	_block(Vector3.UP * .19, Vector3(2.84, 1.42, 2.84), INK, .28)
+	_block(Vector3.UP * .84, Vector3(2.28, .48, 2.28), SHALE, .16)
+	_block(Vector3.DOWN * .61, Vector3(2.26, .89, 2.26), INK, .12)
+	for i in 4:
+		var axis := Vector3.FORWARD.rotated(Vector3.UP, i * PI * .5)
+		var size := Vector3(2.34, 1.18, .42) if i % 2 == 0 else Vector3(.42, 1.18, 2.34)
+		_block(axis * 1.29 + Vector3.UP * .18, size, IVORY, .13)
+		_block(axis * 1.32 + Vector3.DOWN * .54, size * Vector3(1, .095, 1), BRASS, .035)
+	_bake("suspended_socket")
+
+func climb_wall(body: StaticBody3D, size: Vector3) -> void:
+	# The spacing follows the roughly 2.5 m gain per kick.
+	var key := "climb_%s" % size
+	if not _place(key, body.transform):
+		return
+	var half := size * .5
+	_block(Vector3.DOWN * .12, size - Vector3.UP * .24, INK, .12)
+	_block(Vector3.UP * (half.y - .16), Vector3(size.x, .32, size.z), IVORY, .06)
+	_block(Vector3.UP * (half.y - .48), Vector3(size.x + .036, .13, size.z + .036), AMBER, .03)
+	var bays := roundi(size.z / 4.0)
+	var pitch := (size.z - .8) / bays
+	for side: int in [-1, 1]:
+		for i in bays:
+			var z := (i + .5 - bays * .5) * pitch
+			_block(Vector3(side * (half.x - .06), -.06, z), Vector3(.16, size.y - 1.48, pitch - .09), SHALE, .045)
+		for step in range(1, floori((size.y - .9) / 2.5) + 1):
+			var y := step * 2.5 - half.y
+			_block(Vector3(side * (half.x + .022), y, 0), Vector3(.032, .10, size.z - 2), LENS, .012)
+		# Bright bookends identify the entrances across the terrace.
+		var end := side * (half.z - .3)
+		_block(Vector3(0, -.07, end), Vector3(size.x + .08, size.y - 1.4, .66), IVORY, .08)
+		_block(Vector3(0, -.07, end + side * .32), Vector3(.74, size.y - 1.42, .12), INK, .042)
+		_block(Vector3(0, -.07, end + side * .38), Vector3(.16, size.y - 2.2, .046), LENS, .014)
+		_block(Vector3(side * (half.x - .32), half.y, 0), Vector3(.15, .024, size.z - .72), BRASS, .008)
+	_bake(key)
+
 func cover(body: StaticBody3D, size: Vector3) -> void:
+	cover_at(body.transform, size)
+
+func cover_at(frame: Transform3D, size: Vector3) -> void:
 	# Run the straps across the broad face, including east-facing bays.
-	var frame := body.transform
 	if size.x < size.z:
 		size = Vector3(size.z, size.y, size.x)
 		frame.basis = frame.basis * Basis(Vector3.UP, PI / 2)

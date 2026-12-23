@@ -15,13 +15,14 @@ signal enemy_spawned(enemy: Enemy)
 signal enemy_defeated(enemy: Enemy)
 
 const BEACON_POOL := 16
+const COUNTDOWN_SECONDS := 3.0
 const BREATHER_SECONDS := 2.5
 const WAVE_HEAL := 30
 const SECTOR_COUNT := 6
 # One idea per wave, sized for 60-90 seconds. "alive" caps how many can be
 # active or incoming together.
 const WAVES := [
-	{"name": "Welcome party", "alive": 9, "roster": {"SKITTERER": 20, "WEAVER": 7, "STRIDER": 2}},
+	{"name": "Loitering", "alive": 9, "roster": {"SKITTERER": 20, "WEAVER": 7, "STRIDER": 2}},
 	{"name": "Infestation", "alive": 14, "roster": {"SKITTERER": 42, "WEAVER": 6}},
 	{"name": "Neighbourhood watch", "alive": 11, "roster": {"KESTREL": 6, "WEAVER": 6, "SKITTERER": 20}},
 	{"name": "Stampede", "alive": 12, "roster": {"STRIDER": 8, "SKITTERER": 24}},
@@ -54,6 +55,7 @@ var run_seed := 0
 var cargo: Array[String] = []
 var total_kills := 0
 var remaining_in_wave := 0
+var preparation_left := 0.0
 var breather_left := 0.0
 var active := false
 var max_alive := 7
@@ -68,6 +70,7 @@ var _pending: Array[PendingSpawn] = []
 var _prune_queue: Array[Enemy] = []
 var _spawn_cd := 0.0
 var _sector_cursor := 0
+var _wave_drops := 0
 var _rng := RandomNumberGenerator.new()
 var _ring_mesh: TorusMesh
 var _pillar_mesh: BoxMesh
@@ -113,15 +116,21 @@ func _ready() -> void:
 
 		_pending.append(slot)
 
-func start(initial_wave := 1) -> void:
+func start(initial_wave := 1, overview_seconds := 0.0) -> void:
 	stop()
+	_sector_cursor = 0
 	total_kills = 0
 	wave = initial_wave - 1
 	active = true
-	_begin_next_wave()
+	_begin_next_wave(overview_seconds)
+
+# A player who takes over the camera early still gets all three beats.
+func skip_overview() -> void:
+	preparation_left = minf(preparation_left, COUNTDOWN_SECONDS)
 
 func stop() -> void:
 	active = false
+	preparation_left = 0.0
 	breather_left = 0.0
 	_queue.clear()
 	cargo.clear()
@@ -143,8 +152,10 @@ func pending_count() -> int:
 			count += 1
 	return count
 
-func _begin_next_wave() -> void:
+func _begin_next_wave(overview_seconds := 0.0) -> void:
 	wave += 1
+	_wave_drops = 0
+	preparation_left = overview_seconds + COUNTDOWN_SECONDS if wave == 1 else 0.0
 	_rng.seed = hash([wave, 9187, run_seed])
 	_queue = _build_roster(wave)
 	_spawn_cd = 0.0
@@ -169,6 +180,11 @@ func _build_roster(number: int) -> Array[String]:
 		if Catalog.is_agent(list[i]):
 			list.push_front(list.pop_at(i))
 			break
+	if number == 1:
+		# Show a ground pursuit before introducing the first projectile fan.
+		for id in ["WEAVER", "SKITTERER", "SKITTERER"]:
+			list.erase(id)
+			list.push_front(id)
 	return list
 
 # An Agent's death ends its wave. The remaining machines shut down.
@@ -186,9 +202,13 @@ func dismiss(fx: Effects) -> void:
 	live_enemies.clear()
 	_prune_queue.clear()
 
-func tick(dt: float, players: Array[Walker], fx: Effects) -> void:
+func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 	if not active:
 		return
+	if preparation_left > 0.0:
+		preparation_left = maxf(0.0, preparation_left - dt)
+		if preparation_left > 0.0:
+			return
 
 	# Clean up dead enemies deferred from previous tick so hit/death FX stay crisp.
 	if not _prune_queue.is_empty():
@@ -234,6 +254,14 @@ func tick(dt: float, players: Array[Walker], fx: Effects) -> void:
 			slot.pillar.scale = Vector3(lerpf(0.45, 1.15, progress), 1.0, lerpf(0.45, 1.15, progress))
 			slot.paint.albedo_color.a = lerpf(0.35, 0.92, progress)
 		if slot.remaining <= 0.0:
+			# A swing can carry the player across a beacon after it opens.
+			# Give the machine another full warning elsewhere instead of
+			# materializing it within striking distance.
+			var nearby := _primary_player(players)
+			if nearby and nearby.global_position.distance_squared_to(slot.position) < 100.0:
+				_queue.push_front(slot.archetype)
+				_hide_slot(slot)
+				continue
 			_materialize(slot, fx)
 
 	# Queue new telegraphed drop-ins when below the active cap.
@@ -241,16 +269,17 @@ func tick(dt: float, players: Array[Walker], fx: Effects) -> void:
 	var live_count := live_enemies.size() - _prune_queue.size()
 	var active_total := live_count + pending_count()
 	if not _queue.is_empty() and active_total < max_alive and _spawn_cd <= 0.0:
-		var burst := 2 if (live_count == 0 and _queue.size() >= 2 and active_total + 2 <= max_alive) else 1
+		# Pending arrivals count toward the pace even before a machine lands.
 		var focus := _primary_player(players)
-		for _i in range(burst):
-			if _queue.is_empty():
-				break
-			var next_kind: String = _queue.pop_front()
-			if not _open_beacon(next_kind, focus, fx):
-				_queue.push_front(next_kind)
-				break
-		_spawn_cd = 0.22 if live_count < 3 else _rng.randf_range(0.35, 0.75)
+		if _open_beacon(_queue[0], focus, fx, yaw):
+			_queue.pop_front()
+			_wave_drops += 1
+		if wave == 1 and _wave_drops <= 4:
+			_spawn_cd = 1.35
+		elif _wave_drops <= 3:
+			_spawn_cd = 0.75
+		else:
+			_spawn_cd = _rng.randf_range(0.4, 0.75)
 
 	remaining_in_wave = _queue.size() + pending_count() + maxi(0, live_enemies.size() - _prune_queue.size())
 
@@ -271,7 +300,7 @@ func _primary_player(players: Array[Walker]) -> Walker:
 			return walker
 	return null
 
-func _open_beacon(archetype: String, player: Walker, fx: Effects) -> bool:
+func _open_beacon(archetype: String, player: Walker, fx: Effects, yaw: float) -> bool:
 	var slot: PendingSpawn
 	for candidate in _pending:
 		if not candidate.active:
@@ -280,11 +309,12 @@ func _open_beacon(archetype: String, player: Walker, fx: Effects) -> bool:
 	if slot == null:
 		return false
 	var is_air := Catalog.is_flying(archetype)
-	var pos := _pick_spawn_position(is_air, player)
+	var opening := wave == 1 and _wave_drops < 4
+	slot.duration = maxf(Catalog.drop_time(archetype), 2.4 if opening else 1.4)
+	var pos := _pick_spawn_position(is_air, player, slot.duration, yaw, opening)
 	slot.archetype = archetype
 	slot.position = pos
 	slot.is_air = is_air
-	slot.duration = Catalog.drop_time(archetype)
 	slot.remaining = slot.duration
 	slot.active = true
 	if is_air:
@@ -306,11 +336,16 @@ func _open_beacon(archetype: String, player: Walker, fx: Effects) -> bool:
 		fx.audio.spatial("anchor", pos, -16, &"Enemies", 0.90 if Catalog.is_heavy(archetype) else 1.25)
 	return true
 
-func _pick_spawn_position(is_air: bool, player: Walker) -> Vector3:
+func _pick_spawn_position(is_air: bool, player: Walker, delay: float, yaw: float, opening: bool) -> Vector3:
 	var pool := air_points if is_air else ground_points
 	if pool.is_empty():
 		return Vector3(0, 14.0 if is_air else 0.02, -20.0)
 	var origin := player.global_position if player else Vector3.ZERO
+	# Keep the fight near the landing route during a fast swing. Limit the
+	# prediction because the player can turn before the beacon resolves.
+	var lead := (player.velocity.slide(Vector3.UP) * delay).limit_length(20.0) if player else Vector3.ZERO
+	var forward := Vector3.FORWARD.rotated(Vector3.UP, yaw)
+	var flank := forward.rotated(Vector3.UP, deg_to_rad(55.0 if _wave_drops % 2 == 0 else -55.0))
 	var sector := _sector_cursor % SECTOR_COUNT
 	_sector_cursor += 1
 	var best := pool[0]
@@ -321,22 +356,27 @@ func _pick_spawn_position(is_air: bool, player: Walker) -> Vector3:
 		var dist := flat.length()
 		var angle := fposmod(atan2(flat.x, flat.z), TAU)
 		var pt_sector := floori(angle / (TAU / float(SECTOR_COUNT))) % SECTOR_COUNT
-		var score := 0.0
-		# Prefer 18-52 m ring; fall back cleanly to >=12 m if crowded.
-		if dist >= 18.0 and dist <= 52.0:
-			score += 20.0
-		elif dist >= 12.0:
-			score += 8.0
-		else:
-			score -= 25.0
-		# Rotate preferred sector around the player to create exciting pincers.
-		if pt_sector == sector:
-			score += 12.0
-		elif absi(pt_sector - sector) == 1 or absi(pt_sector - sector) == SECTOR_COUNT - 1:
-			score += 4.0
-		# Keep beacons spaced at least 4 m apart.
+		var bearing := flat.normalized()
+		var arrival := (flat - lead).length()
+		var score := -absf(arrival - (48.0 if opening else 36.0)) * 0.45
+		score -= maxf(0.0, dist - 60.0)
+		if minf(dist, arrival) < (32.0 if opening else 19.0):
+			score -= 60.0
+		# Alternate visible flanks without dropping into the player's sightline.
+		if opening:
+			score += 24.0 * bearing.dot(flank)
+		elif pt_sector == sector:
+			score += 9.0
+		elif absi(pt_sector - sector) in [1, SECTOR_COUNT - 1]:
+			score += 3.0
+		if bearing.dot(forward) > 0.92:
+			score -= 15.0
+		# Separate active beacons and avoid stacking a new drop on a live group.
+		for enemy in live_enemies:
+			if is_instance_valid(enemy) and enemy.hp > 0 and enemy.position.distance_squared_to(pt) < 100.0:
+				score -= 12.0
 		for other in _pending:
-			if other.active and other.position.distance_squared_to(pt) < 16.0:
+			if other.active and other.position.distance_squared_to(pt) < 196.0:
 				score -= 30.0
 		# Slight jitter so repeated waves feel organic.
 		score += _rng.randf_range(0.0, 2.5)

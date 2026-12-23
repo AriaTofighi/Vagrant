@@ -1,0 +1,185 @@
+extends RefCounted
+
+# One input stream, shared by the command line, renderer and in-game viewer.
+const Practice = preload("res://practice.gd")
+const Pilot = preload("res://tools/arena_pilot.gd")
+const Aim = preload("res://tools/pilot_aim.gd")
+const Skill = preload("res://tools/pilot_skill.gd")
+const Tape = preload("res://tools/arena_tape.gd")
+const Weapon = preload("res://combat/weapon.gd")
+const Command = preload("res://player/command.gd")
+const HZ := 120
+const CLEARED := "Cleared"
+const LOST := "Defeated"
+const STALLED := "Stalled"
+const STOPPED := "Stopped"
+const DIVERGED := "Replay mismatch"
+const WRITE_ERROR := "Recording failed"
+
+var game: Practice
+var pilot: Pilot
+var tape := Tape.new()
+var profile := Skill.DEFAULT
+var replay := false
+var ticks := 0
+var shots := 0
+var hits := 0
+var damage := 0
+var total := 0
+var result := ""
+var stats := {}
+var _last_kill := 0
+var _cleared_at := -1
+var _sling_until := -1
+var _path := ""
+var _expected := {}
+
+func record(base: String, style: String, variation: int, goal: int, tier: int, save: bool) -> bool:
+	if style not in Skill.PROFILES or goal < 1 or goal > 10 or tier < 0 or tier > 5:
+		return false
+	profile = style
+	if save:
+		if FileAccess.file_exists(base + ".bin") or FileAccess.file_exists(base + ".json"):
+			return false
+		_path = base
+		return tape.record(base + ".bin", tier, goal, variation)
+	tape.variation = variation
+	tape.goal = goal
+	tape.tier = tier
+	return true
+
+static func metadata(base: String) -> Dictionary:
+	if FileAccess.file_exists(base + ".json"):
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(base + ".json"))
+		if parsed is Dictionary:
+			return parsed
+	return {}
+
+func playback(base: String) -> bool:
+	replay = true
+	if not tape.open_replay(base + ".bin"):
+		return false
+	_expected = metadata(base)
+	profile = str(_expected.get("profile", "Recorded"))
+	return true
+
+func begin(world: Practice) -> void:
+	game = world
+	game.set_physics_process(false)
+	game.set_process_input(false)
+	game.menu.select_mode(Practice.Pause.PracticeMode.ARENA)
+	game.menu.practice_tier = tape.tier
+	game.run_seed = tape.variation
+	game.reset()
+	game.cam.update_fov(game.tune)
+	game.shot_fired.connect(_on_shot)
+	if not replay:
+		pilot = Pilot.new(game, tape.variation, profile)
+
+func _count(key: String, hit: bool) -> void:
+	if not stats.has(key):
+		stats[key] = {"shots": 0, "hits": 0}
+	stats[key].shots += 1
+	stats[key].hits += int(hit)
+
+func _on_shot(shot: Weapon.Shot) -> void:
+	var hit := not shot.hits.is_empty()
+	shots += 1
+	hits += int(hit)
+	var p := game.player
+	var weapon := "Shotgun" if game.weapon.kind == Weapon.Kind.SHOTGUN else "Carbine"
+	var move := p.movement_label()
+	if p.hook.timed_release or ticks < _sling_until:
+		move = "Slingshot"
+	elif p.hook.taut:
+		move = "Swing"
+	_count(weapon, hit)
+	_count(weapon + "/" + move, hit)
+	if pilot and pilot.aim:
+		_count(weapon + "/" + str(Aim.Attention.keys()[pilot.aim.attention]), hit)
+
+func _checkpoint() -> int:
+	var p := game.player
+	return hash([p.position, p.velocity, p.health, total, game.wave_spawner.wave, shots, hits])
+
+func step(dt: float) -> Command:
+	var cmd := tape.read(game) if replay else pilot.act()
+	if not cmd:
+		result = DIVERGED
+		return Command.new()
+	if not replay and tape.file:
+		tape.write(cmd, pilot.mouse)
+	game.step_local(cmd, dt)
+	ticks += 1
+	var waves := game.wave_spawner
+	if game.player.hook.timed_release:
+		_sling_until = ticks + 40
+	damage = game.run.damage_taken
+	if total != waves.total_kills or game.run.state == game.run.State.CHOOSING:
+		_last_kill = ticks
+	total = waves.total_kills
+	if tape.file and ticks % HZ == 0:
+		if replay:
+			if tape.file.get_32() != _checkpoint():
+				result = DIVERGED
+		else:
+			tape.file.store_32(_checkpoint())
+	if tape.file and tape.file.get_error() != OK:
+		result = DIVERGED if replay else WRITE_ERROR
+	if result != "":
+		return cmd
+	# Old recordings can have a longer outro. Replay exactly the recorded
+	# number of ticks, including deliberate stops and the last partial second.
+	var interim_goal := tape.goal < waves.FINAL_WAVE and waves.wave >= tape.goal and waves.breather_left > 0.0
+	if interim_goal or game.run.state == game.run.State.WON:
+		if _cleared_at < 0:
+			_cleared_at = ticks
+	if replay and ticks < tape.ticks:
+		return cmd
+	if replay and _expected.has("checkpoint") and str(_expected.checkpoint) != str(_checkpoint()):
+		result = DIVERGED
+	elif game.run.state == game.run.State.LOST:
+		result = LOST
+	elif _cleared_at >= 0 and ticks - _cleared_at >= HZ:
+		result = CLEARED
+	elif ticks - _last_kill > HZ * 60:
+		result = STALLED
+	elif replay:
+		result = STOPPED
+	if replay and _expected.has("outcome") and result != _expected.outcome:
+		result = DIVERGED
+	return cmd
+
+func summary() -> Dictionary:
+	return {"profile": profile, "seed": str(tape.variation), "tier": tape.tier, "goal": tape.goal,
+			"wave": game.wave_spawner.wave, "ticks": ticks, "outcome": result, "kills": total,
+			"damage": damage, "shots": shots, "hits": hits, "stats": stats,
+			"checkpoint": str(_checkpoint()), "version": ProjectSettings.get_setting("application/config/version")}
+
+func finish() -> bool:
+	game.shot_fired.disconnect(_on_shot)
+	if result.is_empty():
+		result = STOPPED
+	if not tape.file:
+		return true
+	if not tape.close(0 if replay else ticks):
+		return false
+	if replay:
+		return true
+	if ticks == 0 or result == WRITE_ERROR:
+		return false
+	var info := FileAccess.open(_path + ".json", FileAccess.WRITE)
+	if not info:
+		return false
+	var ok := info.store_string(JSON.stringify(summary(), "\t"))
+	info.flush()
+	ok = ok and info.get_error() == OK
+	info.close()
+	return ok
+
+func dispose() -> void:
+	game.fx.audio.clear()
+	# The arena detached these nodes when it replaced the course.
+	game.course.free()
+	game.range_root.free()
+	game.queue_free()

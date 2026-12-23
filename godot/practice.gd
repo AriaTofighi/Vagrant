@@ -40,6 +40,7 @@ var run: ArenaRun = null
 var screen := RunScreen.new()
 # Live runs draw a new seed. Tools set their own so a run can be repeated.
 var run_seed := 0
+var starting_weapon := Weapon.Kind.CARBINE
 var _choice := 0
 var range_root := Node3D.new()
 var _pad_homes: Array[Vector3] = []
@@ -171,6 +172,7 @@ func show_home() -> void:
 	hud.hide()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	home.preferred_mode = menu.practice_mode
+	home.configure_solo(menu)
 	home.show_main()
 	# Stage the launch deck without starting a trial or its clock.
 	close_trial()
@@ -181,7 +183,7 @@ func show_home() -> void:
 	stage.enter()
 	fade_in(1.1)
 
-# Best saved Wave Arena result, from the highest tier cleared.
+# Best saved Loitering result, from the highest tier cleared.
 func best_run() -> String:
 	var saved := Progression.new()
 	saved.load_data()
@@ -204,6 +206,10 @@ func _process(dt: float) -> void:
 		stage.advance(dt)
 
 func start_practice(index: int) -> void:
+	if index == Pause.PracticeMode.ARENA:
+		menu.practice_tier = home.difficulty.selected
+		menu.tier_choice.select(menu.practice_tier)
+		starting_weapon = Weapon.Kind.SHOTGUN if home.starting_weapon.selected == 1 else Weapon.Kind.CARBINE
 	menu.select_mode(index)
 	menu.save()
 	at_home = false
@@ -306,6 +312,7 @@ func _spawn_wave_enemy(archetype: String, at: Vector3) -> Enemy:
 		return null
 	var enemy := Catalog.create(archetype)
 	enemy.hunts_air = true
+	enemy.diagonal_limit = arena.ARENA_HALF + arena.RIM_STRAIGHT_HALF
 	add_enemy(enemy, at, arena.combat_arena_bounds(), arena.chase_obstacles)
 	var arena_hp := Catalog.arena_hp(archetype)
 	if arena_hp > 0:
@@ -446,6 +453,7 @@ func close_settings(to_main := false) -> void:
 		return
 	if at_home:
 		home.preferred_mode = menu.practice_mode
+		home.configure_solo(menu)
 		home.show_main(true)
 		return
 	hud.show()
@@ -610,8 +618,8 @@ func reset() -> void:
 	else:
 		apply_settings()
 	reset_view()
-	weapon.reset()
-	model.equip(false)
+	weapon.reset(starting_weapon if use_arena else Weapon.Kind.CARBINE)
+	model.equip(weapon.kind == Weapon.Kind.SHOTGUN)
 	for pad in pads:
 		pad.set_occupied(false)
 	model.stride = 0.0
@@ -709,7 +717,8 @@ func step_local(cmd: Command, dt: float) -> void:
 		_preview_delay = 0.45
 	if player.hook.launched:
 		fx.audio.play("hook")
-	if (player.dash_started and not player.dash_grounded) or (player.mantling and cmd.hook) or player.hook.missed:
+	var free_dash := player.dash_started and not player.dash_grounded and not player.hook.active
+	if free_dash or (player.mantling and cmd.hook) or player.hook.missed:
 		controls.cancel_hook()
 	if player.hover_ended or player.is_on_floor() or player.diving or player.mantling:
 		controls.cancel_hover()
@@ -762,7 +771,7 @@ func step_local(cmd: Command, dt: float) -> void:
 	if _combat_active:
 		director.tick(dt)
 		if wave_spawner != null:
-			wave_spawner.tick(dt, players, fx)
+			wave_spawner.tick(dt, players, fx, cmd.yaw)
 	for enemy in targets:
 		if not enemy.is_inside_tree():
 			continue
@@ -834,6 +843,8 @@ func present_movement(cmd: Command, dt: float) -> void:
 	elif player.hover_ended and player.hover_charge <= 0.0:
 		fx.audio.play("release", -18, &"Movement", 0.72)
 	cam.follow(player, cmd.zoom, tune, dt)
+	if run:
+		run.present_arrival(cmd, dt)
 	var stride := model.stride
 	pose_local(dt, weapon.wants_fire(cmd), cmd.zoom)
 	var foot := floori(model.stride / PI)

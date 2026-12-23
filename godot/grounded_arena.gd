@@ -1,22 +1,23 @@
 extends Node3D
 
-# Grounded 148 x 148 m sculpted valley/bowl combat arena with no void pits.
-# Keeps a wide paved central basin for fast kiting, four gentle downhill-slide
-# ramps up to elevated perimeter terraces, angled octagonal wall-kick rims,
-# tactical cover, and a dense overhead grapple canopy tethered to tall pylons.
+# Loitering. A continuous bowl for fast crossings and wide turns.
+# Climb walls and sheltered approaches occupy the outside of the circuit.
 const Kit = preload("res://art/kit.gd")
 const Architecture = preload("res://art/architecture.gd")
 const Dawn = preload("res://art/dawn.gdshader")
 const DeckSurface = preload("res://art/deck.gdshader")
+const Stencil = preload("res://art/fonts/ChakraPetch-Bold.ttf")
+const COMPASS := ["N", "W", "S", "E"]
 
-const ARENA_HALF := 74.0
-const BASIN_HALF := 32.0
-const RAMP_HALF_WIDTH := 14.0
-const RAMP_RUN := 16.0
+const ARENA_HALF := 112.0
+const RIM_STRAIGHT_HALF := 76.0
+const CLIMB_GAP := 5.2
+const BASIN_RADIUS := 40.0
+const BANK_WIDTH := 20.0
 const TERRACE_Y := 4.5
-const RIM_HEIGHT := 9.0
-const MAP_START := Vector2(-80.0, -80.0)
-const MAP_SIZE := Vector2(160.0, 160.0)
+const RIM_HEIGHT := 3.4
+const MAP_START := Vector2(-120, -120)
+const MAP_SIZE := Vector2(240, 240)
 const TEXELS := 4
 
 var architecture := Architecture.new()
@@ -32,32 +33,47 @@ var swing_points: Dictionary[Vector3, int] = {}
 var chase_obstacles: Array[AABB] = []
 var ground_spawn_points: Array[Vector3] = []
 var air_spawn_points: Array[Vector3] = []
+# Local X runs across the gap, local -Z follows the lane.
+var climb_lanes: Array[Transform3D] = []
 var _arch_id := 0
 var _horizon_groups := {}
 var _rng := RandomNumberGenerator.new()
+var _projection_surfaces: Array[GeometryInstance3D] = []
 
 func _ready() -> void:
 	_rng.seed = 4219
 	_setup_atmosphere()
 	paving.shader = DeckSurface
+	paving.set_shader_parameter("bowl", true)
+	architecture.muted = true
 	occlusion.fill(Color.WHITE)
 	paving.set_shader_parameter("map_start", MAP_START)
 	paving.set_shader_parameter("map_size", MAP_SIZE)
 
-	_build_valley_floor()
-	_build_horizon_ridges()
-	_build_bowl_decks()
+	_build_bowl()
 	_build_perimeter_rim()
 	_build_tactical_cover()
+	_build_climbs()
 	_build_grapple_canopy()
 	_build_spawn_points()
 
 	architecture.finish(self)
+	# Only the playable structures participate in the arrival. Keep the
+	# landscape and sky stable to give the moving camera a fixed horizon.
+	for part in find_children("*", "GeometryInstance3D", true, false):
+		if part is MeshInstance3D or part is MultiMeshInstance3D:
+			_projection_surfaces.append(part)
+	_build_valley_floor()
+	_build_horizon_ridges()
 	_batch_horizon()
 	occlusion.generate_mipmaps()
 	paving.set_shader_parameter("occlusion_map", ImageTexture.create_from_image(occlusion))
 	occlusion = null
 	_drifting_dust()
+
+func set_projection(material: ShaderMaterial) -> void:
+	for part in _projection_surfaces:
+		part.material_overlay = material
 
 func _setup_atmosphere() -> void:
 	var sky := Sky.new()
@@ -109,7 +125,7 @@ func _setup_atmosphere() -> void:
 	sun.directional_shadow_split_2 = 0.25
 	sun.directional_shadow_split_3 = 0.55
 	sun.directional_shadow_blend_splits = true
-	sun.directional_shadow_max_distance = 128.0
+	sun.directional_shadow_max_distance = 176.0
 
 func _build_valley_floor() -> void:
 	# Vast continuous valley bedrock outside and beneath the arena so there is
@@ -132,11 +148,11 @@ func _build_valley_floor() -> void:
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ground)
 
-	# Stepped outer apron surrounding the 156 x 156 m citadel walls.
+	# An apron outside the walls hides the deck underside from high swings.
 	for i in range(4):
 		var angle := i * PI * 0.5
 		var frame := Basis(Vector3.UP, angle)
-		var apron := Kit.box(self, frame * Vector3(0, 1.4, -92), Vector3(180, 3.2, 28), Color("3c3f52"))
+		var apron := Kit.box(self, frame * Vector3(0, 1.4, -130), Vector3(232, 3.2, 28), Color("3c3f52"))
 		apron.rotation.y = angle
 		apron.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -145,13 +161,13 @@ func _build_horizon_ridges() -> void:
 	var terracotta := Color("8d665c")
 	var basalt := Color("33374c")
 	var slate := Color("4c5368")
-	var amber := Color("ffb251")
+	var limestone := Color("bca8a1")
 
 	# Continuous ring of grounded canyon mesas and stepped mountain silhouettes.
 	for ring in range(2):
 		var count := 32 if ring == 0 else 28
-		var dist_min := 135.0 if ring == 0 else 245.0
-		var dist_max := 215.0 if ring == 0 else 380.0
+		var dist_min := 197.0 if ring == 0 else 270.0
+		var dist_max := 255.0 if ring == 0 else 380.0
 		for i in range(count):
 			var angle := (float(i) + _rng.randf_range(-0.28, 0.28)) * TAU / float(count)
 			var dir := Vector3(sin(angle), 0, -cos(angle))
@@ -172,286 +188,172 @@ func _build_horizon_ridges() -> void:
 			if ring == 0 and i % 4 == 0:
 				var tower_h := h + _rng.randf_range(22.0, 46.0)
 				_piece(at + Vector3.UP * (tower_h * 0.5 - 1.0), Vector3(6.5, tower_h, 6.5), basalt, frame)
-				_piece(at + Vector3.UP * (tower_h - 6.0), Vector3(7.4, 1.4, 7.4), amber, frame)
+				_piece(at + Vector3.UP * (tower_h - 6.0), Vector3(7.4, 1.4, 7.4), limestone, frame)
 
-func _build_bowl_decks() -> void:
-	# Central flat basin (64 x 64 m at y = 0).
-	_deck(Vector3(0, 0, 0), BASIN_HALF * 2.0, BASIN_HALF * 2.0)
-
-	# Four wide cardinal sloped ramps (28 m wide, 16 m run, 4.5 m rise, ~15.7 deg).
-	var slope := atan2(TERRACE_Y, RAMP_RUN)
-	var ramp_len := Vector2(RAMP_RUN, TERRACE_Y).length()
-	var ramp_mid := BASIN_HALF + RAMP_RUN * 0.5
-	var ramp_y := TERRACE_Y * 0.5
-	# North ramp (rises toward -Z), South ramp (rises toward +Z), East (+X), West (-X).
-	_deck(Vector3(0, ramp_y, -ramp_mid), RAMP_HALF_WIDTH * 2.0, ramp_len, slope, 0.0)
-	_deck(Vector3(0, ramp_y, ramp_mid), RAMP_HALF_WIDTH * 2.0, ramp_len, -slope, 0.0)
-	_deck(Vector3(ramp_mid, ramp_y, 0), RAMP_HALF_WIDTH * 2.0, ramp_len, slope, -PI * 0.5)
-	_deck(Vector3(-ramp_mid, ramp_y, 0), RAMP_HALF_WIDTH * 2.0, ramp_len, slope, PI * 0.5)
-
-	# Gold downhill chevrons on top of each ramp inviting Dive-Slide & Dash-Slide!
-	_chevrons(Vector3(0, TERRACE_Y, -49.5), Vector3.BACK, 2)
-	_chevrons(Vector3(0, TERRACE_Y, 49.5), Vector3.FORWARD, 2)
-	_chevrons(Vector3(49.5, TERRACE_Y, 0), Vector3.LEFT, 2)
-	_chevrons(Vector3(-49.5, TERRACE_Y, 0), Vector3.RIGHT, 2)
-
-	# Continuous elevated outer terrace ring (y = 4.5 m), neatly tiled with zero overlap.
-	# Cardinal outer strips behind each ramp (28 x 14).
-	_deck(Vector3(0, TERRACE_Y, -55.0), 28.0, 14.0)
-	_deck(Vector3(0, TERRACE_Y, 55.0), 28.0, 14.0)
-	_deck(Vector3(55.0, TERRACE_Y, 0), 14.0, 28.0)
-	_deck(Vector3(-55.0, TERRACE_Y, 0), 14.0, 28.0)
-	# Corner squares (30 x 30) and flank retaining terraces (18 x 30 / 30 x 18).
-	for sx: float in [-1.0, 1.0]:
-		for sz: float in [-1.0, 1.0]:
-			_deck(Vector3(sx * 47.0, TERRACE_Y, sz * 47.0), 30.0, 30.0)
-			_deck(Vector3(sx * 23.0, TERRACE_Y, sz * 47.0), 18.0, 30.0)
-			_deck(Vector3(sx * 47.0, TERRACE_Y, sz * 23.0), 30.0, 18.0)
-			# Solid grounded masonry backing below the inner terrace cliffs so
-			# the 4.5 m retaining walls look heavy and kickable.
-			_solid_box(Vector3(sx * 23.0, 1.25, sz * 32.0), Vector3(18.0, 2.5, 0.8), Kit.INK)
-			_solid_box(Vector3(sx * 32.0, 1.25, sz * 23.0), Vector3(0.8, 2.5, 18.0), Kit.INK)
-			# Cyan lip markers along the retaining wall edges (mantle/drop read).
-			Kit.box(self, Vector3(sx * 23.0, TERRACE_Y - 0.14, sz * 31.95), Vector3(16.8, 0.14, 0.08), Kit.CYAN, 1.15)
-			Kit.box(self, Vector3(sx * 31.95, TERRACE_Y - 0.14, sz * 23.0), Vector3(0.08, 0.14, 16.8), Kit.CYAN, 1.15)
-
-	# Grounded fill blocks strictly beneath the elevated terraces so side views
-	# stay solid down to bedrock while keeping all four 28 m ramps completely clear.
-	_solid_box(Vector3(0.0, 1.2, -55.0), Vector3(28.0, 2.8, 14.0), Color("282c3f"))
-	_solid_box(Vector3(0.0, 1.2, 55.0), Vector3(28.0, 2.8, 14.0), Color("282c3f"))
-	_solid_box(Vector3(55.0, 1.2, 0.0), Vector3(14.0, 2.8, 28.0), Color("282c3f"))
-	_solid_box(Vector3(-55.0, 1.2, 0.0), Vector3(14.0, 2.8, 28.0), Color("282c3f"))
-	for sx: float in [-1.0, 1.0]:
-		for sz: float in [-1.0, 1.0]:
-			_solid_box(Vector3(sx * 47.0, 1.2, sz * 47.0), Vector3(30.0, 2.8, 30.0), Color("282c3f"))
-			_solid_box(Vector3(sx * 23.0, 1.2, sz * 47.0), Vector3(18.0, 2.8, 30.0), Color("282c3f"))
-			_solid_box(Vector3(sx * 47.0, 1.2, sz * 23.0), Vector3(30.0, 2.8, 18.0), Color("282c3f"))
-
-	# Extend the terraces out to 78 m. Keep the ramps and central encounter compact.
-	for side: float in [-1.0, 1.0]:
-		_deck(Vector3(0, TERRACE_Y, side * 70), 156, 16)
-		_deck(Vector3(side * 70, TERRACE_Y, 0), 16, 124)
-
-	# Subtle basin center target ring & cardinal guide lines.
-	for side: float in [-1.0, 1.0]:
-		Kit.box(self, Vector3(0, 0.02, side * 12.0), Vector3(24.0, 0.02, 0.22), Kit.GOLD, 0.85)
-		Kit.box(self, Vector3(side * 12.0, 0.02, 0), Vector3(0.22, 0.02, 24.0), Kit.GOLD, 0.85)
+func _build_bowl() -> void:
+	# A single indexed mesh keeps the floor and collision coincident. Ease
+	# into and out of the bank so a downhill slide works at any bearing.
+	const SIDES := 128
+	const STEPS := 10
+	var points := PackedVector3Array([Vector3.ZERO])
+	var normals := PackedVector3Array([Vector3.UP])
+	var indices := PackedInt32Array()
+	for row in STEPS + 2:
+		var t := minf(1.0, float(row) / STEPS)
+		var radius := BASIN_RADIUS + BANK_WIDTH * t
+		var slope := TERRACE_Y * 6.0 * t * (1.0 - t) / BANK_WIDTH
+		for i in SIDES:
+			var axis := Vector3.RIGHT.rotated(Vector3.UP, -TAU * i / SIDES)
+			# Finish beyond the collision rim and overlap the exterior apron.
+			var r := (ARENA_HALF + 5.0) / maxf(absf(axis.x), absf(axis.z)) if row > STEPS else radius
+			var at := axis * r
+			at.y = ground_y_at(at)
+			points.append(at)
+			normals.append((Vector3.UP - axis * slope).normalized())
+			var a := 1 + row * SIDES + i
+			var b := 1 + row * SIDES + (i + 1) % SIDES
+			if row == 0:
+				indices.append_array(PackedInt32Array([0, a, b]))
+			else:
+				indices.append_array(PackedInt32Array([a - SIDES, a, b, a - SIDES, b, b - SIDES]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var surface := ArrayMesh.new()
+	surface.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var floor_mesh := MeshInstance3D.new()
+	floor_mesh.mesh = surface
+	floor_mesh.material_override = paving
+	add_child(floor_mesh)
+	floor_mesh.create_trimesh_collision()
 
 func _build_perimeter_rim() -> void:
-	# Octagonal angled wall-kick rim ringing the outer edge of the terraces.
-	# Players can wall-skim smoothly around the entire perimeter at 30+ m/s.
-	var rim_y := TERRACE_Y + RIM_HEIGHT * 0.5
-	var cardinal_segments := [
-		[Vector3(0, rim_y, -75.0), Vector3(104.0, RIM_HEIGHT, 2.0), 0.0],
-		[Vector3(0, rim_y, 75.0), Vector3(104.0, RIM_HEIGHT, 2.0), 0.0],
-		[Vector3(75.0, rim_y, 0), Vector3(2.0, RIM_HEIGHT, 104.0), 0.0],
-		[Vector3(-75.0, rim_y, 0), Vector3(2.0, RIM_HEIGHT, 104.0), 0.0],
-	]
-	for seg: Array in cardinal_segments:
-		var wall := _wall_with_kick_rails(seg[0], seg[1], seg[2])
-		wall.set_meta("perimeter", true)
-		_containment_wall(seg[0], seg[1], seg[2])
-
-	# 4 diagonal corner bevel walls closing the octagon cleanly.
-	var bevel_dist := 63.5
-	var bevel_len := 34.0
-	for sx: float in [-1.0, 1.0]:
-		for sz: float in [-1.0, 1.0]:
-			var pos := Vector3(sx * bevel_dist, rim_y, sz * bevel_dist)
-			var yaw := atan2(-sx, -sz)
-			_wall_with_kick_rails(pos, Vector3(bevel_len, RIM_HEIGHT, 2.0), yaw)
-			_containment_wall(pos, Vector3(bevel_len, RIM_HEIGHT, 2.0), yaw)
+	# The inner faces meet at (76, 112) and (112, 76). Extend the ends
+	# into one another to seal the joints, including the upper barrier.
+	var y := TERRACE_Y + RIM_HEIGHT * 0.5
+	var diagonal := (ARENA_HALF + RIM_STRAIGHT_HALF) / sqrt(2.0)
+	var bevel := (ARENA_HALF - RIM_STRAIGHT_HALF) * sqrt(2.0)
+	for i in 8:
+		var yaw := i * PI * 0.25
+		var distance := ARENA_HALF if i % 2 == 0 else diagonal
+		var span := RIM_STRAIGHT_HALF * 2.0 if i % 2 == 0 else bevel
+		var at := Basis(Vector3.UP, yaw) * Vector3(0, y, -distance - 1.0)
+		var size := Vector3(span + 2.0, RIM_HEIGHT, 2.0)
+		var rim := solid(at, size)
+		rim.rotation.y = yaw
+		rim.set_meta("perimeter", true)
+		Kit.box(rim, Vector3.ZERO, size, Color("504e59"))
+		Kit.box(rim, Vector3.UP * (RIM_HEIGHT * 0.5 - 0.13), Vector3(size.x, 0.26, 2.08), Color("beb6ab"))
+		_containment_wall(at, size, yaw)
 
 func _containment_wall(at: Vector3, size: Vector3, yaw := 0.0) -> void:
 	# Invisible high boundary above the visible rim so swings stay in-bounds.
-	const EXTRA_H := 48.0
+	const EXTRA_H := 160.0
 	var body := solid(Vector3(at.x, TERRACE_Y + RIM_HEIGHT + EXTRA_H * 0.5, at.z), Vector3(size.x, EXTRA_H, size.z))
 	body.rotation.y = yaw
 
-func _wall_with_kick_rails(at: Vector3, size: Vector3, yaw := 0.0) -> StaticBody3D:
-	var body := solid(at, size)
-	body.rotation.y = yaw
-	Kit.box(body, Vector3.ZERO, size, Kit.INK)
-	# Ivory architectural coping strip along top edge.
-	Kit.box(body, Vector3(0, size.y * 0.5 + 0.15, 0), Vector3(size.x, 0.30, size.z + 0.18), Kit.PEARL)
-	# Cyan wall-kick guide rails on both inner and outer faces.
-	var horizontal := size.x >= size.z
-	var rail_len := (size.x if horizontal else size.z) - 1.2
-	for h_off: float in [-2.6, 0.6, 3.2]:
-		var rail_size := Vector3(rail_len, 0.14, size.z + 0.08) if horizontal else Vector3(size.x + 0.08, 0.14, rail_len)
-		Kit.box(body, Vector3(0, h_off, 0), rail_size, Kit.CYAN if h_off < 2.0 else Kit.GOLD, 1.2 if h_off < 2.0 else 0.9)
-	return body
-
 func _build_tactical_cover() -> void:
-	# Staggered windbreaks leave a continuous fast lane against the rim.
+	# Small groups of shelter outside the running line, with a way around
+	# both ends. The north approach stays open from spawn to the horizon.
+	for i in [1, 2, 3]:
+		var frame := Basis(Vector3.UP, i * PI * 0.5)
+		_sector_cover(frame, Vector3(44, 3.6, -90), 14, 5)
+		_sector_cover(frame, Vector3(55, 1.6, -82), 6, 5)
+	_sector_cover(Basis.IDENTITY, Vector3(74, 4.0, -67), 6, 13)
+	_sector_cover(Basis.IDENTITY, Vector3(65, 1.8, -75), 8, 5)
+
+func _sector_cover(frame: Basis, placement: Vector3, width: float, depth: float) -> void:
+	var height := placement.y
+	placement.y = TERRACE_Y + height * 0.5
+	_cover(frame * placement, (frame * Vector3(width, height, depth)).abs())
+
+func _build_climbs() -> void:
+	# One optional ascent per side. Exit the gap directly onto the bank.
+	for i in 4:
+		var frame := Basis(Vector3.UP, i * PI * 0.5)
+		_climb(frame * Vector3(-31, TERRACE_Y, -90), frame, 20 + 2 * i, [10, 18, 14, 22][i])
+
+func _climb(at: Vector3, frame: Basis, length: float, rise: float) -> void:
+	# A 13.3 m/s push crosses the gap in about 0.34 s, near jump apex.
+	# Stagger the roofs by one kick so the lower lip offers a bailout.
+	climb_lanes.append(Transform3D(frame, at))
+	const WIDTH := 4.4
 	for side: float in [-1.0, 1.0]:
-		_cover(Vector3(58 * side, TERRACE_Y + 1.6, 24 * side), Vector3(3, 3.2, 9))
-		_cover(Vector3(-24 * side, TERRACE_Y + 1.6, 58 * side), Vector3(9, 3.2, 3))
-
-	# Two low central flank ribs (jump/mantle over shockwaves & projectile fans).
-	for side: float in [-1.0, 1.0]:
-		_cover(Vector3(side * 13.0, 0.85, 0.0), Vector3(2.2, 1.7, 7.5))
-
-	# Four mid-bowl cover monoliths (break Kestrel locks without clogging lanes).
-	for sx: float in [-1.0, 1.0]:
-		for sz: float in [-1.0, 1.0]:
-			_cover(Vector3(sx * 20.0, 1.6, sz * 20.0), Vector3(5.5, 3.2, 2.6))
-
-	# Four asymmetric interior kick walls (always a nearby surface to bounce off).
-	var interior_kicks := [
-		[Vector3(26.0, 3.25, -13.0), Vector3(2.0, 6.5, 10.0)],
-		[Vector3(-26.0, 3.25, 13.0), Vector3(2.0, 6.5, 10.0)],
-		[Vector3(13.0, 3.25, 26.0), Vector3(10.0, 6.5, 2.0)],
-		[Vector3(-13.0, 3.25, -26.0), Vector3(10.0, 6.5, 2.0)],
-	]
-	for entry: Array in interior_kicks:
-		var at: Vector3 = entry[0]
-		var size: Vector3 = entry[1]
-		register_obstacle(at, size)
-		bake_footprint(at, Vector2(size.x, size.z))
-		var body := solid(at, size)
-		architecture.cover(body, size)
-		var horizontal := size.x >= size.z
-		var strip_len := (size.x if horizontal else size.z) - 0.6
-		for h: float in [1.4, 4.4]:
-			var strip_size := Vector3(strip_len, 0.14, size.z + 0.09) if horizontal else Vector3(size.x + 0.09, 0.14, strip_len)
-			Kit.box(body, Vector3(0, h - at.y, 0), strip_size, Kit.CYAN, 1.35)
+		var height := rise + (2.0 if side > 0.0 else 0.0)
+		var center := at + frame * Vector3(side * (CLIMB_GAP + WIDTH) * 0.5, height * 0.5, 0)
+		var size := Vector3(WIDTH, height, length)
+		var footprint := (frame * size).abs()
+		register_obstacle(center, footprint)
+		bake_footprint(center, Vector2(footprint.x, footprint.z))
+		var body := solid(center, size)
+		body.basis = frame
+		architecture.climb_wall(body, size)
 
 func _build_grapple_canopy() -> void:
-	# 8 tall grounded perimeter pylons supporting the overhead grapple rig.
-	var pylon_tops: Array[Vector3] = []
-	for i in range(8):
-		var angle := i * TAU / 8.0 + PI / 8.0
-		var radius := 75.0
-		var base := Vector3(cos(angle) * radius, TERRACE_Y, sin(angle) * radius)
-		var pylon_h := 19.0
-		var body := solid(base + Vector3.UP * (pylon_h * 0.5), Vector3(2.4, pylon_h, 2.4))
-		Kit.box(body, Vector3.ZERO, Vector3(2.4, pylon_h, 2.4), Kit.INK)
-		Kit.box(body, Vector3(0, pylon_h * 0.5 - 1.4, 0), Vector3(3.0, 1.6, 3.0), Kit.PEARL)
-		Kit.box(body, Vector3(0, pylon_h * 0.5 - 2.3, 0), Vector3(3.1, 0.45, 3.1), Kit.GOLD, 1.6)
-		pylon_tops.append(base + Vector3.UP * (pylon_h - 1.2))
+	# Suspended catches leave the entire flight path below them clear.
+	_anchor(Vector3(0, 27, 0))
 
-	# 1. Central high arch (feet planted solidly at y=0, soaring crown ~16.6 m).
-	_arch(Vector3(0, 0.0, 0), 18.0, 2.4, 0.0)
+	for i in 4:
+		var frame := Basis(Vector3.UP, i * PI * 0.5)
+		# Repeat the same bearing on the deck and skyline. A player coming
+		# out of a long swing can find their original bearing at either height.
+		_bearing(i, frame * Vector3(0, TERRACE_Y + 0.04, -70), true)
+		for side: float in [-1.0, 1.0]:
+			var foot := frame * Vector3(side * 61, TERRACE_Y, -115)
+			var size := Vector3(3.6, 48, 3.6)
+			var center := foot + Vector3.UP * size.y * 0.5
+			# Scenery past the rim does not need collision or pathfinding.
+			architecture.cover_at(Transform3D(Basis.IDENTITY, center), size)
+			_bearing(i, foot + frame * Vector3(0, 42, 1.86), false)
+		for socket: Vector3 in [Vector3(0, 31, -38), Vector3(0, 48, -64),
+				Vector3(37, 35, -41), Vector3(-31, 39, -72), Vector3(60, 43, -72)]:
+			_anchor(frame * socket)
 
-	# 2. Four mid-bowl angled arches (feet planted solidly at y=0, crowns ~10.8 m).
-	for sx: float in [-1.0, 1.0]:
-		for sz: float in [-1.0, 1.0]:
-			var yaw := atan2(-sx, -sz)
-			_arch(Vector3(sx * 22.0, 0.0, sz * 22.0), 12.0, 2.1, yaw)
+func _bearing(sector: int, at: Vector3, on_deck: bool) -> void:
+	var letter := Label3D.new()
+	letter.font = Stencil
+	letter.text = COMPASS[sector]
+	letter.font_size = 128
+	letter.pixel_size = 0.055 if on_deck else 0.023
+	letter.modulate = Kit.INK
+	letter.outline_size = 0
+	letter.position = at
+	letter.rotation = Vector3(-PI * 0.5 if on_deck else 0.0, sector * PI * 0.5, 0)
+	add_child(letter)
 
-	# 3. Four inner cardinal tethered sky-beacons (Cyan).
-	var inner_beacons := [
-		Vector3(0, 16.0, -28.0),
-		Vector3(0, 16.0, 28.0),
-		Vector3(28.0, 16.0, 0),
-		Vector3(-28.0, 16.0, 0),
-	]
-	for at: Vector3 in inner_beacons:
-		_tethered_anchor(at, Kit.CYAN, pylon_tops)
-
-	# 4. Eight outer ring tethered sky-beacons (Gold).
-	var outer_beacons := [
-		Vector3(49.0, 19.0, 49.0),
-		Vector3(-49.0, 19.0, 49.0),
-		Vector3(49.0, 19.0, -49.0),
-		Vector3(-49.0, 19.0, -49.0),
-		Vector3(57.0, 18.0, 0),
-		Vector3(-57.0, 18.0, 0),
-		Vector3(0, 18.0, 57.0),
-		Vector3(0, 18.0, -57.0),
-	]
-	for at: Vector3 in outer_beacons:
-		_tethered_anchor(at, Kit.GOLD, pylon_tops)
-
-func _arch(center: Vector3, radius: float, thickness: float, yaw: float) -> void:
-	_arch_id += 1
-	var step := PI / 13.0
-	var pivot := Node3D.new()
-	add_child(pivot)
-	pivot.position = center
-	pivot.rotation.y = yaw
-	for i in range(13):
-		var angle := (i - 6) * step
-		var local_at := Vector3.UP.rotated(Vector3.BACK, angle) * radius
-		var length := 2.0 * (radius + thickness * 0.5) * tan(step * 0.5)
-		var body := StaticBody3D.new()
-		add_child(body)
-		var local_basis := Basis(Vector3.BACK, angle)
-		body.global_transform = Transform3D(pivot.basis * local_basis, pivot.to_global(local_at))
-		Kit.hull(body, Vector3.ZERO, Vector3(length, thickness, 3.0))
-		body.add_to_group("swing_arch")
-		var socket := Vector3(0, -thickness * 0.5 - 0.16, 0)
-		var world_socket := body.to_global(socket)
-		body.set_meta("socket", world_socket)
-		body.set_meta("arch_id", _arch_id)
-		if abs(i - 6) <= 3:
-			swing_points[world_socket] = _arch_id
-		architecture.arch_segment(body, Vector3(length, thickness, 3.0), i, socket)
-	pivot.queue_free()
-
-func _tethered_anchor(at: Vector3, color: Color, pylon_tops: Array[Vector3]) -> void:
+func _anchor(at: Vector3) -> void:
 	_arch_id += 1
 	var body := solid(at, Vector3(3.0, 2.2, 3.0))
 	body.rotation.y = PI * 0.25
-	Kit.box(body, Vector3.ZERO, Vector3(3.0, 2.2, 3.0), Kit.INK)
-	Kit.box(body, Vector3.ZERO, Vector3(3.05, 0.68, 3.05), color, 2.2)
-	Kit.box(body, Vector3.DOWN * 1.06, Vector3(2.3, 0.12, 2.3), color, 2.2)
+	architecture.suspended_socket(body.transform)
+	Kit.box(body, Vector3.DOWN * 1.06, Vector3(1.84, 0.12, 1.84), Color("fff4eb"), 1.15)
 	var socket := at + Vector3.DOWN * 1.26
 	body.add_to_group("swing_arch")
 	body.set_meta("socket", socket)
 	body.set_meta("arch_id", _arch_id)
 	swing_points[socket] = _arch_id
 
-	# Thin dark structural tether cables connecting the beacon to the 2 nearest pylons.
-	var sorted := pylon_tops.duplicate()
-	sorted.sort_custom(func(a: Vector3, b: Vector3) -> bool:
-		return a.distance_squared_to(at) < b.distance_squared_to(at)
-	)
-	for i in range(mini(2, sorted.size())):
-		var cable := Kit.box(self, Vector3.ZERO, Vector3.ONE, Color("1d2436"))
-		cable.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		Kit.span(cable, at + Vector3.UP * 0.9, sorted[i], 0.11)
-
 func _build_spawn_points() -> void:
-	# 32 clean, obstacle-free ground spawn points (basin + elevated terraces).
-	ground_spawn_points = [
-		# Central basin ring (y = 0)
-		Vector3(0, 0.02, -22), Vector3(0, 0.02, 22), Vector3(-22, 0.02, 0), Vector3(22, 0.02, 0),
-		Vector3(-14, 0.02, -16), Vector3(14, 0.02, -16), Vector3(-14, 0.02, 16), Vector3(14, 0.02, 16),
-		Vector3(-27, 0.02, -27), Vector3(27, 0.02, -27), Vector3(-27, 0.02, 27), Vector3(27, 0.02, 27),
-		# Elevated outer terraces (y = 4.5)
-		Vector3(0, TERRACE_Y + 0.02, -52), Vector3(0, TERRACE_Y + 0.02, 52),
-		Vector3(-52, TERRACE_Y + 0.02, 0), Vector3(52, TERRACE_Y + 0.02, 0),
-		Vector3(-38, TERRACE_Y + 0.02, -46), Vector3(38, TERRACE_Y + 0.02, -46),
-		Vector3(-38, TERRACE_Y + 0.02, 46), Vector3(38, TERRACE_Y + 0.02, 46),
-		Vector3(-46, TERRACE_Y + 0.02, -38), Vector3(46, TERRACE_Y + 0.02, -38),
-		Vector3(-46, TERRACE_Y + 0.02, 38), Vector3(46, TERRACE_Y + 0.02, 38),
-	]
-	for side: float in [-1.0, 1.0]:
-		for lane: float in [-12.0, 12.0]:
-			ground_spawn_points.append(Vector3(side * 66, TERRACE_Y + 0.02, lane))
-			ground_spawn_points.append(Vector3(lane, TERRACE_Y + 0.02, side * 66))
-	# 12 aerial spawn points clear of arches and pylons.
-	air_spawn_points = [
-		Vector3(0, 14.0, -34), Vector3(0, 14.0, 34), Vector3(-34, 14.0, 0), Vector3(34, 14.0, 0),
-		Vector3(-24, 16.5, -36), Vector3(24, 16.5, -36), Vector3(-24, 16.5, 36), Vector3(24, 16.5, 36),
-		Vector3(-36, 17.5, -24), Vector3(36, 17.5, -24), Vector3(-36, 17.5, 24), Vector3(36, 17.5, 24),
-	]
+	# Keep each warning ring flat and visible above the curved bank.
+	const RADII := [32.0, 63.0, 78.0]
+	for i in 16:
+		for ring in 3:
+			var angle := TAU * (i + 0.5 * (ring % 2)) / 16.0
+			var at: Vector3 = Vector3.FORWARD.rotated(Vector3.UP, angle) * RADII[ring]
+			at.y = ground_y_at(at) + 0.02
+			ground_spawn_points.append(at)
+	for i in 12:
+		var axis := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 12.0)
+		air_spawn_points.append(axis * 43.0 + Vector3.UP * 15.0)
+		air_spawn_points.append(axis.rotated(Vector3.UP, PI / 12) * 83.0 + Vector3.UP * 26.0)
 
 func combat_arena_bounds() -> AABB:
-	return AABB(Vector3(-ARENA_HALF, 0.0, -ARENA_HALF), Vector3(ARENA_HALF * 2.0, 34.0, ARENA_HALF * 2.0))
+	return AABB(Vector3(-ARENA_HALF, 0.0, -ARENA_HALF), Vector3(ARENA_HALF * 2.0, 72.0, ARENA_HALF * 2.0))
 
 func ground_y_at(pos: Vector3) -> float:
-	var ax := absf(pos.x)
-	var az := absf(pos.z)
-	if ax <= BASIN_HALF and az <= BASIN_HALF:
-		return 0.0
-	if ax <= RAMP_HALF_WIDTH and az > BASIN_HALF and az < BASIN_HALF + RAMP_RUN:
-		return ((az - BASIN_HALF) / RAMP_RUN) * TERRACE_Y
-	if az <= RAMP_HALF_WIDTH and ax > BASIN_HALF and ax < BASIN_HALF + RAMP_RUN:
-		return ((ax - BASIN_HALF) / RAMP_RUN) * TERRACE_Y
-	return TERRACE_Y
+	return TERRACE_Y * smoothstep(BASIN_RADIUS, BASIN_RADIUS + BANK_WIDTH, pos.slide(Vector3.UP).length())
 
 func spawn_transform() -> Transform3D:
 	return Transform3D(Basis.IDENTITY, Vector3(0, 0.02, 24.0))
@@ -482,25 +384,6 @@ func solid(at: Vector3, size: Vector3) -> StaticBody3D:
 	Kit.hull(body, Vector3.ZERO, size)
 	return body
 
-func _solid_box(at: Vector3, size: Vector3, tint: Color) -> void:
-	var body := solid(at, size)
-	Kit.box(body, Vector3.ZERO, size, tint)
-
-func _deck(at: Vector3, width: float, depth: float, pitch := 0.0, yaw := 0.0) -> MeshInstance3D:
-	var body := StaticBody3D.new()
-	add_child(body)
-	body.position = at
-	body.rotation = Vector3(pitch, yaw, 0.0)
-	return architecture.deck(body, width, depth, paving, true)
-
-func _chevrons(at: Vector3, direction: Vector3, count := 2) -> void:
-	var heading := Basis.looking_at(direction.slide(Vector3.UP))
-	for row in count:
-		for side: int in [-1, 1]:
-			var offset := Vector3(side * 0.9, 0.028, -row * 2.4)
-			var stripe := Kit.box(self, at + heading * offset, Vector3(2.2, 0.035, 0.34), Kit.GOLD, 0.95)
-			stripe.basis = heading * Basis(Vector3.UP, -0.68 * side)
-
 func bake_footprint(at: Vector3, size: Vector2) -> void:
 	var half_extents := size * 0.5
 	var center := Vector2(at.x, at.z) - MAP_START
@@ -520,11 +403,10 @@ func _piece(at: Vector3, dims: Vector3, tint: Color, frame := Basis.IDENTITY) ->
 	_horizon_groups[tint].append(Transform3D(frame.scaled_local(dims), at))
 
 func _batch_horizon() -> void:
-	var amber := Color("ffb251")
 	for color: Color in _horizon_groups:
 		var frames: Array = _horizon_groups[color]
 		var unit := BoxMesh.new()
-		unit.material = Kit.material(color, 2.2 if color == amber else 0.0)
+		unit.material = Kit.material(color)
 		var data := MultiMesh.new()
 		data.transform_format = MultiMesh.TRANSFORM_3D
 		data.mesh = unit
@@ -540,7 +422,7 @@ func _batch_horizon() -> void:
 func _drifting_dust() -> void:
 	var field := ParticleProcessMaterial.new()
 	field.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	field.emission_box_extents = Vector3(54, 12, 54)
+	field.emission_box_extents = Vector3(102, 18, 102)
 	field.direction = Vector3(-1, -0.25, 0.2)
 	field.spread = 20.0
 	field.initial_velocity_min = 1.4
@@ -556,12 +438,12 @@ func _drifting_dust() -> void:
 	surface.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	surface.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	dust.material = surface
-	motes.position = Vector3(0, 10, 0)
+	motes.position = Vector3(0, 16, 0)
 	motes.process_material = field
 	motes.draw_pass_1 = dust
-	motes.amount = 1100
+	motes.amount = 2100
 	motes.lifetime = 7.0
 	motes.preprocess = 3.0
-	motes.visibility_aabb = AABB(Vector3(-70, -16, -70), Vector3(140, 44, 140))
+	motes.visibility_aabb = AABB(Vector3(-126, -26, -126), Vector3(252, 54, 252))
 	motes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(motes)

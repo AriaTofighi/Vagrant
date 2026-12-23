@@ -1,5 +1,6 @@
 """Run a set of fresh Wave Arena attempts and verify each replay."""
 import argparse
+import json
 from pathlib import Path
 import subprocess
 
@@ -12,6 +13,10 @@ def main():
     parser.add_argument('--godot', default='godot')
     parser.add_argument('--goal', type=int, default=3)
     parser.add_argument('--tier', type=int, default=0)
+    parser.add_argument('--profile', choices=['average', 'experienced', 'expert', 'reference'],
+                        default='experienced')
+    parser.add_argument('--require-clear', action='store_true',
+                        help='Also fail if any pilot does not reach its goal.')
     parser.add_argument('--seeds', nargs='+', type=int, default=[5, 14, 31])
     args = parser.parse_args()
     args.folder.mkdir(exist_ok=True, parents=True)
@@ -21,7 +26,7 @@ def main():
     for seed in args.seeds:
         base = args.folder.resolve() / f'tier{args.tier}-seed{seed}'
         for mode in ['run', 'replay']:
-            options = [str(seed), str(args.goal), str(args.tier)] if mode == 'run' else []
+            options = [str(seed), str(args.goal), str(args.tier), args.profile] if mode == 'run' else []
             log = base.with_suffix(f'.{mode}.log')
             with log.open('x') as output:
                 result = subprocess.run(cmd + [mode, base, *options],
@@ -30,17 +35,18 @@ def main():
             summary = [line for line in data.splitlines() if line.startswith('END ')]
             if (result.returncode not in (0, 1) or len(summary) != 1 or 'ERROR:' in data
                     or (mode == 'replay' and summary != original)):
-                raise SystemExit(f'Invalid run or replay mismatch. See {log}')
+                print(f'Invalid run or replay mismatch. See {log}')
+                raise SystemExit(2)
             original = summary
         waves = load(base.with_suffix('.csv'))
         rows = [r for wave in waves.values() for r in wave]
-        last = rows[-1]
+        last = json.loads(base.with_suffix('.json').read_text(encoding='utf-8'))
         cleared += result.returncode == 0
-        print(f"Seed {seed}   wave {int(last['wave'])}   kills {int(last['kills'])}   "
+        print(f"{last['profile']}   seed {seed}   wave {int(last['wave'])}   kills {int(last['kills'])}   "
               f"peak crowd {int(max(r['visible'] for r in rows))}   "
               f"hits {last['hits']/max(1,last['shots']):.1%}   {summary[0]}", flush=True)
     print(f'Cleared wave {args.goal} in {cleared}/{len(args.seeds)} runs')
-    if cleared != len(args.seeds):
+    if args.require_clear and cleared != len(args.seeds):
         raise SystemExit(1)
 
 

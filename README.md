@@ -1,6 +1,6 @@
 # Vagrant
 
-Vagrant is a third-person movement shooter. Swing above the machines in Wave Arena, dive into a slide to reload, and build a loadout for the fight against The Constable.
+Vagrant is a third-person movement shooter. Swing above the machines in Loitering, dive into a slide to reload, and build a loadout for the fight against The Constable.
 
 [![Grappling and shooting above a swarm of machines in Wave 2 of Wave Arena](docs/wave-arena.webp)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/wave-arena.mp4)
 
@@ -12,15 +12,21 @@ Vagrant is a third-person movement shooter. Swing above the machines in Wave Are
 
 ## Practice
 
-Select **Wave Arena** from the main menu, or **Practice** for **Free Practice** and **Traversal Trial**. Use the mouse or the arrow keys and Enter. The menu remembers your last choice. The full solo run and online co-op are still in development.
+Select **Solo**, choose **Enemy difficulty** and **Starting weapon**, then select **Start run**. You can switch between the carbine and shotgun during play. Select **Practice** for **Free Practice** and **Traversal Trial**. Use the mouse or the arrow keys and Enter. The menu remembers your last choice. The full solo run and online co-op are still in development.
 
 Open **Settings** to adjust controls, camera, display, audio, or practice options. During a run, press **Esc** to pause. Select **Resume** to continue or **Main Menu** to leave the run. You can also change modes under **Game → Practice mode** while paused. This restarts the course when you resume.
 
-**Wave Arena** is a ten-wave run in a grounded bowl with a 148 m span. Choose one of three upgrades at the start and after Waves 2, 4, 6 and 8. Enemies marked with a gold label carry salvage, a smaller boost you take as soon as you kill them. Clearing a wave restores up to 30 HP and refills hover. In Wave 10, bring down **The Constable**. The results show your time, rank and build. Finished runs save your best time and rank unless a practice aid is on.
+**Loitering** is the first level. After you choose an upgrade, the arena takes shape as the camera descends. The three-second countdown starts as the camera nears your character. You can move throughout the intro. Fire, zoom or grapple to take over the camera early. The first drop beacon appears at zero, when the run clock starts.
 
-Skitterers leap at low flyers and Striders charge into the air, so keep changing direction. Hover refills slowly here. Slingshots, wall skims and dive slides load 30% of your magazine and cancel a reload. Chain different tricks within 2.5 seconds to load up to 60%. Turn off **Landlord taunts** in Game settings if you prefer quiet.
+The arena spans 224 m. Use the white grapple lights to cross the open center. Follow the bank to carry speed around the bowl or slide downhill from any direction. Each side has a pair of walls near the rim for alternating wall jumps.
 
-The demo shows the game's AI pilot in Wave 2. See the [Wave Arena pilot guide](docs/arena-pilot.md) to record a run or render a clip.
+Choose one of three upgrades at the start and after Waves 2, 4, 6 and 8. Enemies marked with a gold label carry salvage, a smaller boost you take as soon as you kill them. Clearing a wave restores up to 30 HP and refills hover. In Wave 10, bring down **The Constable**. The results show your time, rank and build. Finished runs save your best time and rank unless a practice aid is on.
+
+**Momentum** raises your damage by up to 50%. Build it by moving faster than a sprint within 40 m of an enemy, landing tricks and killing at close range. It drains when you slow down for more than 0.7 seconds or stay far from the fight, and each hit costs some. Kills within 30 m restore health. Closer kills, larger enemies and more Momentum restore more.
+
+Skitterers leap at low flyers and Striders charge into the air, so keep changing direction. Hover refills slowly here. Slingshots, wall skims and dive slides load 30% of your magazine and cancel a reload. Chain different tricks within 2.5 seconds to load up to 60%. The **Landlord taunts** setting controls the quote on the results screen.
+
+The demo shows the game's AI pilot in Wave 2. In a development build, press **F9** on the title screen or select **AI Pilot**. **Pilot skill** controls aiming and movement. Choose **Enemy difficulty** (Clearance Tier), **Wave goal** and **Seed**, then select **Watch run**. **Experienced** and **Save recording** are on by default. Press **Space** to pause, **H** to hide the pilot display or **Esc** to stop and return to the recordings. See the [Loitering pilot guide](docs/arena-pilot.md) for playback, statistics and video export.
 
 **Free Practice** has no timer. Enemy attacks start over the far combat deck. Turn off **Enemy attacks** to practice across the entire arena with passive targets. You can also enable invulnerability, unlimited ammunition, unlimited hover and immediate enemy respawns. Choose the squad under **Encounter**: **Full Triad** (default), **Strider (Solo)**, **Kestrel (Solo)**, **Warden (Solo)** or **Crossfire Squad** (one Strider, two Kestrels and one Warden). **Clearance Tier** runs from **Tier 0 · Standard** to **Tier 5 · Vagrant Protocol**. Higher tiers shorten windups and recoveries, track faster, shorten your hit protection and add one upgrade per enemy. Changing either list rebuilds the squad when you resume. After the last enemy falls, the squad returns after 1.2 seconds, or on the next tick with immediate respawns. Select **Reset targets** to restore all targets without moving your character.
 
@@ -62,6 +68,8 @@ Cross the cyan edge to enter combat. Leaving the deck area cancels every telegra
 
 A white chevron marks each larger enemy. It turns coral during an attack and gold when the enemy is exposed. A small bar above it shows damage. Arrows on the screen edge point to off-screen attacks, and to every enemy once four or fewer remain. The enemies never start two attacks at the same moment.
 
+In combat, the upper-right radar turns with the camera. The inner ring marks 30 m and the outer ring marks 60 m of horizontal distance. Coral dots mark Skitterers and Weavers. Diamonds mark Striders, Kestrels, Wardens and bosses. Gold marks salvage carriers. A small arrow points up or down when an enemy is at least 4 m above or below you.
+
 | Cue | Enemy | Answer |
 | --- | --- | --- |
 | **LUNGE** | Strider, a fast ground rusher | It plants and draws a coral line, then locks its aim for the last third of the windup. Dash, slide, jump or grapple off the line. Shoot the gold core on its chest or back while it skids to a stop. From Tier 3 it leaps onto cover. |
@@ -81,7 +89,7 @@ Silver hit markers with flat tips indicate front armor. White indicates a body h
 
 From Tier 3, armor drops to 0.40× and cores rise to 2.25×.
 
-The carbine fires 9 rounds per second with no random spread. Its 30-round magazine takes 1.5 seconds to reload. Recoil moves your aim after each shot. The carbine starts at 0.40° and increases to 0.60° per shot. The total rise stops at 2.4°. Release the trigger for 0.14 seconds to start the 0.28-second recovery. Pull down to compensate during a burst. The shotgun lifts your aim by 1.05° per shot.
+The carbine fires 9 rounds per second with no random spread. Its 30-round magazine takes 1.5 seconds to reload. Recoil moves your aim after each shot. The carbine starts at 0.40° and increases to 0.60° per shot. The total rise stops at 2.4°. Release the trigger for 0.14 seconds to start the 0.28-second recovery. Pull down to compensate during a burst. The shotgun lifts your aim by 1.05° per shot. In Loitering, carbine damage starts to drop at 35 m and reaches 40% at 80 m. Free Practice has no carbine falloff.
 
 The six-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern about 0.98 m wide at 7 m and 1.96 m at 14 m. The sight ring shows the pattern at the center aim point. Each pellet deals 17 damage through 15 m, then gradually drops to 20% at 32 m and beyond. Both weapons trace up to 320 m.
 
@@ -93,14 +101,14 @@ The six-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern
 | Fire and zoom | Left click to fire. Press F to toggle zoom. |
 | Grapple | Hold the right mouse button. Steer with WASD to power the jets. |
 | Jump and mantle | Press Space to jump or wall jump. Hold it to mantle. |
-| Booster dash | Press Shift on the ground or in the air for the same 0.17-second burst. A ground dash stays flat on the deck and has a 0.85-second cooldown. In the air, Shift spends a dash charge and releases an attached cable. |
+| Booster dash | Press Shift on the ground or in the air for the same 0.17-second burst. A ground dash stays flat on the deck and has a 0.85-second cooldown. In the air, Shift spends one dash charge. With the cable attached, it boosts your swing. |
 | Slide and dive | Hold Ctrl to slide. Press Ctrl in the air to dive. Keep it down through landing to slide. |
 | Hover | Hold Alt in the air. Enable Toggle hover in Controls to use a single press. |
 | Change weapons | Q or mouse wheel to swap. Press 1 for the carbine or 2 for the shotgun. |
 | Reload | R |
 | Both modes | T to restart. F3 for diagnostics. Esc to pause. |
 
-During a swing, use W to accelerate when facing forward. Turn to look back and use S to continue in the same direction. Space stays available for a mantle. A dash from a swing requires a fresh grapple input to catch again.
+During a swing, use W to accelerate when facing forward. Turn to look back and use S to continue in the same direction. Space stays available for a mantle. Once the hook attaches, press Shift with a movement key to steer the boost along the swing arc. With no movement key held, the boost follows your current swing. A dash before the hook attaches cancels the shot.
 
 After release, use W+A or W+D to turn in the air at high speed. Press Shift with a direction to turn more sharply. Look upward on a forward or forward-diagonal air dash to climb toward higher grapple angles while trading a portion of the flat dash burst; sideways and backward dashes stay level. A sideways air dash carries 88% of your horizontal speed or gives you the normal dash burst, whichever is faster.
 
@@ -156,8 +164,8 @@ The [roadmap](ROADMAP.md) covers the full game, how a run works and what each mi
 | Milestone | Status | Goal |
 | --- | --- | --- |
 | 1 · Practice | In progress | Finish the offline course and tune movement, combat and sound. |
-| 2 · Wave Arena run | Ready for playtesting | Tune the waves, upgrades and boss fight. |
-| 3 · Loitering | Planned | Hunt three Agents in any order in the first full Space. |
+| 2 · Loitering run | Ready for playtesting | Tune the waves, upgrades and boss fight. |
+| 3 · Loitering agent hunt | Planned | Hunt three Agents in any order in the first full Space. |
 | 4 · Short run | Planned | Connect two Spaces with upgrades and a choice of contract. |
 | 5 · Full run | Planned | Complete all five Spaces and face the Landlord. |
 | 6 · Online co-op | Planned | Let one player host up to three others. Keep offline play independent. |
@@ -201,7 +209,7 @@ Run `godot --headless --path godot --script res://tools/momentum_check.gd` to co
 
 Run `godot --headless --path godot --script res://tools/catalog_check.gd` afterwards. It reports missing entries and unknown IDs, then spawns every enemy in both arenas and waits for it to attack.
 
-## Wave Arena checks
+## Loitering checks
 
 Run `godot --headless --path godot --script res://tools/arena_run_check.gd` to check a run from the first upgrade to the results. It covers air attacks, trick reloads, every upgrade and piece of salvage, The Constable, winning, losing and restoring Free Practice afterwards. `wave_arena_check.gd` covers the arena itself and the first two waves.
 
@@ -250,9 +258,11 @@ Each shot records hit counts and unrounded damage by target ID and location. The
 
 ## Build from source
 
-Open `godot/project.godot` in Godot 4.8 stable, press **F5**, then select **Wave Arena**.
+Open `godot/project.godot` in Godot 4.8 stable, press **F5**, then select **Solo** and **Start run**.
 
 To make a standalone build, install the matching export templates and create a `build` folder at the repository root. Export with the **Windows x64** or **macOS** preset. The project uses Forward+, Jolt and 120 physics ticks per second.
+
+The Solo intro includes three stereo WAV files. To regenerate them, install NumPy, SciPy and SoundFile, then run `python art/arrival_audio.py`. In **Settings → Audio**, **Ambience** controls the camera descent and **Movement** controls the suit scan and teleport.
 
 ## License and credits
 

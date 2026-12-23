@@ -98,6 +98,7 @@ func apply(motion: Motion, tune: Setup, weapon: Weapon, player: Walker) -> void:
 		sizes.append(roundi(size * (1.0 + 0.3 * count("deep_pockets"))))
 	weapon.enlarge(sizes)
 	weapon.handling = 1.0 + 0.25 * count("quick_hands")
+	weapon.carbine_falloff = true
 	player.max_health = HEALTH + COAT * count("thick_coat")
 	player.extra_dashes = 1 if has("second_wind") else 0
 	player.spare_dashes = mini(player.spare_dashes, player.extra_dashes)
@@ -110,6 +111,7 @@ static func restore(motion: Motion, tune: Setup, weapon: Weapon, player: Walker)
 	tune.swing_reach = Defaults.swing_reach
 	weapon.enlarge(Weapon.CAPACITY)
 	weapon.handling = 1.0
+	weapon.carbine_falloff = false
 	weapon.haste = 1.0
 	weapon.damage_scale = 1.0
 	player.max_health = HEALTH

@@ -7,6 +7,8 @@ const Enemy = preload("res://combat/enemy.gd")
 const Walker = preload("res://player/walker.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Warden = preload("res://combat/enemies/warden.gd")
+const Aim = preload("res://tools/pilot_aim.gd")
+const Skill = preload("res://tools/pilot_skill.gd")
 const UP := Vector3.UP
 const HZ := 120.0
 var game: Practice
@@ -23,6 +25,7 @@ var next_hook := 300
 var anchor := Vector3.ZERO
 var hook_start := 0
 var launch := 0
+var _swing_boosted := false
 var last_jump := -100
 var last_swap := -100
 var last_slide := -400
@@ -42,12 +45,24 @@ var lock_until := 0
 var aim_bias := Vector2.ZERO
 var blocked := false
 var reading := 0
+var aim: Aim
+var skill: Skill
+var _movement_rng := RandomNumberGenerator.new()
+var _plan_at := 1
+var _keys_at := 1
+var _held_keys := Vector2.ZERO
+var _release_at := -1
 
-func _init(world: Practice, variation: int) -> void:
+func _init(world: Practice, variation: int, profile := Skill.DEFAULT) -> void:
 	game = world
 	p = game.player
 	rng.seed = variation
 	orbit = 1.0 if variation % 2 else -1.0
+	skill = Skill.new(profile)
+	if not skill.reference:
+		aim = Aim.new(variation, skill)
+		_movement_rng.seed = hash([variation, 2879])
+		next_hook = roundi(next_hook * skill.hook_interval)
 
 func spot(e: Enemy) -> Vector3:
 	match e.archetype:
@@ -120,7 +135,7 @@ func steer() -> void:
 	# the faster line between the lip and the windbreaks on the terraces.
 	wide = (pressure >= 3 or p.health < 60
 			or game.wave_spawner.remaining_in_wave >= 28 or game.enemies.size() >= 8)
-	var ideal := 50.0 if wide else 38.0 + sin(tick * 0.003) * 9.0
+	var ideal := game.arena.ARENA_HALF * (0.64 if wide else 0.41 + sin(tick * 0.003) * 0.13)
 	var tangent := radial.cross(UP) * orbit
 	var wanted := (tangent + radial * clampf((ideal - radius) * 0.14, -2.5, 1.0)).normalized()
 	danger = false
@@ -140,27 +155,28 @@ func steer() -> void:
 			continue
 		var remaining: float = shell.flight_time - shell.time
 		var to: Vector3 = shell.target - pos - v * remaining
-		if remaining < 0.83 and to.length() < 9:
+		if remaining < minf(0.83, skill.predict_seconds) and to.length() < 9:
 			evasive = true
 			wanted = (wanted - radial * 1.6 * signf(to.dot(radial))).normalized()
 	heading = choose_route(pos, v, wanted, bolts)
 	check_danger(pos, v, radius, radial, evasive)
 
-# Score 12 directions at our current speed. Evaluate projectile clearance
-# at closest approach, including shots which cross before the endpoint.
+# Keep the same wall and arena edge checks at every skill. Less experienced
+# pilots compare fewer routes and notice projectile crossings later.
 func choose_route(pos: Vector3, v: Vector3, wanted: Vector3, bolts: Array) -> Vector3:
 	var best := -INF
 	var choice := wanted
 	dodge = false
 	var head := p.chest()
 	var speed := clampf(v.length(), 18, 37)
-	for i in 12:
-		var direction := wanted.rotated(UP, i * TAU / 12)
+	for i in skill.directions:
+		var direction := wanted.rotated(UP, i * TAU / skill.directions)
 		var step := direction * speed
 		var future := pos + step * 1.1
 		var value := 5 * direction.dot(wanted) + 2 * direction.dot(heading) + 2 * direction.dot(v.normalized())
-		value -= maxf(0, maxf(absf(future.x), absf(future.z)) - 64) * 2
-		value -= maxf(0, absf(future.x) + absf(future.z) - 112)
+		var edge := game.arena.ARENA_HALF - 10.0
+		value -= maxf(0, maxf(absf(future.x), absf(future.z)) - edge) * 2
+		value -= maxf(0, absf(future.x) + absf(future.z) - edge - game.arena.RIM_STRAIGHT_HALF)
 		if wide:
 			value -= maxf(0, 42 - future.slide(UP).length()) * 0.7
 		if not clear(head, head + step * 0.55):
@@ -168,10 +184,15 @@ func choose_route(pos: Vector3, v: Vector3, wanted: Vector3, bolts: Array) -> Ve
 		for bolt in bolts:
 			var rel: Vector3 = bolt.position - head
 			var drift: Vector3 = bolt.velocity - step
-			var t := clampf(-rel.dot(drift) / maxf(0.01, drift.length_squared()), 0, 0.85)
+			var t := clampf(-rel.dot(drift) / maxf(0.01, drift.length_squared()), 0, skill.predict_seconds)
 			value -= maxf(0, 2.7 - (rel + drift * t).length()) * 6
 		for shell in game.hazards.mortars:
-			if shell.active and (pos + step * (shell.flight_time - shell.time)).distance_to(shell.target) < 7:
+			if not shell.active:
+				continue
+			var remaining: float = shell.flight_time - shell.time
+			if not skill.reference and remaining > skill.predict_seconds:
+				continue
+			if (pos + step * remaining).distance_to(shell.target) < 7:
 				value -= 20
 		if focus:
 			var offset := (focus.position - pos).slide(UP)
@@ -188,7 +209,7 @@ func check_danger(pos: Vector3, v: Vector3, radius: float, radial: Vector3, evas
 		if wave.active and absf((pos + v * 0.28 - wave.origin).slide(UP).length() - wave.radius - wave.speed * 0.28) < 8:
 			danger = true
 	var wall := not clear(head, head + v * 0.22)
-	dodge = wall or evasive or (radius > 59 and v.dot(radial) > 7)
+	dodge = wall or evasive or (radius > game.arena.ARENA_HALF - 15 and v.dot(radial) > 7)
 	for e in game.enemies:
 		if not e.threat_urgent:
 			continue
@@ -205,15 +226,16 @@ func pick_anchor() -> void:
 	for at: Vector3 in game.arena.swing_points:
 		var delta := at - p.position
 		var dist := delta.length()
-		if dist < 15 or dist > 46 or delta.y < 5:
+		if dist < 15 or dist > game.tune.swing_reach - 6 or delta.y < 5:
 			continue
-		var score := delta.normalized().dot(heading) + delta.y * 0.015 - absf(dist - 26) * 0.016
+		var score := delta.normalized().dot(heading) + delta.y * 0.015 - absf(dist - 38) * 0.012
 		if score > best and clear(game.cam.eye, at):
 			best = score
 			anchor = at
 	if anchor != Vector3.ZERO:
 		hook_start = tick
-	next_hook = tick + rng.randi_range(510, 870)
+	var timing := rng if skill.reference else _movement_rng
+	next_hook = tick + roundi(timing.randi_range(510, 870) * skill.hook_interval)
 
 func keys(direction: Vector3) -> Vector2:
 	var local := direction.rotated(UP, -game.cam.yaw)
@@ -227,13 +249,23 @@ func traverse(cmd: Command) -> void:
 	var hook := p.hook
 	var want_hook := (not wide or p.position.slide(UP).length() < 40
 			or v.length() < 14 or p.hover_charge < 0.32)
-	if want_hook and tick >= next_hook and not hook.deployed and not p.mantling and not p.low and above < 10:
+	if want_hook and tick >= next_hook and not hook.deployed and not p.mantling and not p.low and above < 19:
 		pick_anchor()
 	var swing := hook.deployed
 	if swing:
 		anchor = Vector3.ZERO
 		var quality := hook.release_quality if hook.taut else 0.0
-		cmd.hook = tick - launch < 173 and (quality < 0.92 or p.velocity.y < 4) and not (dodge and hook.taut)
+		# Commit to one release after noticing the cue. A late input can
+		# miss the bonus. A dodge can still interrupt the swing.
+		if _release_at < 0 and quality >= 0.92 and p.velocity.y >= 4:
+			_release_at = tick + _movement_rng.randi_range(0, skill.release_delay)
+		cmd.hook = tick - launch < 173 and (_release_at < 0 or tick < _release_at) and not (dodge and hook.taut)
+		# Push through the low part of the arc, saving a second charge for recovery.
+		if (cmd.hook and hook.taut and not floor_now and not _swing_boosted and p.dash_ready
+				and tick - launch >= 12 + skill.dash_at and _release_at < 0
+				and v.length() < 28 and v.dot(heading) > 2 and p.velocity.y < 4):
+			cmd.dash_pressed = true
+			_swing_boosted = true
 		cmd.slide_held = hook.taut and p.velocity.y < -3
 	elif anchor != Vector3.ZERO:
 		if tick - hook_start > 62:
@@ -242,12 +274,15 @@ func traverse(cmd: Command) -> void:
 			cmd.hook = true
 			cmd.hook_pressed = true
 			launch = tick
-	var jump := floor_now and (grounded >= 11 or danger or dodge or anchor != Vector3.ZERO)
-	if floor_now and grounded <= 4 and p.ground_dash_cooldown <= 0 and not p.low:
+			_swing_boosted = false
+			_release_at = -1
+	var jump := floor_now and (grounded >= skill.jump_at or danger or dodge or anchor != Vector3.ZERO)
+	var dash_window := grounded >= skill.dash_at and grounded < skill.dash_at + 4
+	if floor_now and dash_window and p.ground_dash_cooldown <= 0 and not p.low:
 		cmd.dash_pressed = true
 		jump = false
 	if not wide and floor_now and tick - last_slide > 370 and not danger and not dodge and anchor == Vector3.ZERO:
-		if p.dash_grounded and p.dash_time > 0 and grounded >= 5:
+		if p.dash_grounded and p.dash_time > 0 and grounded >= skill.dash_at + 4:
 			last_slide = tick
 	if floor_now and tick - last_slide < 24 and not danger and not dodge:
 		cmd.slide_held = true
@@ -255,7 +290,8 @@ func traverse(cmd: Command) -> void:
 	if not floor_now and not swing and not p.mantling:
 		if (p.wall_distance > 0 or p.is_on_wall()) and tick - last_jump > 20:
 			jump = true
-		elif p.dash_ready and not cmd.hook and (dodge or (v.length() < 18 and tick - last_jump > 20)):
+		elif p.dash_ready and not cmd.hook and (skill.reference or p.dash_time <= 0) \
+				and (dodge or (v.length() < 18 and tick - last_jump > 20)):
 			cmd.dash_pressed = true
 		elif not cmd.hook and anchor == Vector3.ZERO:
 			var dive := (not wide and tick - last_slide > 580 and above > 4
@@ -277,16 +313,18 @@ func traverse(cmd: Command) -> void:
 	if cmd.jump:
 		last_jump = tick
 	cmd.jump_held = tick - last_jump < 22
-	# The aim controller can turn back toward the fight while the movement
-	# keys preserve the intended world-space heading.
-	var steer_dir := heading
-	if not floor_now and not cmd.dash_pressed and not swing and v.length() > 12:
-		steer_dir = (heading * (28 if wide else 25) - v).normalized()
-	cmd.move = keys(steer_dir)
+	# Hold the actual keys through part of a mouse sweep. A deliberate dash
+	# gets a fresh direction, even if the pilot has just changed keys.
+	if tick >= _keys_at or cmd.dash_pressed:
+		var steer_dir := heading
+		if not floor_now and not cmd.dash_pressed and not swing and v.length() > 12:
+			steer_dir = (heading * (28 if wide else 25) - v * skill.air_correction).normalized()
+		_held_keys = keys(steer_dir)
+		_keys_at = tick + skill.key_ticks
+	cmd.move = _held_keys
 	cmd.sprint = cmd.move.y < 0.0
 
-# A velocity-limited mouse sweep with a slower correction phase. Follow
-# apparent angular velocity, including the player's motion under the camera.
+# Original aiming for the reference pilot and grapple alignment.
 func look(at: Vector3, relative: Vector3, tracking: bool) -> float:
 	var cam := game.cam
 	var delta := at - cam.global_position
@@ -306,22 +344,68 @@ func look(at: Vector3, relative: Vector3, tracking: bool) -> float:
 	cam.look(mouse, game.tune)
 	return distance * delta.length()
 
-# Plan at 12 Hz, reacquire at ~17 Hz, steer the camera and time input
-# edges at physics frequency. A confirmed kill frees attention immediately.
+func _observe() -> void:
+	var cam := game.cam
+	var points: Dictionary[int, Vector3] = {}
+	var preferred := aim.preferred_id()
+	for enemy in game.enemies:
+		if enemy.hp <= 0:
+			continue
+		if preferred and enemy.entity_id != preferred and enemy != focus:
+			continue
+		var point := spot(enemy)
+		if cam.is_position_in_frustum(point) and clear(cam.global_position, point) and clear(cam.eye, point):
+			points[enemy.entity_id] = point
+	var id := focus.entity_id if focus else 0
+	if points.has(preferred):
+		id = preferred
+	var bearing := Vector3.ZERO
+	if focus and not points.has(id) and (not focus.is_fodder or focus.threat_urgent):
+		var direction := p.position.direction_to(spot(focus))
+		var yaw := snappedf(atan2(-direction.x, -direction.z), PI / 8.0)
+		var pitch := snappedf(asin(clampf(direction.y, -1, 1)), PI / 8.0)
+		bearing = Vector3.FORWARD.rotated(Vector3.RIGHT, pitch).rotated(UP, yaw)
+	aim.observe(tick, id, points, bearing, cam)
+
+func _search() -> Vector3:
+	var search := game.cam.eye + heading * 40
+	var seen_at := aim.last_seen if aim else last_seen
+	if game.wave_spawner.remaining_in_wave > 0 and seen_at > 0:
+		var age := tick - seen_at
+		search = Vector3(0, 1, 0) if age > 63 else (aim.last_contact if aim else last_contact)
+		if age > 260:
+			search = p.position + Vector3(26, 1.0 - p.position.y, 0).rotated(UP, age * 0.014 * orbit)
+	return search
+
 func act() -> Command:
 	if game.run.halted():
 		return choose()
 	tick += 1
-	if tick % 7 == 1 or (focus and focus.hp <= 0):
+	if tick % 7 == 1 or (focus != null and (not is_instance_valid(focus) or focus.hp <= 0)):
 		scan()
-	if tick % 10 == 1:
+	if tick >= _plan_at:
 		steer()
+		_plan_at = tick + skill.plan_ticks
+		if not skill.reference:
+			_plan_at += _movement_rng.randi_range(-2, 2)
 	var cmd := Command.new()
 	traverse(cmd)
 	var w := game.weapon
 	var shotgun := w.kind == Weapon.Kind.SHOTGUN
+	if aim:
+		aim.attend(tick, p, pressure, danger or dodge)
 	if anchor != Vector3.ZERO:
+		if aim:
+			aim.interrupt(tick)
 		look(anchor, -p.velocity, true)
+	elif aim:
+		if tick >= aim.next_sample:
+			_observe()
+		turn = aim.drive(tick, game.cam, w, cmd, turn, _search())
+		mouse = -turn / (HZ * deg_to_rad(game.tune.sensitivity))
+		game.cam.look(mouse, game.tune)
+		if not focus and not cmd.fire:
+			cmd.reload_pressed = w.ammo < w.capacity
 	elif focus:
 		var at := spot(focus)
 		var d := p.position.distance_to(at)
@@ -337,13 +421,7 @@ func act() -> Command:
 		if not cmd.fire and not w.reloading and w.ammo < w.capacity / 3.0 and blocked:
 			cmd.reload_pressed = true
 	else:
-		var search := game.cam.eye + heading * 40
-		if game.wave_spawner.remaining_in_wave > 0 and last_seen > 0:
-			var age := tick - last_seen
-			search = Vector3(0, 1, 0) if age > 63 else last_contact
-			if age > 260:
-				search = p.position + Vector3(26, 1.0 - p.position.y, 0).rotated(UP, age * 0.014 * orbit)
-		look(search, Vector3.ZERO, false)
+		look(_search(), Vector3.ZERO, false)
 		cmd.reload_pressed = w.ammo < w.capacity
 	if shotgun and w.ammo == 0 and pressure >= 3 and not w.switching:
 		cmd.weapon_slot = 1

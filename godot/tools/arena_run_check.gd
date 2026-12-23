@@ -6,13 +6,14 @@ const Practice = preload("res://practice.gd")
 const Pause = preload("res://ui/pause.gd")
 const Command = preload("res://player/command.gd")
 const Build = preload("res://run/build.gd")
+const Momentum = preload("res://run/momentum.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Enemy = preload("res://combat/enemy.gd")
 const Target = preload("res://combat/target.gd")
 const Constable = preload("res://combat/enemies/constable.gd")
 const DT := 1.0 / 120.0
 # Each test runs to completion, so a script error cannot look like a pass.
-const TESTS := ["offers", "seeds", "air_attacks", "tricks", "passives", "triggers", "shots", "salvage",
+const TESTS := ["offers", "seeds", "air_attacks", "tricks", "momentum", "falloff", "passives", "triggers", "shots", "salvage",
 	"constable", "win", "loss", "cleanup"]
 
 var game: Practice
@@ -173,6 +174,69 @@ func test_tricks() -> void:
 	expect(run.chain == 0, "the chain expires")
 	finished += 1
 
+func test_momentum() -> void:
+	var m := Momentum.new()
+	for i in 240:
+		m.tick(DT, 30.0, 20.0)
+	var fast := m.value
+	expect(fast > 0.1, "speed near enemies builds Momentum (%.2f)" % fast)
+	for i in 240:
+		m.tick(DT, 0.0, INF)
+	expect(m.value == fast, "it holds while there is nothing to fight")
+	for i in 60:
+		m.tick(DT, 0.0, 20.0)
+	expect(m.value < fast, "standing near enemies drains it")
+	m.value = 0.5
+	for i in 120:
+		m.tick(DT, 30.0, 60.0)
+	expect(m.value < 0.5, "speed far from the fight drains it")
+	m.value = 1.0
+	expect(m.kill(5.0, true) == 9 and m.kill(60.0, true) == 0, "only close kills heal")
+	m.reset()
+	expect(m.kill(5.0, true) == 0 and m.value > 0.0, "no healing without Momentum, but the kill builds it")
+
+	await quiet_run()
+	clear_enemies()
+	var run := game.run
+	expect(run.momentum.value == 0.0, "a new run starts without Momentum")
+	game.player.slide_gain = 2.0
+	run._check_trick()
+	game.player.slide_gain = 0.0
+	expect(is_equal_approx(run.momentum.value, Momentum.TRICK), "a trick builds Momentum")
+	run.momentum.value = 1.0
+	run.before_shot()
+	expect(is_equal_approx(game.weapon.damage_scale, 1.5), "full Momentum adds 50% damage")
+	hold(Vector3(0, 0.02, 0))
+	game.player.health = 50
+	run._enemy_defeated(spawn("STRIDER", Vector3(0, 0.02, -6)))
+	expect(game.player.health == 59, "a close kill heals (%d)" % game.player.health)
+	game.player.health = 98
+	run._enemy_defeated(spawn("STRIDER", Vector3(0, 0.02, -6)))
+	expect(game.player.health == 100, "healing stops at maximum health")
+	game.player.protection = 0.0
+	game.hurt(game.player, 10, "STRIDER")
+	expect(is_equal_approx(run.momentum.value, 1.0 - Momentum.HURT), "a hit costs Momentum")
+	clear_enemies()
+	finished += 1
+
+func carbine_damage(distance: float) -> float:
+	var impact := Weapon.Impact.new()
+	impact.victim = game.enemies[0]
+	impact.point = Vector3.FORWARD * distance
+	game.weapon.record(Weapon.Shot.new(), impact, Vector3.ZERO, game.tune)
+	return impact.damage
+
+func test_falloff() -> void:
+	await quiet_run()
+	clear_enemies()
+	spawn("WEAVER", Vector3(0, 10, 0))
+	expect(is_equal_approx(carbine_damage(30.0), 20.0), "full carbine damage at 30 m")
+	expect(is_equal_approx(carbine_damage(90.0), 8.0), "40% carbine damage beyond 80 m")
+	game.weapon.carbine_falloff = false
+	expect(is_equal_approx(carbine_damage(90.0), 20.0), "no falloff outside Loitering")
+	clear_enemies()
+	finished += 1
+
 func test_passives() -> void:
 	await quiet_run()
 	var p := game.player
@@ -302,6 +366,7 @@ func test_salvage() -> void:
 		total += game.wave_spawner.cargo.size()
 	expect(total == 12, "twelve pieces before the boss (%d)" % total)
 	game.wave_spawner.start(1)
+	game.wave_spawner.preparation_left = 0.0
 	var carrier: Enemy
 	for i in 1200:
 		game.player.health = 100
@@ -345,7 +410,10 @@ func test_constable() -> void:
 			enraged_at = i
 	expect(charges >= 3, "keeps charging (%d)" % charges)
 	expect(boss.enraged and chained, "charges twice below half health")
-	expect(absf(boss.position.x) < 74 and absf(boss.position.z) < 74, "stays inside the arena")
+	var half := game.arena.ARENA_HALF
+	expect(maxf(absf(boss.position.x), absf(boss.position.z)) < half
+			and absf(boss.position.x) + absf(boss.position.z) < half + game.arena.RIM_STRAIGHT_HALF,
+			"stays inside Loitering")
 	finished += 1
 
 func test_win() -> void:
@@ -401,5 +469,6 @@ func test_cleanup() -> void:
 	expect(game.weapon.capacities == Weapon.CAPACITY and game.weapon.ammo == 30, "magazines restored")
 	expect(game.player.max_health == 100 and game.player.health == 100 and game.player.extra_dashes == 0, "player restored")
 	expect(game.tune.swing_reach == Practice.Defaults.swing_reach, "grapple reach restored")
+	expect(not game.weapon.carbine_falloff and game.weapon.damage_scale == 1.0, "carbine range and damage restored")
 	expect(game.run == null and not game.screen.visible, "run released")
 	finished += 1

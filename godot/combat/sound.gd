@@ -4,6 +4,9 @@ const BANK := "res://audio/"
 const VARIANTS := {"shot": 6, "blast": 6, "action": 3, "echo": 3, "step": 4, "land": 3,
 	"hit": 6, "core": 4, "kill": 3}
 const BEDS := {"wind": -26.0, "air": -29.0, "strain": -23.0, "slide": -25.0}
+const ARRIVAL_DB := {"descent": -21.5, "assemble": -19.5, "materialize": -12.5}
+var _arrival: Dictionary[String, AudioStreamPlayer] = {}
+var _arrival_fade: Tween
 var clips: Dictionary[String, AudioStreamWAV] = {}
 var previous: Dictionary[String, int] = {}
 var rng := RandomNumberGenerator.new()
@@ -23,6 +26,14 @@ func _ready() -> void:
 	for file in ResourceLoader.list_directory(BANK):
 		if file.ends_with(".wav"):
 			clips[file.get_basename()] = load(BANK + file)
+	# Fixed pitch and separate voices keep the layers in sync with the
+	# camera and suit, even when the player starts moving immediately.
+	for id: String in ARRIVAL_DB:
+		var voice := AudioStreamPlayer.new()
+		voice.bus = &"Ambience" if id == "descent" else &"Movement"
+		voice.stream = clips[id]
+		add_child(voice)
+		_arrival[id] = voice
 	for i in 24:
 		var voice := AudioStreamPlayer.new()
 		add_child(voice)
@@ -95,6 +106,21 @@ func play(id: String, db := -15.0, bus: StringName = &"Movement", pitch := 1.0) 
 	voice.pitch_scale = pitch * rng.randf_range(.968, 1.032)
 	voice.volume_db = db
 	voice.play()
+
+func play_arrival(id: String) -> void:
+	var voice := _arrival[id]
+	voice.volume_db = ARRIVAL_DB[id]
+	voice.play()
+
+func skip_arrival() -> void:
+	# Lose the wind and rising tone quickly on takeover. If the suit has
+	# already locked, leave its short impact tail intact.
+	for id: String in ["descent", "assemble"]:
+		var voice := _arrival[id]
+		if voice.playing:
+			if not _arrival_fade or not _arrival_fade.is_valid():
+				_arrival_fade = create_tween().set_parallel()
+			_arrival_fade.tween_property(voice, "volume_linear", 0.0, .075)
 
 func spatial(id: String, point: Vector3, db: float, bus: StringName = &"Enemies", pitch := 1.0) -> void:
 	# Attack cues have their own voices so other sounds never cut them off.
@@ -182,6 +208,11 @@ func motion(speed: float, taut: bool, thrust: float, pump: float, diving: bool, 
 # Settle the movement loops while the world stands still. Music keeps playing.
 func rest() -> void:
 	stop_warnings()
+	if _arrival_fade:
+		_arrival_fade.kill()
+		_arrival_fade = null
+	for voice: AudioStreamPlayer in _arrival.values():
+		voice.stop()
 	for bed: AudioStreamPlayer in beds.values():
 		bed.stop()
 		bed.volume_db = -80

@@ -1,11 +1,13 @@
 extends RefCounted
 
-# One attempt at Wave Arena, from the first upgrade to the results. Everything
+# One solo run, from the first upgrade to the results. Everything
 # that affects play advances on the fixed step, and choices arrive through
 # Command, so a recorded run replays exactly.
 const Build = preload("res://run/build.gd")
 const Landlord = preload("res://run/landlord.gd")
+const Momentum = preload("res://run/momentum.gd")
 const Shock = preload("res://run/shock.gd")
+const Arrival = preload("res://art/arrival.gd")
 const Command = preload("res://player/command.gd")
 const Enemy = preload("res://combat/enemy.gd")
 const Constable = preload("res://combat/enemies/constable.gd")
@@ -35,7 +37,9 @@ var game
 var state := State.CHOOSING
 var build := Build.new()
 var landlord := Landlord.new()
+var momentum := Momentum.new()
 var shock := Shock.new()
+var _arrival := Arrival.new()
 var progression := Progression.new()
 var offer: Array[String] = []
 var elapsed := 0.0
@@ -69,6 +73,7 @@ var _rng := RandomNumberGenerator.new()
 func _init(world) -> void:
 	game = world
 	game.add_child(shock)
+	game.add_child(_arrival)
 	progression.par_time = PAR_TIME
 	progression.damage_limit = DAMAGE_LIMIT
 	progression.chain_goal = CHAIN_GOAL
@@ -76,6 +81,8 @@ func _init(world) -> void:
 		progression.load_data()
 
 func attach() -> void:
+	_arrival.scan_started.connect(game.fx.audio.play_arrival.bind("assemble"))
+	_arrival.materialized.connect(game.fx.audio.play_arrival.bind("materialize"))
 	var waves = game.wave_spawner
 	waves.wave_started.connect(_wave_started)
 	waves.wave_cleared.connect(_wave_cleared)
@@ -83,6 +90,8 @@ func attach() -> void:
 	waves.enemy_defeated.connect(_enemy_defeated)
 
 func release() -> void:
+	_arrival.clear()
+	_arrival.queue_free()
 	Build.restore(game.motion, game.tune, game.weapon, game.player)
 	game.screen.close()
 	shock.queue_free()
@@ -111,14 +120,17 @@ func begin() -> void:
 	_outro = -1.0
 	_boss_down = false
 	_low_said = false
+	momentum.reset()
 	shock.clear()
 	_rng.seed = hash([game.run_seed, 4099])
 	game.weapon.haste = 1.0
 	game.weapon.damage_scale = 1.0
 	_apply()
-	game.weapon.reset()
+	# Refill after applying the build without changing the player's selection.
+	game.weapon.reset(game.weapon.kind)
 	game.wave_spawner.run_seed = game.run_seed
-	game.wave_spawner.start()
+	game.wave_spawner.start(1, Arrival.COUNTDOWN_AT)
+	_arrival.prepare(game.model, game.player.global_position, game.cam, game.arena)
 	landlord.enabled = game.menu.taunts
 	landlord.begin(last_killer)
 	_open_offer()
@@ -136,6 +148,9 @@ func advance_halted(cmd: Command) -> void:
 		take(offer[cmd.choice - 1])
 		offer.clear()
 		state = State.FIGHTING
+		if game.wave_spawner.preparation_left > 0.0:
+			notice_left = 0.0
+			game.fx.audio.play_arrival("descent")
 		game.screen.close()
 		game.update_mouse()
 
@@ -158,7 +173,8 @@ func take(id: String) -> void:
 	notice = Build.title(id)
 	notice_detail = Build.detail(id)
 	notice_left = 3.6
-	game.fx.audio.play("equip", -10, &"Weapons", 1.18)
+	if game.wave_spawner.preparation_left <= 0.0:
+		game.fx.audio.play("equip", -10, &"Weapons", 1.18)
 
 # --- Waves ---------------------------------------------------------------
 
@@ -194,6 +210,12 @@ func _enemy_spawned(enemy: Enemy) -> void:
 
 func _enemy_defeated(enemy: Enemy) -> void:
 	kills += 1
+	var p = game.player
+	var earned := momentum.kill(center(enemy).distance_to(p.chest()), not enemy.is_fodder)
+	if p.health > 0:
+		var before: int = p.health
+		p.health = mini(p.max_health, p.health + earned)
+		momentum.show_heal(p.health - before)
 	if enemy.cargo != "":
 		take(enemy.cargo)
 		landlord.say("salvage")
@@ -206,9 +228,21 @@ func _enemy_defeated(enemy: Enemy) -> void:
 func before_move() -> void:
 	game.weapon.haste = 1.3 if _slipstream > 0.0 else 1.0
 
+# Run after the normal camera follows the player so the last frame matches.
+func present_arrival(cmd: Command, dt: float) -> void:
+	if not _arrival.visible:
+		return
+	if cmd.fire or cmd.fire_pressed or cmd.hook or cmd.hook_pressed or cmd.zoom:
+		_arrival.clear()
+		game.fx.audio.skip_arrival()
+		game.wave_spawner.skip_overview()
+	else:
+		_arrival.advance(dt, game.player.global_position)
+
 func after_move(diving: bool, dt: float) -> void:
 	var p = game.player
-	elapsed += dt
+	if game.wave_spawner.preparation_left <= 0.0:
+		elapsed += dt
 	_slipstream = maxf(0.0, _slipstream - dt)
 	_shield_cooldown = maxf(0.0, _shield_cooldown - dt)
 	notice_left = maxf(0.0, notice_left - dt)
@@ -221,6 +255,7 @@ func after_move(diving: bool, dt: float) -> void:
 	if p.shield_left == 0.0:
 		p.shield = 0
 	_check_trick()
+	momentum.tick(dt, p.velocity.length(), _nearest_distance())
 	if build.has("slipstream") and p.hook.timed_release:
 		_slipstream = SLIPSTREAM_TIME
 	if build.has("backdraft") and p.dash_started and not p.dash_grounded:
@@ -241,6 +276,7 @@ func _check_trick() -> void:
 	if not p.tech_triggered():
 		return
 	var trick := "skim" if p.skim_gain > 0.0 else ("sling" if p.hook.timed_release else "dive")
+	momentum.trick(trick != _trick)
 	# Repeating one trick still pays, but only a different one extends the chain.
 	if trick != _trick:
 		chain += 1
@@ -258,7 +294,7 @@ func _check_trick() -> void:
 
 func before_shot() -> void:
 	var p = game.player
-	var amount := 1.0
+	var amount := 1.0 + momentum.damage_bonus()
 	if build.has("no_fixed_address"):
 		amount += 0.6 * smoothstep(12.0, 38.0, p.velocity.length())
 	if build.has("dead_air") and p.hovering:
@@ -294,7 +330,8 @@ func after_shot(shot: Weapon.Shot) -> void:
 				strike(other, dealt.raw * 0.35, from)
 
 func after_combat(dt: float) -> void:
-	landlord.tick(dt, game.director.telegraphing() > 0)
+	if game.wave_spawner.preparation_left <= 0.0:
+		landlord.tick(dt, game.director.telegraphing() > 0)
 	if _boss_down:
 		_boss_down = false
 		game.wave_spawner.dismiss(game.fx)
@@ -320,6 +357,13 @@ func after_combat(dt: float) -> void:
 
 static func center(enemy: Enemy) -> Vector3:
 	return enemy.position + (Vector3.ZERO if enemy.flying else Vector3.UP * enemy.marker_height * 0.42)
+
+func _nearest_distance() -> float:
+	var best := INF
+	for enemy: Enemy in game.enemies:
+		if enemy.hp > 0:
+			best = minf(best, center(enemy).distance_to(game.player.chest()))
+	return best
 
 # Closest living enemies in view of a point, optionally only those ahead of it.
 func nearest(from: Vector3, reach: float, amount: int, skip: Array[Enemy], ahead := Vector3.ZERO) -> Array[Enemy]:
@@ -348,6 +392,7 @@ func strike(enemy: Enemy, amount: float, from: Vector3) -> void:
 
 # A round blast from the player. Damage falls to half at the edge.
 func blast(at: Vector3, radius: float, amount: float) -> void:
+	amount *= 1.0 + momentum.damage_bonus()
 	shock.ring(at, radius)
 	game.fx.burst(at, Vector3.UP, Kit.GOLD, 16, true)
 	game.fx.audio.spatial("blast", at, -13, &"Weapons", 1.25)
@@ -362,6 +407,7 @@ func blast(at: Vector3, radius: float, amount: float) -> void:
 
 func on_hurt(amount: int, source: String) -> void:
 	damage_taken += amount
+	momentum.hurt()
 	if game.player.health <= 0 and state == State.FIGHTING:
 		killer = source
 		landlord.say("death", true)

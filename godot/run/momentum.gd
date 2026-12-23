@@ -1,0 +1,82 @@
+extends RefCounted
+
+# Momentum rewards fast, close fighting. Speed near enemies, tricks and close
+# kills build it. Slowing down, keeping your distance or getting hit loses it.
+# It raises damage, and kills near the player restore health in proportion.
+const MAX_DAMAGE := 0.50
+# Enemies within this distance keep speed worth something.
+const ENGAGED := 40.0
+const SLOW := 12.0
+const FAST := 20.0
+const FULL_SPEED := 40.0
+const GAIN_FAST := 0.05
+const GAIN_FULL := 0.13
+const DRAIN_SLOW := 0.18
+const DRAIN_AWAY := 0.08
+# Landing or turning around costs nothing unless the player stays slow.
+const GRACE := 0.7
+const TRICK := 0.12
+const TRICK_REPEAT := 0.04
+const KILL := 0.05
+const KILL_LARGE := 0.14
+const CLOSE := 12.0
+const FAR := 30.0
+const HURT := 0.15
+# Health for a point-blank kill at full Momentum.
+const HEAL := 3.0
+const HEAL_LARGE := 9.0
+
+var value := 0.0
+# The last healing, for the HUD.
+var healed := 0
+var healed_left := 0.0
+var _slow_time := 0.0
+var _owed := 0.0
+
+func reset() -> void:
+	value = 0.0
+	healed = 0
+	healed_left = 0.0
+	_slow_time = 0.0
+	_owed = 0.0
+
+func damage_bonus() -> float:
+	return MAX_DAMAGE * value
+
+func add(amount: float) -> void:
+	value = clampf(value + amount, 0.0, 1.0)
+
+# nearest is the distance to the closest living enemy, or INF between waves.
+func tick(dt: float, speed: float, nearest: float) -> void:
+	healed_left = maxf(0.0, healed_left - dt)
+	_slow_time = _slow_time + dt if speed < SLOW else 0.0
+	# Nothing to fight, so hold the meter until the next machine lands.
+	if nearest == INF:
+		return
+	if _slow_time > GRACE:
+		add(-DRAIN_SLOW * dt)
+	elif nearest > ENGAGED:
+		add(-DRAIN_AWAY * dt)
+	elif speed >= FAST:
+		add(lerpf(GAIN_FAST, GAIN_FULL, smoothstep(FAST, FULL_SPEED, speed)) * dt)
+
+func trick(fresh: bool) -> void:
+	add(TRICK if fresh else TRICK_REPEAT)
+
+func hurt() -> void:
+	add(-HURT)
+
+# Returns the whole points of health earned. Fractions carry to the next kill.
+func kill(distance: float, large: bool) -> int:
+	var close := 1.0 - smoothstep(CLOSE, FAR, distance)
+	_owed += (HEAL_LARGE if large else HEAL) * close * value
+	add((KILL_LARGE if large else KILL) * close)
+	var whole := floori(_owed)
+	_owed -= whole
+	return whole
+
+func show_heal(amount: int) -> void:
+	if amount <= 0:
+		return
+	healed = healed + amount if healed_left > 0.0 else amount
+	healed_left = 1.2

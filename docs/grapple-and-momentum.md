@@ -8,6 +8,8 @@ The player reported that movement felt much better after [Phase 1, c97acc0](http
 
 Hook impact and cable tension can occur at different times. A fast player can move toward the anchor after the hook arrives. The cable stays slack until the player moves out to its full length.
 
+Press Shift in the air after attachment to spend one dash charge. The boost adds up to 16 m/s across the cable. Movement input steers the boost. Without input, it follows the swing. A dash during hook flight still cancels the shot.
+
 At 120 Hz, a player moving outward at 30 m/s covers 25 cm in one step. If 20 cm of slack remains, only the last 5 cm extend past the limit. The old calculation treated that excess as 6 m/s of outward speed. It then marked the cable as taut and lost the chance to convert the rest.
 
 [Grapple.contact_time and constrain](../godot/player/grapple.gd) find the point where the cable becomes taut. At that point, split velocity into motion along the cable and motion across it. With a swing direction available, the speed before jet thrust or braking is

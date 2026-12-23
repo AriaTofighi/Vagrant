@@ -33,6 +33,7 @@ func begin() -> void:
 	game.add_child(stage)
 	home = MainMenu.new()
 	game.hud.get_parent().add_child(home)
+	home.configure_solo(game.menu)
 	home.practice_selected.connect(func(mode: int) -> void: opened.append(mode))
 	home.record = "Best   S   10:59   Tier 5"
 	await physics_frame
@@ -45,8 +46,14 @@ func begin() -> void:
 func navigation() -> void:
 	home.preferred_mode = 2
 	home.show_main()
-	expect(home._selected == home._main[0], "opens on Wave Arena after an arena run")
+	expect(home._selected == home._main[0], "opens on Solo after a run")
 	home._main[0].pressed.emit()
+	expect(home._solo.visible and opened.is_empty(), "Solo waits for run options")
+	home.show_main()
+	expect(home._selected == home._main[0], "Back returns to Solo")
+	home._main[0].pressed.emit()
+	home._start.pressed.emit()
+	home.show_main()
 	home._main[1].pressed.emit()
 	expect(home.choosing_mode, "Practice opens its modes")
 	home._modes[0].pressed.emit()
@@ -68,6 +75,10 @@ func shot() -> void:
 	for window in SIZES:
 		root.size = window
 		await process_frame
+		home._show_solo()
+		await process_frame
+		expect(Rect2(Vector2.ZERO, Vector2(window)).encloses(home._solo.get_global_rect()), "Solo fits %s" % window)
+		expect(home._solo.scale == Vector2.ONE and home.difficulty.scale == Vector2.ONE, "native Solo controls")
 		for page: bool in [false, true]:
 			if page:
 				home._show_practice()

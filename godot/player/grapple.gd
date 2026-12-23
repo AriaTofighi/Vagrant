@@ -377,7 +377,7 @@ func acquire(space: PhysicsDirectSpaceState3D, view: Transform3D, origin: Vector
 func update(body: CharacterBody3D, origin: Vector3, cmd: Command, tune: Setup, dt: float,
 		can_catch: bool) -> void:
 	clear_events()
-	# A dash interrupts the cable before processing a possible manual release.
+	# A mantle or a free air dash cancels the shot before a manual release.
 	if not can_catch and deployed:
 		detach(body)
 	_grace = maxf(0.0, _grace - dt)

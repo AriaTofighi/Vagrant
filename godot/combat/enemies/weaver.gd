@@ -197,7 +197,7 @@ func _pick_goal(victim: Walker) -> void:
 	var base_angle := atan2(from_victim.x, from_victim.z) if from_victim.length_squared() > 0.1 else _rng.randf_range(0.0, TAU)
 	var angle := base_angle + _orbit_dir * _rng.randf_range(0.55, 1.15)
 	var dist := _rng.randf_range(ORBIT_NEAR, ORBIT_FAR)
-	var alt := arena_bounds.position.y + _rng.randf_range(LOW_ALTITUDE, HIGH_ALTITUDE)
+	var alt := flight_base(center.y) + _rng.randf_range(LOW_ALTITUDE, HIGH_ALTITUDE)
 	var candidate := Vector3(center.x + sin(angle) * dist, alt, center.z + cos(angle) * dist)
 	goal = _clamp_envelope(candidate)
 	if _rng.randf() < 0.25:
@@ -228,5 +228,5 @@ func _fly(dt: float, target: Vector3, speed: float) -> void:
 func _clamp_envelope(point: Vector3) -> Vector3:
 	point = inside_arena(point, INSET)
 	var floor_y := arena_bounds.position.y
-	point.y = clampf(point.y, floor_y + LOW_ALTITUDE, floor_y + HIGH_ALTITUDE)
+	point.y = clampf(point.y, floor_y + LOW_ALTITUDE, flight_ceiling(HIGH_ALTITUDE))
 	return point

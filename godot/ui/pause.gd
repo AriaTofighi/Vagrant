@@ -19,11 +19,11 @@ const HINTS := {
 	"show_speed": "Shows current and peak horizontal speed above your weapon.",
 	"show_ghost": "Race a recording of your best Traversal Trial.",
 	"enemy_attacks": "Turn off to practice on passive targets.",
-	"immortal": "Take no damage. Wave Arena runs will not be saved.",
-	"unlimited": "Never reload. Wave Arena runs will not be saved.",
-	"unlimited_hover": "Hover as long as you like. Wave Arena runs will not be saved.",
+	"immortal": "Take no damage. Solo runs will not be saved.",
+	"unlimited": "Never reload. Solo runs will not be saved.",
+	"unlimited_hover": "Hover as long as you like. Solo runs will not be saved.",
 	"instant_respawn": "Defeated targets return at once.",
-	"taunts": "Let the Landlord comment on your run.",
+	"taunts": "Show the Landlord’s comment on the results screen.",
 	"practice_encounter": "The squad on the combat deck. Changing it restores all targets.",
 	"practice_tier": "Higher tiers attack faster and hit harder. Changing it restarts the fight.",
 	"sensitivity": "Degrees turned for each pixel of mouse movement.",
@@ -64,7 +64,7 @@ const LIMITS := [0, 30, 60, 120, 144, 240]
 const QUALITY_NAMES := ["Low", "Balanced", "High"]
 enum DisplayMode { BORDERLESS, WINDOWED }
 enum PracticeMode { FREE, TRAVERSAL, ARENA }
-const MODE_NAMES := ["Free Practice", "Traversal Trial", "Wave Arena"]
+const MODE_NAMES := ["Free Practice", "Traversal Trial", "Solo"]
 # Keep the original config IDs. The retired ID 0 falls back to Free Practice.
 const SAVED_MODE_IDS := [1, 2, 3]
 var show_ghost := true
@@ -118,6 +118,7 @@ var heading: Label
 var main_button := Button.new()
 var close_button := Button.new()
 var mode_choice: OptionButton
+var tier_choice: OptionButton
 var circuit := VBoxContainer.new()
 var options := VBoxContainer.new()
 var enemy_attacks_row: Control
@@ -233,7 +234,7 @@ func _build_footer() -> void:
 
 func _build_game(game: VBoxContainer) -> void:
 	section(game, "Mode")
-	mode_choice = choice(game, "Practice mode", MODE_NAMES, practice_mode, "practice_mode")
+	mode_choice = choice(game, "Game mode", MODE_NAMES, practice_mode, "practice_mode")
 	mode_choice.item_selected.connect(select_mode)
 	check(game, "Speed display", self, "show_speed")
 	slider(game, "Air steering", motion, "steering", 10, 65, 1, "%d m/s²")
@@ -251,7 +252,8 @@ func _build_game(game: VBoxContainer) -> void:
 		practice_encounter = index
 		reset_targets = true
 	)
-	choice(options, "Clearance Tier", tiers, practice_tier, "practice_tier").item_selected.connect(func(index: int) -> void:
+	tier_choice = choice(options, "Clearance Tier", tiers, practice_tier, "practice_tier")
+	tier_choice.item_selected.connect(func(index: int) -> void:
 		practice_tier = index
 		reset_targets = true
 	)

@@ -7,6 +7,7 @@ uniform vec3 player_feet;
 uniform vec3 hunter_feet;
 uniform vec3 left_sole;
 uniform vec3 right_sole;
+uniform bool bowl = false;
 instance uniform bool range_floor = false;
 instance uniform float bay_width = 7.0;
 instance uniform vec2 deck_half = vec2(10.0);
@@ -51,6 +52,17 @@ void fragment() {
 	paint = mix(paint, vec3(.075,.088,.12), .86 * strip);
 	paint = mix(paint, vec3(.16,.18,.215), .6 * collar);
 	paint = mix(paint, vec3(.56,.31,.125), .92 * trim);
+	if (bowl) {
+		// Wind-worn stone. A darker band follows the bank at its steepest.
+		float radius = length(p);
+		float strata = sin(radius * .64 + weather * .3 + sin(p.x * .14) * 2.);
+		float bank = 1. - smoothstep(1., 11., abs(radius - 50.));
+		float drift = sin(p.x * .13 + sin(p.y * .19)) * cos(p.y * .08);
+		paint = mix(vec3(.47,.398,.356), vec3(.35,.305,.303), smoothstep(39.,65.,radius));
+		paint *= 1. + .052 * drift + .019 * weather + .042 * fine - bank * (.11 + .048 * strata);
+		strip = 0.;
+		trim = 0.;
+	}
 	if (range_floor) {
 		float border = abs(mod(p.y + deck_half.y + .5*bay_width, bay_width) - .5*bay_width);
 		float bay = 1. - smoothstep(.11-aa,.11+aa,border);

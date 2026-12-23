@@ -21,13 +21,20 @@ const MODE_DETAILS := {
 
 signal practice_selected(mode: int)
 signal settings_requested
+signal pilot_requested
 signal quit_requested
 signal moved
 signal chosen
 
-var choosing_mode := false
+var choosing_mode: bool:
+	get: return _modes[0].visible or _solo.visible
 var preferred_mode := 0
-# Best Wave Arena result, shown while that row is selected.
+var _solo := VBoxContainer.new()
+var difficulty := OptionButton.new()
+var starting_weapon := OptionButton.new()
+var _start := Button.new()
+var _aids := Label.new()
+# Best solo result from the highest cleared tier.
 var record := ""
 var _main: Array[Button] = []
 var _modes: Array[Button] = []
@@ -41,6 +48,7 @@ var _age := 0.0
 var _mark := Rect2()
 var _shade := GradientTexture2D.new()
 var _floor := GradientTexture2D.new()
+var _pilot: Button
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -49,15 +57,29 @@ func _ready() -> void:
 	for state in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
 		theme.set_stylebox(state, "Button", StyleBoxEmpty.new())
 	_build_shade()
-	_option(_main, "Wave Arena", "", func() -> void: practice_selected.emit(MODE.ARENA))
+	_option(_main, Pause.MODE_NAMES[MODE.ARENA], "", _show_solo)
 	_option(_main, "Practice", "", _show_practice)
 	_option(_main, "Settings", "", func() -> void: settings_requested.emit())
 	_option(_main, "Quit", "", func() -> void: quit_requested.emit())
+	if developer_tools():
+		_pilot = Button.new()
+		_pilot.text = "F9    AI PILOT"
+		_pilot.focus_mode = Control.FOCUS_NONE
+		_pilot.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		_pilot.add_theme_color_override("font_hover_color", Kit.GOLD)
+		_pilot.pressed.connect(func() -> void: pilot_requested.emit())
+		add_child(_pilot)
 	for mode: int in [MODE.FREE, MODE.TRAVERSAL]:
 		_option(_modes, Pause.MODE_NAMES[mode], MODE_DETAILS[mode], func() -> void: practice_selected.emit(mode))
 	_option(_modes, "Back", "", show_main)
+	_build_solo()
+	for button in _modes:
+		button.hide()
 	resized.connect(_layout)
 	_layout()
+
+static func developer_tools() -> bool:
+	return OS.is_debug_build() or "--dev-tools" in OS.get_cmdline_user_args()
 
 # Shade the menu side and let the shot open up toward the Wanderer.
 func _build_shade() -> void:
@@ -103,27 +125,79 @@ func _select(button: Button) -> void:
 	_selected = button
 
 func show_main(focus_settings := false) -> void:
-	var from_modes := choosing_mode
-	choosing_mode = false
+	var from_modes := _modes[0].visible
+	var from_solo := _solo.visible
 	_open(_main)
 	var index := 0 if preferred_mode == MODE.ARENA else 1
 	if focus_settings:
 		index = 2
 	elif from_modes:
 		index = 1
+	elif from_solo:
+		index = 0
 	_main[index].grab_focus()
 
+func _build_solo() -> void:
+	add_child(_solo)
+	_solo.hide()
+	_solo.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	for tier in Pause.DifficultyProfile.MAX_TIER + 1:
+		difficulty.add_item(Pause.DifficultyProfile.label(tier))
+	starting_weapon.add_item("Carbine")
+	starting_weapon.add_item("Shotgun")
+	_solo_field("Enemy difficulty", difficulty)
+	_solo_field("Starting weapon", starting_weapon)
+	var actions := HBoxContainer.new()
+	_solo.add_child(actions)
+	_start.text = "START RUN"
+	_start.theme_type_variation = "Primary"
+	_start.size_flags_horizontal = SIZE_EXPAND_FILL
+	_start.pressed.connect(func() -> void:
+		chosen.emit()
+		practice_selected.emit(MODE.ARENA))
+	actions.add_child(_start)
+	var back := Button.new()
+	back.text = "BACK    ESC"
+	back.pressed.connect(show_main)
+	actions.add_child(back)
+	_aids.text = "Practice aids on. This run will not be saved."
+	_aids.add_theme_color_override("font_color", Kit.GOLD)
+	_aids.hide()
+	_solo.add_child(_aids)
+
+func _solo_field(caption: String, picker: OptionButton) -> void:
+	var row := HBoxContainer.new()
+	_solo.add_child(row)
+	var label := Label.new()
+	label.text = caption
+	label.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(label)
+	row.add_child(picker)
+	picker.item_selected.connect(func(_index: int) -> void: moved.emit())
+
+func configure_solo(settings: Pause) -> void:
+	# Share the native-size dropdown, popup and focus styles with Settings.
+	_solo.theme = settings.theme
+	difficulty.select(settings.practice_tier)
+	_aids.visible = settings.immortal or settings.unlimited or settings.unlimited_hover
+
+func _show_solo() -> void:
+	_open()
+	_start.grab_focus()
+
 func _show_practice() -> void:
-	choosing_mode = true
 	_open(_modes)
 	_modes[preferred_mode if preferred_mode != MODE.ARENA else 0].grab_focus()
 
-func _open(group: Array[Button]) -> void:
+func _open(group: Array[Button] = []) -> void:
 	_age = 0.0
 	_mark = Rect2()
 	_selected = null
 	for button in _main + _modes:
 		button.visible = group.has(button)
+	_solo.visible = group.is_empty()
+	if _pilot:
+		_pilot.visible = not choosing_mode
 	show()
 	_layout()
 
@@ -133,7 +207,21 @@ func _px(points: float) -> int:
 func _layout() -> void:
 	_unit = maxf(.6, minf(size.x / 1440.0, size.y / 810.0))
 	_left = roundf(size.x * .075)
+	_solo.offset_left = _left
+	_solo.offset_top = -_px(46)
+	_solo.add_theme_constant_override("separation", _px(16))
+	for row in _solo.get_children():
+		if row is HBoxContainer:
+			row.add_theme_constant_override("separation", _px(16))
+	for picker in [difficulty, starting_weapon]:
+		picker.custom_minimum_size = Vector2(_px(310), _px(50))
+	_start.custom_minimum_size.y = _px(54)
+	_solo.size = Vector2(_px(530), 0)
 	theme.default_font_size = _px(TEXT_SIZE)
+	if _pilot:
+		_pilot.add_theme_font_size_override("font_size", maxi(16, _px(23)))
+		_pilot.size = Vector2(180, 48) * _unit
+		_pilot.position = size - _pilot.size - Vector2(30, 22) * _unit
 	if _logo_scale != _unit * LOGO_SCALE:
 		_logo_scale = _unit * LOGO_SCALE
 		_logo = Wordmark.texture(_logo_scale)
@@ -150,6 +238,10 @@ func _process(dt: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_age += dt
+	if _solo.visible:
+		if _age - dt < .4:
+			queue_redraw()
+		return
 	var group := _modes if choosing_mode else _main
 	for i in group.size():
 		# Rows arrive one after another from the left.
@@ -174,7 +266,7 @@ func _draw() -> void:
 	var middle := size.y * .5
 	var baseline := middle - 90 * _unit
 	if choosing_mode:
-		_words(Vector2(_left, baseline), "Practice", 96, Color(Kit.WHITE, arrive))
+		_words(Vector2(_left, baseline), "Solo" if _solo.visible else "Practice", 96, Color(Kit.WHITE, arrive))
 	else:
 		draw_texture(_logo, Vector2(_left, baseline - Wordmark.BASELINE * _logo_scale).round(), Color(1, 1, 1, arrive))
 	if _selected and _mark.size.x > 0.0:

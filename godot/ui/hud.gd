@@ -3,6 +3,7 @@ extends Control
 const Kit = preload("res://art/kit.gd")
 const Walker = preload("res://player/walker.gd")
 const Enemy = preload("res://combat/enemy.gd")
+const Catalog = preload("res://combat/enemy_catalog.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Controls = preload("res://player/controls.gd")
 const Motion = preload("res://tuning/motion.gd")
@@ -14,7 +15,12 @@ const TRACK := Color(.05, .07, .12, .55)
 const DANGER := Color("ff6f5e")
 const GUTTER := 40.0
 const WIDTH := 240.0
-# Three text sizes cover the HUD. Only a wave banner is larger.
+const RADAR_RANGE := 60.0
+const RADAR_HEIGHT := 4.0
+const RADAR_RADIUS := 84.0
+# Leave space above the dial for the pilot replay controls.
+const RADAR_TOP := 90.0
+# The wave banner and starting count use larger type.
 const VALUE := 44
 const TITLE := 24
 const LABEL := 18
@@ -235,7 +241,22 @@ func draw_vitals(bottom: float) -> void:
 	if player.shield > 0:
 		words(Vector2(GUTTER + label_width(hp, VALUE) + 12, bottom - 23), "+%d" % player.shield, TITLE, Kit.GOLD)
 		slab(Rect2(bar.position - Vector2(-.6, 5) * _unit, Vector2(bar.size.x * player.shield / most, 3 * _unit)), Kit.GOLD)
+	if run and run.momentum.healed_left > 0.0:
+		var after := label_width(hp, VALUE) + 12
+		if player.shield > 0:
+			after += label_width("+%d" % player.shield, TITLE) + 12
+		words(Vector2(GUTTER + after, bottom - 23), "+%d" % run.momentum.healed, TITLE,
+			Color(Kit.WHITE, smoothstep(0.0, .3, run.momentum.healed_left)))
 	draw_dashes(Vector2(GUTTER + WIDTH, bottom - 31))
+
+# Momentum sits between health and ammunition. The number is its damage bonus.
+func draw_momentum(middle: float, bottom: float) -> void:
+	var bonus := roundi(run.momentum.damage_bonus() * 100.0)
+	if bonus <= 0:
+		return
+	words(Vector2(middle - WIDTH * .5, bottom - 18), "Momentum", LABEL, Kit.WHITE)
+	words(Vector2(middle + WIDTH * .5, bottom - 18), "+%d%%" % bonus, TITLE, Kit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	meter(Rect2(Vector2(middle - WIDTH * .5, bottom - 10) * _unit, Vector2(WIDTH, 10) * _unit), run.momentum.value, Kit.GOLD)
 
 # One arrow per dash you can use now. A spent dash leaves its outline.
 func draw_dashes(at: Vector2) -> void:
@@ -343,16 +364,47 @@ func draw_trial() -> void:
 			words(Vector2(right, 156), "%+.2f s" % trial.delta, 19, Kit.GOLD if trial.delta <= 0 else DANGER, HORIZONTAL_ALIGNMENT_RIGHT)
 
 func draw_wave() -> void:
+	if wave_spawner.preparation_left > 0.0:
+		words(Vector2(GUTTER, 50), wave_spawner.theme, TITLE, Kit.WHITE)
+		return
 	var title := "Wave %d" % maxi(1, wave_spawner.wave)
 	words(Vector2(GUTTER, 50), title, TITLE, Kit.WHITE)
 	words(Vector2(GUTTER + label_width(title, TITLE) + 8, 50), "/ %d" % wave_spawner.FINAL_WAVE, LABEL, MUTED)
 	if wave_spawner.breather_left <= 0.0:
 		words(Vector2(GUTTER, 76), "%d left" % wave_spawner.remaining_in_wave, LABEL, MUTED)
 
-# The Landlord speaks under the top edge, away from the sight and the markers.
+# Count down above the sight. The arc drains over one beat and resets
+# with the next digit. Rasterize the pulse at the current window size.
+func draw_countdown(area: Vector2, remaining: float) -> void:
+	var count := ceili(remaining)
+	var beat := count - remaining
+	var pulse := 1.0 - smoothstep(0.0, .22, beat)
+	var center := Vector2(size.x * .5, area.y * .20 * _unit).round()
+	var radius := _unit * (49.0 + 4.0 * pulse)
+	var opacity := smoothstep(0.0, .10, remaining)
+	draw_circle(center, radius, Color(TRACK, .68 * opacity), true, -1.0, true)
+	draw_arc(center, radius, 0, TAU, 96, Color(Kit.WHITE, .23 * opacity), _unit * 2, true)
+	draw_arc(center, radius, -PI * .5, TAU * (1.0 - beat) - PI * .5, 96,
+			Color(Kit.WHITE, opacity), _unit * 3, true)
+	# The italic digits have unequal side bearings. Center the ink of this
+	# exact glyph at its pulsing pixel size, including the baseline offset.
+	var pixels := font_pixels(roundi(64.0 + 8.0 * pulse))
+	var server := TextServerManager.get_primary_interface()
+	var font: RID = DISPLAY.get_rids()[0]
+	var glyph := server.font_get_glyph_index(font, pixels, str(count).unicode_at(0), 0)
+	var key := Vector2i(pixels, 0)
+	server.font_render_glyph(font, key, glyph)
+	var offset := server.font_get_glyph_offset(font, key, glyph)
+	var extent := server.font_get_glyph_size(font, key, glyph)
+	var baseline := (center - offset - extent * .5).round()
+	server.font_draw_glyph(font, get_canvas_item(), pixels, baseline, glyph, Color(Kit.WHITE, opacity))
+
 func draw_run(area: Vector2) -> void:
 	var middle := area.x * .5
 	var top := 50.0
+	if wave_spawner.preparation_left > 0.0:
+		draw_countdown(area, wave_spawner.preparation_left)
+		return
 	if run.boss and is_instance_valid(run.boss) and run.boss.hp > 0:
 		var most := float(run.boss.maximum)
 		words(Vector2(middle, top), run.boss.TITLE, TITLE, Kit.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
@@ -360,11 +412,6 @@ func draw_run(area: Vector2) -> void:
 		var lost: float = _boss_trail - run.boss.hp
 		if lost > 0.0:
 			slab(Rect2(Vector2(middle - 230 + 460 * run.boss.hp / most, top + 12) * _unit, Vector2(460 * lost / most, 10) * _unit), Color(Kit.WHITE, .7))
-		top += 62.0
-	if run.landlord.line != "":
-		var fade := smoothstep(0.0, .3, run.landlord.left)
-		words(Vector2(middle, top), "The Landlord", LABEL, Color(MUTED, fade), HORIZONTAL_ALIGNMENT_CENTER)
-		words(Vector2(middle, top + 28), run.landlord.line, TITLE, Color(Kit.WHITE, fade), HORIZONTAL_ALIGNMENT_CENTER, false)
 	if _banner_left > 0.0:
 		var shown := smoothstep(0.0, .45, _banner_left)
 		if _banner != "":
@@ -388,6 +435,60 @@ func draw_edge_glow(strength: float) -> void:
 		var j := (i + 1) % 4
 		draw_polygon(PackedVector2Array([outer[i], outer[j], inner[j], inner[i]]), PackedColorArray([hot, hot, cold, cold]))
 
+func draw_radar() -> void:
+	var radius := roundf(RADAR_RADIUS * _unit)
+	var center := Vector2(size.x - GUTTER * _unit - radius, RADAR_TOP * _unit + radius).round()
+	var line := maxf(1.0, roundf(_unit))
+	draw_circle(center, radius, TRACK, true, -1.0, true)
+	draw_arc(center, radius, 0, TAU, 96, Color(MUTED, .65), line, true)
+	draw_arc(center, radius * .5, 0, TAU, 64, Color(MUTED, .26), line, true)
+	for i in 12:
+		var axis := Vector2.UP.rotated(i * TAU / 12)
+		var tick := 7.0 if i % 3 == 0 else 3.0
+		draw_line(center + axis * (radius - tick * _unit), center + axis * radius,
+			Kit.WHITE if i == 0 else MUTED, line, true)
+
+	# Draw nearby enemies over the chevron, including those directly below.
+	var nose := center + Vector2.UP * 6 * _unit
+	for side: int in [-1, 1]:
+		stroke(center + Vector2(side * 5, 4) * _unit, nose, Kit.WHITE, 2.5 * _unit)
+
+	# Project onto the ground so looking up or down keeps distances stable.
+	var forward := -camera.global_basis.z
+	var ahead := Vector2(forward.x, forward.z).normalized()
+	var right := Vector2(-ahead.y, ahead.x)
+	for enemy in enemies:
+		if not enemy.visible or enemy.hp <= 0:
+			continue
+		var offset := enemy.global_position - player.global_position
+		var flat := Vector2(offset.x, offset.z)
+		if flat.length_squared() > RADAR_RANGE * RADAR_RANGE:
+			continue
+		var relative := Vector2(flat.dot(right), -flat.dot(ahead))
+		var point := center + relative * (radius / RADAR_RANGE)
+		draw_contact(point, enemy, offset.y)
+
+func draw_contact(point: Vector2, enemy: Enemy, height: float) -> void:
+	var tint := Kit.GOLD if enemy.cargo != "" else DANGER
+	# The three enemies that reserve attack tokens, plus wave leaders.
+	var elite := enemy.archetype in ["STRIDER", "KESTREL", "WARDEN"] or Catalog.is_agent(enemy.archetype)
+	var extent := (6.0 if elite else 3.5) * _unit
+	if elite:
+		var x := Vector2.RIGHT * extent
+		var y := Vector2.DOWN * extent
+		var diamond := PackedVector2Array([point - y, point + x, point + y, point - x])
+		draw_colored_polygon(diamond, tint)
+		diamond.append(diamond[0])
+		draw_polyline(diamond, SHADOW, 1.3 * _unit, true)
+	else:
+		draw_circle(point, extent + _unit, SHADOW, true, -1.0, true)
+		draw_circle(point, extent, tint, true, -1.0, true)
+	if absf(height) >= RADAR_HEIGHT:
+		var direction := signf(height)
+		var tip := point + Vector2.UP * direction * (extent + 6 * _unit)
+		for side: int in [-1, 1]:
+			stroke(tip + Vector2(side * 3, direction * 3) * _unit, tip, tint, 1.6 * _unit)
+
 func _draw() -> void:
 	# The upgrade and results screens replace the HUD.
 	if not player or (run and run.halted()):
@@ -400,15 +501,23 @@ func _draw() -> void:
 	if trial:
 		draw_trial()
 	elif wave_spawner:
+		if wave_spawner.preparation_left > wave_spawner.COUNTDOWN_SECONDS:
+			return
 		draw_wave()
 		if run:
 			draw_run(area)
+			# Only the countdown and level name belong over the aerial view.
+			if not camera.current:
+				return
 	var bottom := area.y - 32
 	if _tech_left > 0.0 and not (trial and trial.finished):
 		draw_tech(bottom)
 	draw_vitals(bottom)
+	if run:
+		draw_momentum(area.x * .5, bottom)
 	draw_equipment(area.x - GUTTER, bottom)
-	if combat_active:
+	if combat_active and not (wave_spawner and wave_spawner.preparation_left > 0.0):
+		draw_radar()
 		for enemy in enemies:
 			if enemy.visible and enemy.hp > 0:
 				mark_enemy(enemy)
@@ -457,8 +566,9 @@ func _draw() -> void:
 		if not _last_tech.is_empty():
 			lines.append("Last tech    " + _last_tech)
 			lines.append("Horizontal    " + _tech_speed)
+		var first := RADAR_TOP + RADAR_RADIUS * 2 + 34 if combat_active else 46.0
 		for i in range(lines.size()):
-			words(Vector2(area.x - GUTTER, 46 + 26 * i), lines[i], 18, Kit.GOLD if i == tech_row else Kit.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+			words(Vector2(area.x - GUTTER, first + 26 * i), lines[i], 18, Kit.GOLD if i == tech_row else Kit.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 
 func draw_sight(c: Vector2) -> void:
 	# The spread is projected from the weapon, independent of the HUD scale.

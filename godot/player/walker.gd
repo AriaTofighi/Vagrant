@@ -329,6 +329,28 @@ func _dash_carry(flat: Vector3, direction: Vector3, motion: Motion) -> float:
 	var fraction := lerpf(motion.dash_side_carry, 1.0, maxf(0.0, alignment))
 	return flat.length() * fraction * smoothstep(-1.0, 0.0, alignment)
 
+func _swing_dash(mount: Vector3, cmd: Command, motion: Motion, tune: Setup) -> void:
+	var axis := mount.direction_to(hook.point)
+	if axis.is_zero_approx():
+		axis = Vector3.UP
+	var tangent := velocity.slide(axis)
+	var push := cmd.wish().slide(axis)
+	# Neutral input or steering straight along the cable follows the arc.
+	if push.length_squared() < 0.01:
+		push = tangent
+	if push.length_squared() < 0.01:
+		push = Vector3.FORWARD.rotated(Vector3.UP, cmd.yaw).slide(axis)
+		if push.length_squared() < 0.01:
+			push = Vector3.UP.slide(axis)
+	dash_direction = push.normalized()
+	dash_climb = 0.0
+	dash_time = motion.dash_duration
+	_dash_excess = 0.0
+	# Leave the radial pull to the cable. Limit new speed without cutting
+	# momentum from a fast descent or a previous release.
+	var boosted := tangent + dash_direction * motion.swing_dash_impulse
+	velocity += boosted.limit_length(maxf(tune.swing_drag_threshold, tangent.length())) - tangent
+
 func _dash_climb_factor(direction: Vector3, cmd: Command) -> float:
 	if diving:
 		return 0.0
@@ -530,7 +552,8 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	var request_dash := request_air_dash or request_ground_dash
 	if request_air_dash and hook.deployed:
 		_jump_buffer = 0.0
-	hook.update(self, mount, cmd, tune, dt, not mantling and not request_air_dash)
+	var swing_dash := request_air_dash and hook.active and cmd.hook and not cmd.hook_pressed
+	hook.update(self, mount, cmd, tune, dt, not mantling and (not request_air_dash or swing_dash))
 	# Keep the approach eligible if the player lets go just before contact.
 	if hook.active:
 		_mantle_ready = true
@@ -623,7 +646,10 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			var excess_speed := maxf(0.0, incoming_speed - limit)
 			var rate := motion.hop_friction * (hop_count - 1)
 			flat = flat.limit_length(limit + excess_speed * exp(-rate * dt))
-	if dash_started:
+	if dash_started and swing_dash:
+		_swing_dash(mount, cmd, motion, tune)
+		flat = velocity.slide(Vector3.UP)
+	elif dash_started:
 		dash_direction = wish.normalized()
 		if dash_direction.is_zero_approx():
 			dash_direction = Vector3.FORWARD.rotated(Vector3.UP, cmd.yaw)
