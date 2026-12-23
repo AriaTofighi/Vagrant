@@ -1,6 +1,6 @@
 extends RefCounted
 
-# The three patches the hunt adds to Loitering. Each belongs to one Agent, asks
+# The three patches the hunt adds to Loitering. Each asks
 # for a different way of moving and has a reward at the top of its climb.
 #   North  The Beat      open ground and breakable blocks, for speed
 #   West   The Overlook  towers and high catches, for the grapple
@@ -9,10 +9,14 @@ extends RefCounted
 const Kit = preload("res://art/kit.gd")
 const Barrier = preload("res://combat/barrier.gd")
 const Cache = preload("res://combat/cache.gd")
-# Flying Agents wait this far above their post.
-const AIR := 15.0
+const Walker = preload("res://player/walker.gd")
+const Effects = preload("res://combat/effects.gd")
 
-# Where the three Agents wait, on the ground.
+# Flying Agents hold this far above where they land.
+var air := 15.0
+# How far from the player an Agent lands.
+const LANDING := 36.0
+# Open ground in each district, on the ground.
 var slots: Array[Vector3] = []
 var barriers: Array[Barrier] = []
 var caches: Array[Cache] = []
@@ -38,14 +42,53 @@ func _crates() -> void:
 	# Nothing drops in on top of the new walls.
 	arena.ground_spawn_points.assign(arena.ground_spawn_points.filter(_clear))
 
-func post(slot: int, flying: bool) -> Vector3:
-	return slots[slot] + Vector3.UP * (AIR if flying else 0.0)
+# Where the Agent lands: open ground a short way from the player, on their level.
+func post(walker: Walker, flying: bool) -> Vector3:
+	var from := walker.position
+	var spots: Array = _arena.ground_spawn_points.duplicate()
+	var score := func(at: Vector3) -> float:
+		var away := (at - from).slide(Vector3.UP).length()
+		return absf(away - LANDING) + absf(at.y - from.y) * 3.0 + (60.0 if away < LANDING * 0.6 else 0.0)
+	spots.sort_custom(func(a: Vector3, b: Vector3) -> bool: return score.call(a) < score.call(b))
+	var room := BoxShape3D.new()
+	room.size = Vector3(5.5, 6.0, 5.5)
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = room
+	query.collision_mask = 1
+	for at: Vector3 in spots.slice(0, 24):
+		query.transform.origin = at + Vector3.UP * 3.8
+		if _arena.get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
+			return at + Vector3.UP * (air if flying else 0.02)
+	return slots[0] + Vector3.UP * (air if flying else 0.0)
+
+# --- What each Space changes about the hunt ------------------------------
+
+# Called as each wave ends, with its number.
+func wave_cleared(_number: int) -> void:
+	pass
+
+# One fixed step. Returns true when the floor has changed.
+func tick(_dt: float, _players: Array[Walker], _machines: Array, _fx: Effects) -> bool:
+	return false
+
+# Where a repeating rule has got to, so everyone in a co-op run sees the same.
+func clock() -> float:
+	return 0.0
+
+func set_clock(_at: float) -> void:
+	pass
+
+# Whether the searchlight is on, in a Space that has one.
+func watching() -> bool:
+	return true
 
 # One upgrade crate for each visit, on a different climb each time.
 func reset(variation := 0) -> void:
 	for block in barriers:
 		block.reset()
 	var prizes := caches.filter(func(cache: Cache) -> bool: return cache.kind == Cache.Kind.UPGRADE)
+	if prizes.is_empty():
+		return
 	var chosen: Cache = prizes[posmod(hash([variation, 53]), prizes.size())]
 	for cache in caches:
 		cache.reset(cache == chosen or cache.kind == Cache.Kind.HEALTH)
@@ -110,9 +153,12 @@ func _cells(frame: Basis) -> void:
 		Kit.box(_arena, _ground(frame, 2.0 + i * 2.0, -108.0, 13), (frame * Vector3(0.5, 7, 0.3)).abs(), Kit.CORAL, 1.8)
 
 # Scenery the player can stand on. Raised pieces leave the ground route open.
+var _face := 0.0
+
 func _block(frame: Basis, at: Vector3, size: Vector3, grounded := true) -> void:
 	var center: Vector3 = frame * (at + Vector3.UP * _arena.TERRACE_Y)
 	var extent := (frame * size).abs()
+	_face = maxf(size.x, size.z)
 	_arena.architecture.cover(_arena.solid(center, extent), extent)
 	if grounded:
 		_arena.register_obstacle(center, extent)
@@ -123,9 +169,12 @@ func _sign(frame: Basis, words: String, at: Vector3, pixel: float) -> void:
 	label.font = _arena.Stencil
 	label.text = words
 	label.font_size = 128
-	label.pixel_size = pixel
-	label.modulate = Kit.WHITE
+	# Keep the words on the wall they are painted on.
+	var wide: float = label.font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 128).x
+	label.pixel_size = minf(pixel, _face * 0.86 / wide)
+	label.modulate = Kit.INK
 	label.outline_size = 0
+	label.double_sided = false
 	label.position = frame * (at + Vector3.UP * _arena.TERRACE_Y)
 	label.basis = frame
 	_arena.add_child(label)

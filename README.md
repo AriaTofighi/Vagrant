@@ -1,6 +1,6 @@
 # Vagrant
 
-Vagrant is a third-person movement shooter. Swing above the machines in Loitering, dive into a slide to reload, and build a loadout to bring down three Agents.
+Vagrant is a third-person movement shooter. Swing above the machines in Loitering, dive into a slide to reload, and build a loadout to bring down the Agents in your way. Then face the Landlord, alone or with up to three friends.
 
 [![Grappling and shooting above a swarm of machines in Wave 2 of Wave Arena](docs/wave-arena.webp)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/wave-arena.mp4)
 
@@ -8,11 +8,30 @@ Vagrant is a third-person movement shooter. Swing above the machines in Loiterin
 
 **[v0.2.0](https://github.com/AriaTofighi/Vagrant/releases/tag/v0.2.0)** includes Wave Arena, Free Practice and Traversal Trial. Both builds are unsigned. On Windows x64, extract the ZIP and keep `Vagrant.exe` and `Vagrant.pck` together. On macOS, extract the ZIP and open `Vagrant.app`. The universal build supports Apple silicon and Intel Macs.
 
-**Planned for the full game** — Hunt three Agents in any order, choose an upgrade and move on to the next Space, until you reach the Landlord. Take on a run solo or team up with up to three friends online. See the [roadmap](ROADMAP.md).
+**In the current source** — Clear three waves in each Space, bring down the Agent that answers, and build a loadout on the way to the Landlord in the fifth. Play solo or with up to three friends online. The full run and co-op are built but not yet tuned by play. See the [roadmap](ROADMAP.md).
 
 ## Practice
 
-Select **Solo**, choose a **Run** (**Agent hunt** or **Ten waves**), **Enemy difficulty** and **Starting weapon**, then select **Start run**. You keep that weapon for the whole run. Select **Practice** for **Free Practice** and **Traversal Trial**. Use the mouse, the arrow keys and Enter, or a controller. The menu remembers your last choice. Locked difficulties and weapons say what opens them. Leave **Seed** empty for a new run, or enter the code from a results screen to play that run again. The later Spaces and online co-op are still in development.
+Select **Solo**, choose a **Run** (**Agent hunt** or **Ten waves**), **Enemy difficulty** and **Starting weapon**, then select **Start run**. You keep that weapon for the whole run. Select **Practice** for **Free Practice** and **Traversal Trial**. Use the mouse, the arrow keys and Enter, or a controller. The menu remembers your last choice. Locked difficulties and weapons say what opens them. Leave **Seed** empty for a new run, or enter the code from a results screen to play that run again. Select **Co-op** to play with friends.
+
+### Co-op
+
+One player hosts and up to three join. Everyone needs the same version of the game.
+
+1. The host opens **Co-op**, chooses a weapon and **Enemy difficulty**, and selects **Host**. The page shows the addresses to share.
+2. Everyone else opens **Co-op**, chooses a weapon, types that address and selects **Join**.
+3. The host selects **Start run**. Nobody can join once it has started.
+
+On the same network, use the address on the host's page. Over the internet, the host forwards UDP port 27641 to their computer and shares their public address. A private network such as a VPN also works.
+
+- **Upgrades:** everyone gets their own choices and builds their own loadout. The fight waits until everybody has chosen. Salvage goes to the whole group.
+- **Contracts:** everyone votes. The host settles a tie.
+- **Kills:** Momentum and health go to whoever made the kill. When an Agent falls, everyone heals.
+- **Down:** at zero health you go down. A teammate who stays within 3.4 m for 3 seconds picks you up with 40% health. A fallen Agent or an opened medical crate gets you up too. The run ends when everyone is down.
+- **Difficulty:** each extra player adds 60% to Agent health and 25% to other machines, two machines to each group and one more attack at a time.
+- **Records:** co-op runs count towards unlocks, but not records or Clearance Tiers.
+
+Opening the menu does not pause a co-op run. If the host leaves, the run ends for everyone.
 
 Open **Settings** to adjust controls, camera, display, audio, or practice options. During a run, press **Esc** to pause. Select **Resume** to continue or **Main Menu** to leave the run. You can also change modes under **Game → Practice mode** while paused. This restarts the course when you resume.
 
@@ -20,32 +39,53 @@ Open **Settings** to adjust controls, camera, display, audio, or practice option
 
 The arena spans 224 m. Use the white grapple lights to cross the open center. Follow the bank to carry speed around the bowl or slide downhill from any direction. Each side has a pair of walls near the rim for alternating wall jumps.
 
-In the **Agent hunt**, each Space holds three Agents, each in its own district. Bring them down in any order. A run is two Spaces for now: Loitering, then Trespass.
+In the **Agent hunt**, a Space is three waves and then one Agent. A run is five Spaces: Loitering, Trespass, Breaking In, Resisting and Eviction. The last holds only the Landlord.
 
-| Agent | District | Fights with | Can learn |
-| --- | --- | --- | --- |
-| **The Constable** | North, The Beat. Open ground and breakable blocks. | A charge, a stomp and a fan of bolts. Charges twice below half health. | A shockwave after each charge, then a burst in every direction. |
-| **The Witness** | West, The Overlook. Towers and high grapple points. | A tracking beam, bolts, and a mortar when you hide. Fires twice below half health. | A decoy with its own beam, then beams that set the ground alight. |
-| **The Turnkey** | East, The Cells. Walls and low roofs. | A slam, a ring of bolts and mortars. Slams echo below half health. | A ring of fire, then a mortar barrage. |
+1. **A wave lands in small groups.** Each comes down in one or two places ahead of you. The next arrives when the last is nearly gone. The three bars at the upper left fill as you go.
+2. **Clearing a wave pays an upgrade** and a little health.
+3. **After the third wave, the Agent drops in.** It wears a crown in the world, on the radar and on its health bar.
+4. **At half health it calls guards.** Bright lines join it to them, and nothing hurts it until they fall. Then it is stunned and open.
 
-- Each kill teaches every survivor one new attack. The list at the upper left shows what each Agent carries and what it learns next.
-- An Agent joins the fight when you hurt it or come within 36 m. If none is fighting you, the closest attacks after 6 seconds, so run towards the one you want.
-- Each kill restores 40 HP, gives you the salvage that Agent carried and brings a bigger crowd: 6 machines at once, then 9, then 12. Trespass adds four more, and its Agents have more health. They never have to be cleared.
-- The run opens with a choice of upgrade. Your first Agent kill evolves your gun. Clearing a Space offers one for your gun, then one for everything else. Last, you sign one of two contracts for the next Space. They name different Agents and the salvage each carries. The hard one brings tougher Agents and a bigger crowd, and pays a choice of Rare or better upgrades at the first kill. You enter the next Space at full health with your build, and its Agents already know one more attack.
-- A gold beam marks the upgrade crate on top of a climb. Its place changes between runs. Opening it offers an upgrade and brings two larger machines. In the second Space it only offers upgrades you already own, so it raises a level. The white beam in the south marks a medical crate.
-- In Loitering, stand around for 4 seconds and a spotlight finds you, followed by Skitterers.
+- **Machines leave gold scrap.** It flies to you, heals you and feeds Momentum. In a hunt this is how you stay alive, so the small ones are worth the shots.
+- **The first Agent of a run evolves your gun.** Later ones pay a Rare or better upgrade.
+- **Contracts:** after each Agent, sign one of two for the next Space. Each shows the Agent at the end of it. The first pays two pieces of salvage. The hard one brings a tougher Agent and bigger groups, and pays another Rare or better upgrade. You never meet the same Agent twice in a run.
+- You enter the next Space at full health with your build.
+- **Your build** is under the wave bars. Hold **Tab**, or press the right stick, for the full list and what each upgrade does.
+- A card for an upgrade you own shows its whole effect, with the old number struck out beside the new one.
+- A gold beam marks the upgrade crate on top of a climb. Its place changes between runs. Opening it brings two larger machines. From the second Space on, it only offers upgrades you already own. The white beam in the south marks a medical crate.
+- In your first runs, a key appears for each move you have not made yet. It goes once you make it.
 
-**Trespass** puts a watchtower in the middle of open yards. Its two beams sweep every yard. If one catches you in the open, you are **spotted** for 5 seconds: bolts fly faster and beams follow you more tightly. Any roof hides you and shakes it off sooner. A sunken lane circles the tower under a ring of decks, so there is a fast way round out of the light. Three more Agents work here, and a contract can send any of the six.
+Each Agent has its own body and its own few attacks. Below half health it uses the same ones harder.
 
-| Agent | Fights with | Can learn |
+| Agent | Looks like | Fights with |
 | --- | --- | --- |
-| **The Runner** | Leaps to where you are heading, with a fan of bolts from the air. The ring shows where it lands. | A shockwave from each landing, then a second leap straight after. |
-| **The Informant** | A weak beam that spots you for 7 seconds, then volleys. | Calls in Weavers, then spots you for twice as long. |
-| **The Magistrate** | Shells where you are about to land. Change direction in the air or get under a roof. | A barrage along your path, then fires where shells land. |
+| **The Constable** | A riot officer with a shield for a fist | A charge, a stomp and a fan of bolts |
+| **The Runner** | A courier on sprung legs | Leaps to where you are heading, with bolts from the air. The ring shows where it lands. |
+| **The Bailiff** | A winch in a long coat | A chain along a marked line that hauls you in for a stomp. Break the line before it locks. |
+| **The Witness** | An eye with lashes | A tracking beam and bolts, then a decoy with its own beam |
+| **The Informant** | An empty trench coat with dishes for ears | A weak beam that spots you, then volleys |
+| **The Surveyor** | A walking theodolite | Stakes out a plot around you, then switches on the fence. Leave before it closes or go over the top. |
+| **The Turnkey** | A cell with keys for arms | A slam, a ring of bolts, and mortars if you stay away |
+| **The Magistrate** | A robe, a wig and a gavel | Shells where you are about to land. Change direction in the air or get under a roof. |
+| **The Locksmith** | A padlock on legs | A ring of blasts that go off in turn, then one in the middle. Wait inside, then leave before the last. |
+
+Loitering holds the Constable, the Witness or the Turnkey until you beat the Landlord. The Bailiff, the Surveyor and the Locksmith appear from the third Space on.
+
+| Space | Where | Its rule |
+| --- | --- | --- |
+| **Loitering** | A shopping square under a giant clock | Stand around for 4 seconds and a spotlight finds you, followed by Skitterers. |
+| **Trespass** | The grounds of a manor | A watchtower sweeps the yards. If a beam catches you in the open, bolts fly faster and beams follow you more tightly for 5 seconds. A roof shakes it off. A sunken lane runs round under the decks, out of the light. |
+| **Breaking In** | Inside a bank vault | It goes down. Each wave you clear opens a shutter to the next of three levels. |
+| **Resisting** | A burning prison city | Every 13 seconds one set of walls sinks and the other rises, after a 2-second warning. A rising wall throws you up. |
+| **Eviction** | A street of crooked houses, by moonlight | The Landlord, and all four rules in turn. |
+
+**The Landlord** has four quarters. Each brings in the rule of an earlier Space. Nothing hurts them while they show it off, and then they are out of breath and take 50% more damage. Shoot the lit windows. One hit never skips a quarter.
+
+The Landlord talks to you through the run and grows less sure of themselves as you get closer. **Landlord taunts** turns off the lines and the voice.
 
 ### Unlocks
 
-Runs earn new options, never permanent power. **Settings → Unlocks** lists each one and how to earn it. The Locator, the Blaster, five upgrades and one piece of salvage start locked. If you have played an earlier version, you keep every gun. Winning a hunt lets any of the six Agents turn up in Loitering. Clearing a Clearance Tier opens the next, separately for each kind of run.
+Runs earn new options, never permanent power. **Settings → Unlocks** lists each one and how to earn it. The Locator, the Blaster, five upgrades and one piece of salvage start locked. If you have played an earlier version, you keep every gun. Beating the Landlord lets any of the nine Agents turn up in Loitering. Clearing a Clearance Tier opens the next, separately for each kind of run.
 
 A run's code holds its seed and the options it drew from. Start with the same gun and difficulty to get the same Agents, salvage and choices. Runs with a chosen seed, practice aids or developer tools are not saved and earn nothing.
 
@@ -57,14 +97,14 @@ Your first Agent kill lets you evolve your gun. Pick one of two forms and keep i
 
 | Gun | Evolutions | Upgrades |
 | --- | --- | --- |
-| Carbine | **Rail Order** pierces everything in line with slow, heavy shots. **Runaway Fire** doubles the fire rate as you shoot on the move. | **Paid in Full** returns rounds for core hits. **Return Address** bounces misses into an enemy. **Marked** sets off a blast after repeated hits. |
+| Carbine | **Rail Order** pierces everything in line with slow, heavy shots. **Runaway Fire** raises the fire rate by up to 70% as you shoot on the move. | **Paid in Full** returns rounds for core hits. **Return Address** bounces misses into an enemy. **Marked** sets off a blast after repeated hits. |
 | Shotgun | **Final Demand** fires one long-range slug. **Both Barrels** fires two shells and throws you backwards in the air. | **Personal Space** loads shells for close kills. **Heating Bill** sets enemies alight. **Air Rights** tightens the pattern in the air. |
 | Locator | **Swarm** gathers darts around you, then sends them together. **Party Line** links enemies so they share damage. | **Forwarding** sends a new dart after a kill. **Knock Knock** fires darts from wall kicks. **Late Fees** adds damage for each dart in an enemy. |
 | Blaster | **Sinkhole** drags enemies in before it bursts. **Break Clause** scatters four more blasts. | **Raise the Roof** launches you with your own bursts. **Afterglow** leaves burning plasma. **Growing Concern** strengthens orbs in flight. |
 
-**Momentum** raises your damage by up to 50%. Build it with dashes, swings, wall kicks, slides and dives within 40 m of an enemy, and by landing tricks, hitting gold cores and killing at close range. Running and sprinting never build it or hold it up. It drains about a second after your last move or when you stay far from the fight, and each hit costs some. Landing shots while you hover holds off the drain. Kills within 30 m restore health. Closer kills, larger enemies and more Momentum restore more.
+**Momentum** raises your damage by up to 50%. Build it with dashes, swings, wall kicks, slides and dives within 40 m of an enemy, and by landing tricks, hitting gold cores and killing at close range. Running and sprinting never build it or hold it up. It drains about a second after your last move or when you stay far from the fight, and each hit costs some. Landing shots while you hover holds off the drain. Kills within 30 m restore health. Closer kills, larger enemies and more Momentum restore more. With the Shotgun, you take 30% less damage while an enemy is within 11 m.
 
-Skitterers leap at low flyers and Striders charge into the air, so keep changing direction. Hover refills slowly here. Grapple strikes, slingshots, wall skims and dive slides load 30% of your magazine and cancel a reload. Chain different tricks within 2.5 seconds to load up to 60%. The **Landlord taunts** setting controls the quote on the results screen.
+Skitterers leap at low flyers and Striders charge into the air, so keep changing direction. Hover refills slowly here. Grapple strikes, slingshots, wall skims and dive slides load 30% of your magazine and cancel a reload. Chain different tricks within 2.5 seconds to load up to 60%.
 
 The demo shows the game's AI pilot in Wave 2. In a development build, press **F9** on the title screen or select **AI Pilot**. **Pilot skill** controls aiming and movement. Choose **Enemy difficulty** (Clearance Tier), **Wave goal** and **Seed**, then select **Watch run**. **Experienced** and **Save recording** are on by default. Press **Space** to pause, **H** to hide the pilot display or **Esc** to stop and return to the recordings. See the [Loitering pilot guide](docs/arena-pilot.md) for playback, statistics and video export.
 
@@ -150,6 +190,7 @@ The **Blaster** fires an orb every 0.62 seconds at 85 m/s. It bursts on contact 
 | Hover | Hold F in the air. Hover starts once you stop rising. Turn on **Toggle hover** in the settings to press once instead. |
 | Change weapons | In Free Practice, Q or mouse wheel to swap. Press 1 for the carbine, 2 for the shotgun, 3 for the Locator or 4 for the Blaster. |
 | Reload | R |
+| See your build | Hold Tab. Solo play pauses. |
 | Both modes | T to restart. F3 for diagnostics. Esc to pause. |
 
 On a controller, the sticks move and look:
@@ -160,6 +201,7 @@ On a controller, the sticks move and look:
 | LB / RB | Booster dash / hover |
 | A / B | Jump / slide and dive |
 | X / Y | Reload / next weapon in Free Practice |
+| Right stick press | See your build |
 | Start / Back | Pause / restart |
 
 In menus, A confirms, B goes back, and LB and RB turn the settings pages. **Settings → Controls** sets how fast the stick turns and whether it slows near an enemy. Controller buttons cannot be changed yet.
@@ -225,15 +267,14 @@ The [roadmap](ROADMAP.md) covers the full game, how a run works and what each mi
 | 2 · Loitering run | Ready for playtesting | Tune the waves, upgrades and boss fight. |
 | 3 · Loitering agent hunt | Ready for playtesting | Hunt three Agents in any order in the first full Space. |
 | 4 · Short run | Ready for playtesting | Connect two Spaces with upgrades and a choice of contract. |
-| 5 · Full run | Planned | Complete all five Spaces and face the Landlord. |
-| 6 · Online co-op | Planned | Let one player host up to three others. Keep offline play independent. |
+| 5 · Full run | Ready for playtesting | Complete all five Spaces and face the Landlord. |
+| 6 · Online co-op | Ready for playtesting | Let one player host up to three others. Keep offline play independent. |
 
 ### Available in Practice
 
 - Third-person camera, grappling, wall jumps, mantles, air dashes, and swing boosters.
 - Floating islands, four distance lanes, a cover bay, a hover drill, a timed traversal circuit, and four weapons with separate reloads and recoil.
 - Music, spatial effects, saved controls and settings, replay tools, and a benchmark.
-- A separate loopback tool for network development. Online play is still pending.
 
 ### Open work for Milestone 1
 
@@ -252,7 +293,7 @@ See the [grapple and momentum notes](docs/grapple-and-momentum.md) for cable ten
 
 ## Running the checks
 
-While you work, run `python tools/check.py changed`. It runs only the checks for files you edited since they last passed. Run `python tools/check.py` for every check before you finish, which takes about 40 seconds. Checks never write to your saved settings or records. Add words to pick checks by name, such as `python tools/check.py hunt hover`. When you run one check yourself, add `--fixed-fps 120` after `--headless`. Without it, Godot holds the simulation to real time.
+While you work, run `python tools/check.py changed`. It runs only the checks for files you edited since they last passed. Run `python tools/check.py` for every check before you finish, which takes about a minute. Checks never write to your saved settings or records. Add words to pick checks by name, such as `python tools/check.py hunt hover`. When you run one check yourself, add `--fixed-fps 120` after `--headless`. Without it, Godot holds the simulation to real time.
 
 ## Ground movement checks
 
@@ -274,6 +315,12 @@ Run `godot --headless --path godot --script res://tools/catalog_check.gd` afterw
 ## Loitering checks
 
 Run `godot --headless --path godot --script res://tools/arena_run_check.gd` to check a run from the first upgrade to the results. It covers air attacks, trick reloads, every upgrade and piece of salvage, The Constable, winning, losing and restoring Free Practice afterwards. `wave_arena_check.gd` covers the arena itself and the first two waves.
+
+## Co-op check
+
+Run `godot --headless --fixed-fps 120 --path godot --script res://tools/coop_check.gd` to play real sessions over loopback, with every player's game in one process. It covers joining, shared machines and attacks, rescues, contracts, all five Spaces and players who leave. It does not simulate a slow connection. Name tests after `--` to run only those.
+
+Raise `VERSION` in `godot/network/coop.gd` whenever a message between players changes.
 
 ## Main menu check
 
@@ -344,6 +391,8 @@ To make a standalone build, install the matching export templates and create a `
 The Locator and Blaster sounds are synthesized. To regenerate them, install the same packages and run `python art/arsenal_audio.py`. Their models come from `blender --background --python art/build_arsenal.py`. Add `-- --preview` to render `art/arsenal.png`.
 
 The Solo intro includes three stereo WAV files. To regenerate them, install NumPy, SciPy and SoundFile, then run `python art/arrival_audio.py`. In **Settings → Audio**, **Ambience** controls the camera descent and **Movement** controls the suit scan and teleport.
+
+The Landlord's voice is synthesized too. Run `python art/voice.py` to regenerate it.
 
 The Skitterer and Weaver models come from `blender -b -t 0 -P art/build_enemies.py -- skitterer weaver`. The score has two extra layers that build with speed and danger. Run `python art/score.py layers` to regenerate them.
 

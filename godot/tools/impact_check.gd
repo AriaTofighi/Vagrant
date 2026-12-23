@@ -85,7 +85,7 @@ func begin() -> void:
 		var enemy := spawn(id, Vector3(0, 14 if Practice.Catalog.is_flying(id) else .02, -16))
 		await step(2)
 		enemy.shove(Vector3.FORWARD, enemy.maximum)
-		var lethal := enemy.damage(enemy.maximum)
+		var lethal := enemy.slay()
 		enemy.present_hit(false, lethal, game.fx)
 		expect(lethal and game.fx.wreckage.active_count() > 0, id + " leaves wreckage")
 		game.remove_enemy(enemy)

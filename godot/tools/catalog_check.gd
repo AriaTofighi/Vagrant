@@ -10,7 +10,7 @@ const Landlord = preload("res://run/landlord.gd")
 const Enemy = preload("res://combat/enemy.gd")
 const Command = preload("res://player/command.gd")
 const FOLDER := "res://combat/enemies/"
-const FIELDS := ["script", "drop_time", "flying", "heavy", "agent", "arena_hp", "hunt_hp", "title", "gains"]
+const FIELDS := ["script", "drop_time", "flying", "heavy", "agent", "arena_hp", "hunt_hp", "title"]
 const DT := 1.0 / 120.0
 var game: Practice
 var failed := false
@@ -67,12 +67,16 @@ func check_lists() -> void:
 		check(Landlord.KILLED_BY.has(id), id + " has a Landlord line in KILLED_BY")
 		if Catalog.is_agent(id):
 			check(entry.has("title") and Catalog.hunt_hp(id) > 0, id + " has a name and hunt health")
-			check(entry.get("gains", []).size() == 2, id + " can gain two attacks")
 		for field: String in entry:
 			check(FIELDS.has(field), "%s: unknown field %s" % [id, field])
 	for file in ResourceLoader.list_directory(FOLDER):
 		if file.ends_with(".gd"):
 			check(listed.count(FOLDER + file) == 1, file + " is listed once")
+	for from: int in Landlord.LATER:
+		for moment: String in Landlord.LATER[from]:
+			check(Landlord.LINES.has(moment), "the Landlord has an early line for " + moment)
+	for space in range(2, Practice.SPACES.size() + 1):
+		check(Landlord.LINES.has("enter%d" % space), "the Landlord greets Space %d" % space)
 	for wave: Dictionary in Practice.WaveSpawner.WAVES:
 		for id: String in wave.roster:
 			check(Catalog.ENEMIES.has(id), "%s: unknown enemy %s" % [wave.name, id])

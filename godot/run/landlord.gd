@@ -50,9 +50,33 @@ const LINES := {
 		"Move along, or be moved along.",
 		"Is this your spot now? Is that what this is?",
 	],
-	"trespass": [
+	"enter2": [
 		"Private property. It says so on the tower.",
 		"You've gone from loitering to trespassing. That's a career.",
+	],
+	"enter3": [
+		"That's a floor. It's load-bearing. Don't you dare.",
+		"There is nothing down there. I've checked. Please don't check.",
+	],
+	"enter4": [
+		"I've had the walls moved. I'll have them moved again.",
+		"This is resisting. I looked it up. You're resisting.",
+	],
+	"enter5": [
+		"No. No, no. This is my house. How did you get in my house?",
+		"Fine. I'll do it myself. I'm quite good at it. I was.",
+	],
+	"quarter2": [
+		"I can still see you. I can always see you!",
+		"Hold still! I'm trying to point!",
+	],
+	"quarter3": [
+		"Not the floor. NOT the floor!",
+		"That's the good floor! We'll finish this in the basement!",
+	],
+	"quarter4": [
+		"Walls! Do something! You're walls!",
+		"Name your price. I'll have it doubled. Halved! Halved!",
 	],
 	"seen": [
 		"There you are. Everyone, there they are.",
@@ -74,6 +98,40 @@ const LINES := {
 		"Your deposit is non-refundable, by the way.",
 	],
 }
+# Nerve runs out as the run goes on. From each Space, these lines take over from
+# the ones above.
+const LATER := {
+	3: {
+		"agent": [
+			"That one had a pension.",
+			"You do know I have to interview for these?",
+			"Stop that. I'm running low on Agents.",
+		],
+		"last_agent": ["That's the last one with the keys. Leave them alone."],
+		"salvage": ["Do you have a receipt for that? I do.", "I'm keeping a list. It's getting long."],
+		"low": ["Good. Good! Stay like that.", "There, see? Nobody has to go downstairs."],
+		"enraged": ["Oh, they're cross. I'm cross. Everybody's cross."],
+	},
+	4: {
+		"agent": [
+			"We can talk about this. I have a form for talking.",
+			"All right. All right! Who's left?",
+			"I'm not worried. Do I sound worried?",
+		],
+		"last_agent": ["Don't. I mean it. Who's going to open the door?"],
+		"salvage": ["Take it. Take it and go. Please go.", "You can't carry all that. How are you carrying all that?"],
+		"low": ["Yes! Finally. Stay down.", "One more. Somebody hit them one more time."],
+		"enraged": ["Do something! That's what I pay you for! I do pay you?"],
+	},
+	5: {
+		"salvage": ["That was my grandmother's!"],
+		"low": ["Ha! There. There it is. Now, about the arrears.", "You see? You see! This is why there are rules!"],
+		"caught": ["You're standing in my yard. In MY yard.", "Get off the lawn!"],
+		"seen": ["There! There! Look where I'm pointing!"],
+		"win": ["Keep the deposit.", "Thirty days' notice. That's... that's all I ask.", "Fine. Stay. See if I care. I care a lot."],
+		"death": ["Oh, thank goodness.", "I had it under control. The whole time. Obviously."],
+	},
+}
 const KILLED_BY := {
 	"SKITTERER": "Back already? The little ones got you last time.",
 	"WEAVER": "Back already? Do look out for the slow-moving orbs.",
@@ -86,6 +144,10 @@ const KILLED_BY := {
 	"RUNNER": "Back already? The Runner beat you to it.",
 	"INFORMANT": "Back already? Someone mentioned you'd be round.",
 	"MAGISTRATE": "Back already? The sentence stands.",
+	"BAILIFF": "Back already? The Bailiff has your things. All of them.",
+	"SURVEYOR": "Back already? You were over the line. It was measured.",
+	"LOCKSMITH": "Back already? The Locksmith changed the locks. Twice.",
+	"LANDLORD": "Back already? I barely broke a sweat. Ask anyone.",
 }
 const HAS_BUILD := {
 	"dead_air": "You float a lot for someone with nowhere to go.",
@@ -99,6 +161,10 @@ const HAS_BUILD := {
 var enabled := true
 var line := ""
 var left := 0.0
+# How far into the run this is, by Space.
+var mood := 1
+# Counts the lines shown, so the game knows when a new one starts.
+var spoken := 0
 var _next := ""
 var _wait := 0.0
 var _quiet := 0.0
@@ -108,6 +174,7 @@ var _rng := RandomNumberGenerator.new()
 func begin(killer: String) -> void:
 	_rng.randomize()
 	_used.clear()
+	mood = 1
 	line = ""
 	left = 0.0
 	_next = ""
@@ -117,10 +184,22 @@ func begin(killer: String) -> void:
 	else:
 		say("start")
 
+# A new Space, and a little less composure.
+func enter(space: int) -> void:
+	mood = space
+	say("enter%d" % space, true)
+
+func _lines(moment: String) -> Array:
+	var found: Array = LINES[moment]
+	for from: int in LATER:
+		if mood >= from and LATER[from].has(moment):
+			found = LATER[from][moment]
+	return found
+
 # Important moments replace whatever is showing. Chatter waits its turn.
 func say(moment: String, important := false) -> void:
 	var fresh: Array[String] = []
-	for candidate: String in LINES[moment]:
+	for candidate: String in _lines(moment):
 		if not _used.has(candidate):
 			fresh.append(candidate)
 	if not fresh.is_empty():
@@ -142,6 +221,10 @@ func _queue(text: String, important := false) -> void:
 		left = 0.0
 		_quiet = 0.0
 
+# What the results screen quotes.
+func last_word() -> String:
+	return _next if _next != "" else line
+
 func tick(dt: float, warning: bool) -> void:
 	if not enabled:
 		line = ""
@@ -158,6 +241,7 @@ func tick(dt: float, warning: bool) -> void:
 		return
 	if not warning:
 		line = _next
+		spoken += 1
 		_used[line] = true
 		left = 2.2 + line.length() * 0.035
 		_quiet = left + GAP

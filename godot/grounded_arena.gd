@@ -8,6 +8,7 @@ const Dawn = preload("res://art/dawn.gdshader")
 const DeckSurface = preload("res://art/deck.gdshader")
 const Stencil = preload("res://art/fonts/ChakraPetch-Bold.ttf")
 const Districts = preload("res://combat/districts.gd")
+const Scenery = preload("res://art/scenery.gd")
 const COMPASS := ["N", "W", "S", "E"]
 
 const ARENA_HALF := 112.0
@@ -22,6 +23,10 @@ const MAP_START := Vector2(-120, -120)
 const MAP_SIZE := Vector2(240, 240)
 const TEXELS := 4
 
+# Colours of the ground outside, the wall round the edge and its coping.
+var outside := Color("a08a78")
+var wall_tint := Color("8f6a5a")
+var coping := Color("efe0c2")
 var architecture := Architecture.new()
 var paving := ShaderMaterial.new()
 var sky_material := ShaderMaterial.new()
@@ -43,16 +48,16 @@ var districts: Districts
 # Local X runs across the gap, local -Z follows the lane.
 var climb_lanes: Array[Transform3D] = []
 var _arch_id := 0
-var _horizon_groups := {}
 var _rng := RandomNumberGenerator.new()
 var _projection_surfaces: Array[GeometryInstance3D] = []
 
 func _ready() -> void:
 	_rng.seed = 4219
-	_setup_atmosphere()
 	paving.shader = DeckSurface
 	paving.set_shader_parameter("bowl", true)
 	architecture.muted = true
+	_setup_atmosphere()
+	sky_material.set_shader_parameter("solar_axis", sun.basis.z)
 	occlusion.fill(Color.WHITE)
 	paving.set_shader_parameter("map_start", MAP_START)
 	paving.set_shader_parameter("map_size", MAP_SIZE)
@@ -74,8 +79,9 @@ func _ready() -> void:
 		if part is MeshInstance3D or part is MultiMeshInstance3D:
 			_projection_surfaces.append(part)
 	_build_valley_floor()
-	_build_horizon_ridges()
-	_batch_horizon()
+	var scenery := Scenery.new()
+	add_child(scenery)
+	scenery.build(title)
 	occlusion.generate_mipmaps()
 	paving.set_shader_parameter("occlusion_map", ImageTexture.create_from_image(occlusion))
 	occlusion = null
@@ -87,6 +93,17 @@ func _make_districts() -> Districts:
 func set_projection(material: ShaderMaterial) -> void:
 	for part in _projection_surfaces:
 		part.material_overlay = material
+
+# The ground, the sky and the paint of this Space.
+func _dress(ground: int, inner: Color, outer: Color, cover: String, paint: Dictionary, sky: Dictionary) -> void:
+	paving.set_shader_parameter("ground", ground)
+	for part: Array in [["ground_in", inner], ["ground_out", outer]]:
+		var linear: Color = part[1].srgb_to_linear()
+		paving.set_shader_parameter(part[0], Vector3(linear.r, linear.g, linear.b))
+	architecture.cover_kind = cover
+	architecture.palette = paint
+	for key: String in sky:
+		sky_material.set_shader_parameter(key, sky[key])
 
 func _setup_atmosphere() -> void:
 	var sky := Sky.new()
@@ -139,6 +156,12 @@ func _setup_atmosphere() -> void:
 	sun.directional_shadow_split_3 = 0.55
 	sun.directional_shadow_blend_splits = true
 	sun.directional_shadow_max_distance = 176.0
+	if title == "Loitering":
+		# A clear morning with nowhere to be.
+		_dress(0, Color("b99c7c"), Color("a67f66"), "kiosk", {Architecture.IVORY: Color("f1dfbf"), Architecture.INK: Color("7c5248"), Architecture.SHALE: Color("b5705a"), Architecture.LENS: Color("6fb0a6")},
+			{"clouds": 0.5, "cloud_lit": Vector3(1.25, 1.0, 0.86), "cloud_dark": Vector3(0.86, 0.72, 0.78), "mid_air": Vector3(0.16, 0.42, 0.78), "top_air": Vector3(0.05, 0.22, 0.56), "band": Vector3(0.80, 0.74, 0.86)})
+		atmosphere.fog_light_color = Color("f2cdb4")
+		sun.rotation_degrees = Vector3(-34.0, -148.0, 0.0)
 
 func _build_valley_floor() -> void:
 	# Vast continuous valley bedrock outside and beneath the arena so there is
@@ -153,7 +176,7 @@ func _build_valley_floor() -> void:
 	plane.subdivide_depth = 1
 	ground.mesh = plane
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("4c4959")
+	mat.albedo_color = outside
 	mat.roughness = 0.94
 	mat.metallic = 0.04
 	ground.material_override = mat
@@ -165,43 +188,37 @@ func _build_valley_floor() -> void:
 	for i in range(4):
 		var angle := i * PI * 0.5
 		var frame := Basis(Vector3.UP, angle)
-		var apron := Kit.box(self, frame * Vector3(0, 1.4, -130), Vector3(232, 3.2, 28), Color("3c3f52"))
+		var apron := Kit.box(self, frame * Vector3(0, 1.4, -130), Vector3(232, 3.2, 28), outside.darkened(0.22))
 		apron.rotation.y = angle
 		apron.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-func _build_horizon_ridges() -> void:
-	var stone := Color("6d616b")
-	var terracotta := Color("8d665c")
-	var basalt := Color("33374c")
-	var slate := Color("4c5368")
-	var limestone := Color("bca8a1")
+# The same ground with a square hole in the middle, for maps that go down.
+func _valley_around(inner: float) -> void:
+	var body := StaticBody3D.new()
+	add_child(body)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = outside
+	mat.roughness = 0.94
+	mat.metallic = 0.04
+	var wide := 450.0 - inner
+	for i in 4:
+		var along := i % 2 == 0
+		var side := 1.0 if i < 2 else -1.0
+		var at := Vector3(0, -1.15, side * (inner + wide * 0.5)) if along else Vector3(side * (inner + wide * 0.5), -1.15, 0)
+		var size := Vector3(900, 2, wide) if along else Vector3(wide, 2, inner * 2.0)
+		Kit.hull(body, at, size)
+		var ground := Kit.box(self, at, size, outside)
+		ground.material_override = mat
+		ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i in range(4):
+		var angle := i * PI * 0.5
+		var apron := Kit.box(self, Basis(Vector3.UP, angle) * Vector3(0, 1.4, -130), Vector3(232, 3.2, 28), outside.darkened(0.22))
+		apron.rotation.y = angle
+		apron.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-	# Continuous ring of grounded canyon mesas and stepped mountain silhouettes.
-	for ring in range(2):
-		var count := 32 if ring == 0 else 28
-		var dist_min := 197.0 if ring == 0 else 270.0
-		var dist_max := 255.0 if ring == 0 else 380.0
-		for i in range(count):
-			var angle := (float(i) + _rng.randf_range(-0.28, 0.28)) * TAU / float(count)
-			var dir := Vector3(sin(angle), 0, -cos(angle))
-			var dist := _rng.randf_range(dist_min, dist_max)
-			var at := dir * dist
-			var h := _rng.randf_range(18.0, 56.0) if ring == 0 else _rng.randf_range(48.0, 128.0)
-			var w := _rng.randf_range(34.0, 68.0) if ring == 0 else _rng.randf_range(58.0, 118.0)
-			var d := _rng.randf_range(28.0, 56.0) if ring == 0 else _rng.randf_range(44.0, 86.0)
-			var yaw := -angle + _rng.randf_range(-0.35, 0.35)
-			var frame := Basis(Vector3.UP, yaw)
-			var tint := basalt if ring == 0 and i % 2 == 0 else (slate if ring == 0 else stone)
-			_piece(at + Vector3.UP * (h * 0.5 - 1.0), Vector3(w, h, d), tint, frame)
-			# Upper mesa plateau cap for sculpted canyon look.
-			if i % 2 == 0:
-				var cap_h := h * 0.28
-				_piece(at + Vector3.UP * (h + cap_h * 0.5 - 1.5), Vector3(w * 0.68, cap_h, d * 0.68), terracotta, frame)
-			# Distant relay monoliths anchored right into the valley floor.
-			if ring == 0 and i % 4 == 0:
-				var tower_h := h + _rng.randf_range(22.0, 46.0)
-				_piece(at + Vector3.UP * (tower_h * 0.5 - 1.0), Vector3(6.5, tower_h, 6.5), basalt, frame)
-				_piece(at + Vector3.UP * (tower_h - 6.0), Vector3(7.4, 1.4, 7.4), limestone, frame)
+# Whether a machine can land here without hitting something.
+func spawn_clear(at: Vector3) -> bool:
+	return not chase_obstacles.any(func(block: AABB) -> bool: return block.grow(1.0).has_point(at.slide(Vector3.UP)))
 
 func _build_bowl() -> void:
 	# A single indexed mesh keeps the floor and collision coincident. Ease
@@ -233,6 +250,35 @@ func _build_bowl() -> void:
 				indices.append_array(PackedInt32Array([a - SIDES, a, b, a - SIDES, b, b - SIDES]))
 	_floor(points, normals, indices)
 
+# A floor of rings around the middle, out past the walls.
+func _lathe(radii: Array[float], height: Callable) -> void:
+	const SIDES := 128
+	var points := PackedVector3Array([Vector3.UP * height.call(Vector3.ZERO)])
+	var normals := PackedVector3Array([Vector3.UP])
+	var indices := PackedInt32Array()
+	for row in radii.size() + 1:
+		for i in SIDES:
+			# Offset the seams so none lies on a compass axis, where a vertical
+			# ray could slip between two triangles.
+			var axis := Vector3.RIGHT.rotated(Vector3.UP, -TAU * (i + 0.5) / SIDES)
+			var r := (ARENA_HALF + 5.0) / maxf(absf(axis.x), absf(axis.z)) if row == radii.size() else radii[row]
+			var at := axis * r
+			at.y = height.call(at)
+			points.append(at)
+			var slope: float = (height.call(axis * (r + 0.1)) - height.call(axis * (r - 0.1))) / 0.2
+			normals.append((Vector3.UP - axis * slope).normalized())
+			var a := 1 + row * SIDES + i
+			var b := 1 + row * SIDES + (i + 1) % SIDES
+			if row == 0:
+				indices.append_array(PackedInt32Array([0, a, b]))
+			else:
+				indices.append_array(PackedInt32Array([a - SIDES, a, b, a - SIDES, b, b - SIDES]))
+	_floor(points, normals, indices)
+
+# Cover that stands on the floor wherever it is.
+func _stand(at: Vector3, size: Vector3) -> void:
+	_cover(Vector3(at.x, ground_y_at(at) + size.y * 0.5, at.z), size)
+
 # Draw and collide with the same mesh.
 func _floor(points: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array) -> void:
 	var arrays := []
@@ -263,8 +309,8 @@ func _build_perimeter_rim() -> void:
 		var rim := solid(at, size)
 		rim.rotation.y = yaw
 		rim.set_meta("perimeter", true)
-		Kit.box(rim, Vector3.ZERO, size, Color("504e59"))
-		Kit.box(rim, Vector3.UP * (RIM_HEIGHT * 0.5 - 0.13), Vector3(size.x, 0.26, 2.08), Color("beb6ab"))
+		Kit.box(rim, Vector3.ZERO, size, wall_tint)
+		Kit.box(rim, Vector3.UP * (RIM_HEIGHT * 0.5 - 0.13), Vector3(size.x, 0.26, 2.08), coping)
 		_containment_wall(at, size, yaw)
 
 func _containment_wall(at: Vector3, size: Vector3, yaw := 0.0) -> void:
@@ -341,6 +387,7 @@ func _bearing(sector: int, at: Vector3, on_deck: bool) -> void:
 	letter.pixel_size = 0.055 if on_deck else 0.023
 	letter.modulate = Kit.INK
 	letter.outline_size = 0
+	letter.double_sided = false
 	letter.position = at
 	letter.rotation = Vector3(-PI * 0.5 if on_deck else 0.0, sector * PI * 0.5, 0)
 	add_child(letter)
@@ -421,28 +468,6 @@ func bake_footprint(at: Vector3, size: Vector2) -> void:
 			var d := (offset.abs() - half_extents).max(Vector2.ZERO).length()
 			var ao := 1.0 - 0.58 * exp(-d * 3.2)
 			occlusion.set_pixel(x, z, Color(ao, ao, ao))
-
-func _piece(at: Vector3, dims: Vector3, tint: Color, frame := Basis.IDENTITY) -> void:
-	if not _horizon_groups.has(tint):
-		_horizon_groups[tint] = []
-	_horizon_groups[tint].append(Transform3D(frame.scaled_local(dims), at))
-
-func _batch_horizon() -> void:
-	for color: Color in _horizon_groups:
-		var frames: Array = _horizon_groups[color]
-		var unit := BoxMesh.new()
-		unit.material = Kit.material(color)
-		var data := MultiMesh.new()
-		data.transform_format = MultiMesh.TRANSFORM_3D
-		data.mesh = unit
-		data.instance_count = frames.size()
-		for i in frames.size():
-			data.set_instance_transform(i, frames[i])
-		var cluster := MultiMeshInstance3D.new()
-		cluster.multimesh = data
-		cluster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(cluster)
-	_horizon_groups.clear()
 
 func _drifting_dust() -> void:
 	var field := ParticleProcessMaterial.new()

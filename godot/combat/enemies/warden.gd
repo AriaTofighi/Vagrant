@@ -1,7 +1,5 @@
 extends "res://combat/enemy.gd"
 
-const EnemyRig = preload("res://art/enemy_rig.gd")
-
 # Slow armored anchor. It walks at the player behind a Cyan front shield,
 # slams Coral shockwaves across the deck and lobs a mortar at players who
 # camp far away. The Gold reactor sits on the back and crown, and the capped
@@ -39,7 +37,6 @@ var _state_length := 0.0
 var _stride := 0.0
 var _footfall := 0.0
 var _ring: Array[MeshInstance3D] = []
-var _rig: EnemyRig
 var _arm_bones: Array[int] = []
 var _leg_bones: Array[int] = []
 var _mortar_bone := -1
@@ -58,7 +55,7 @@ func _build() -> void:
 	_back_core = Kit.hull(core, Vector3(0, 2.05, 0.95), Vector3(1.30, 1.25, 0.55))
 	_crown_core = Kit.hull(core, Vector3(0, 3.30, 0.20), Vector3(1.35, 0.50, 1.20))
 
-	_rig = EnemyRig.new(EnemyRig.WARDEN, shell)
+	_rig = EnemyRig.new(EnemyRig.model(archetype, EnemyRig.WARDEN), shell)
 	if _rig.armor:
 		_flash_parts.append(_rig.armor)
 	if _rig.core:
@@ -89,6 +86,8 @@ func _reset_state() -> void:
 	_hide_ring()
 
 func hit_zone(hit: Dictionary, _from: Vector3) -> int:
+	if not open_to_harm():
+		return Zone.ARMOR
 	if hit.get("collider") is Area3D:
 		return Zone.CORE
 	if hit.get("normal", Vector3.ZERO).dot(-global_basis.z) > ARMOR_DOT:

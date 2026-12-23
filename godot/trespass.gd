@@ -31,7 +31,11 @@ func spawn_transform() -> Transform3D:
 func _setup_atmosphere() -> void:
 	super()
 	# Late and overcast, so the searchlight stands out.
-	sky_material.set_shader_parameter("wash", Vector3(0.52, 0.60, 0.88))
+	outside = Color("55794f")
+	wall_tint = Color("8d8778")
+	coping = Color("ded6c4")
+	_dress(1, Color("6f9a5e"), Color("648d58"), "hedge", {Architecture.IVORY: Color("d9d3c3"), Architecture.INK: Color("3d4a4a"), Architecture.SHALE: Color("6d7f78"), Architecture.LENS: Color("a9c9a0"), Architecture.BRASS: Color("6f8a5a")},
+		{"halo": 0.35, "clouds": 0.9, "cloud_lit": Vector3(0.95, 0.96, 0.86), "cloud_dark": Vector3(0.44, 0.54, 0.58), "near_sun": Vector3(1.0, 0.86, 0.52), "band": Vector3(0.62, 0.74, 0.72), "mid_air": Vector3(0.30, 0.48, 0.56), "top_air": Vector3(0.14, 0.28, 0.38)})
 	atmosphere.ambient_light_color = Color("aebbe6")
 	atmosphere.ambient_light_energy = 0.92
 	atmosphere.fog_light_color = Color("8f9cc9")
@@ -41,31 +45,10 @@ func _setup_atmosphere() -> void:
 	sun.light_energy = 1.75
 
 func _build_bowl() -> void:
-	const SIDES := 128
 	var radii: Array[float] = []
 	for i in 19:
 		radii.append(LANE_RADIUS - LANE_HALF - LANE_BANK + i * 2.0)
-	var points := PackedVector3Array([Vector3.UP * TERRACE_Y])
-	var normals := PackedVector3Array([Vector3.UP])
-	var indices := PackedInt32Array()
-	for row in radii.size() + 1:
-		for i in SIDES:
-			# Offset the seams so none lies on a compass axis, where a vertical
-			# ray could slip between two triangles.
-			var axis := Vector3.RIGHT.rotated(Vector3.UP, -TAU * (i + 0.5) / SIDES)
-			var r := (ARENA_HALF + 5.0) / maxf(absf(axis.x), absf(axis.z)) if row == radii.size() else radii[row]
-			var at := axis * r
-			at.y = ground_y_at(at)
-			points.append(at)
-			var slope := (ground_y_at(axis * (r + 0.1)) - ground_y_at(axis * (r - 0.1))) / 0.2
-			normals.append((Vector3.UP - axis * slope).normalized())
-			var a := 1 + row * SIDES + i
-			var b := 1 + row * SIDES + (i + 1) % SIDES
-			if row == 0:
-				indices.append_array(PackedInt32Array([0, a, b]))
-			else:
-				indices.append_array(PackedInt32Array([a - SIDES, a, b, a - SIDES, b, b - SIDES]))
-	_floor(points, normals, indices)
+	_lathe(radii, ground_y_at)
 
 func _build_tactical_cover() -> void:
 	_build_tower()
@@ -92,7 +75,8 @@ func _build_tower() -> void:
 	label.font = Stencil
 	label.text = "KEEP OFF"
 	label.font_size = 128
-	label.pixel_size = 0.030
+	label.pixel_size = 0.0088
+	label.double_sided = false
 	label.modulate = Kit.WHITE
 	label.outline_size = 0
 	label.position = Vector3(0, 24, 3.1)

@@ -7,6 +7,7 @@ const Pause = preload("res://ui/pause.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Unlocks = preload("res://run/unlocks.gd")
 const RunSeed = preload("res://run/run_seed.gd")
+const CoopPage = preload("res://ui/coop_page.gd")
 const Wordmark = preload("res://ui/wordmark.gd")
 const HEADING = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
 const BODY = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
@@ -30,9 +31,10 @@ signal moved
 signal chosen
 
 var choosing_mode: bool:
-	get: return _modes[0].visible or _solo.visible
+	get: return _modes[0].visible or _solo.visible or coop_page.visible
 var preferred_mode := 0
 var _solo := VBoxContainer.new()
+var coop_page := CoopPage.new()
 var format := OptionButton.new()
 var difficulty := OptionButton.new()
 var starting_weapon := OptionButton.new()
@@ -67,6 +69,7 @@ func _ready() -> void:
 		theme.set_stylebox(state, "Button", StyleBoxEmpty.new())
 	_build_shade()
 	_option(_main, Pause.MODE_NAMES[MODE.ARENA], "", _show_solo)
+	_option(_main, "Co-op", "", _show_coop)
 	_option(_main, "Practice", "", _show_practice)
 	_option(_main, "Settings", "", func() -> void: settings_requested.emit())
 	_option(_main, "Quit", "", func() -> void: quit_requested.emit())
@@ -82,6 +85,10 @@ func _ready() -> void:
 		_option(_modes, Pause.MODE_NAMES[mode], MODE_DETAILS[mode], func() -> void: practice_selected.emit(mode))
 	_option(_modes, "Back", "", show_main)
 	_build_solo()
+	add_child(coop_page)
+	coop_page.hide()
+	coop_page.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	coop_page.back.connect(show_main)
 	for button in _modes:
 		button.hide()
 	resized.connect(_layout)
@@ -136,15 +143,39 @@ func _select(button: Button) -> void:
 func show_main(focus_settings := false) -> void:
 	var from_modes := _modes[0].visible
 	var from_solo := _solo.visible
+	var from_coop := coop_page.visible
 	_open(_main)
-	var index := 0 if preferred_mode == MODE.ARENA else 1
+	var index := 0 if preferred_mode == MODE.ARENA else 2
 	if focus_settings:
-		index = 2
+		index = 3
 	elif from_modes:
+		index = 2
+	elif from_coop:
 		index = 1
 	elif from_solo:
 		index = 0
 	_main[index].grab_focus()
+
+# Esc, or B on a controller.
+func go_back() -> void:
+	if coop_page.visible:
+		coop_page.go_back()
+	else:
+		show_main()
+
+func setup_coop(game) -> void:
+	coop_page.setup(game)
+	_layout()
+
+func _show_coop() -> void:
+	_open()
+	_solo.hide()
+	coop_page.open()
+
+# Back on the page after a session ended by itself, so its reason shows.
+func show_coop(reason: String) -> void:
+	_show_coop()
+	coop_page.say(reason)
 
 func _build_solo() -> void:
 	add_child(_solo)
@@ -245,6 +276,7 @@ func _open(group: Array[Button] = []) -> void:
 	for button in _main + _modes:
 		button.visible = group.has(button)
 	_solo.visible = group.is_empty()
+	coop_page.hide()
 	if _pilot:
 		_pilot.visible = not choosing_mode
 	show()
@@ -262,6 +294,9 @@ func _layout() -> void:
 	for row in _solo.get_children():
 		if row is HBoxContainer:
 			row.add_theme_constant_override("separation", _px(16))
+	coop_page.offset_left = _left
+	coop_page.offset_top = -_px(46)
+	coop_page.layout(_px)
 	for picker: Control in [format, difficulty, starting_weapon, seed_code]:
 		picker.custom_minimum_size = Vector2(_px(310), _px(50))
 	_start.custom_minimum_size.y = _px(54)
@@ -287,7 +322,7 @@ func _process(dt: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_age += dt
-	if _solo.visible:
+	if _solo.visible or coop_page.visible:
 		if _age - dt < .4:
 			queue_redraw()
 		return
@@ -315,7 +350,7 @@ func _draw() -> void:
 	var middle := size.y * .5
 	var baseline := middle - 90 * _unit
 	if choosing_mode:
-		_words(Vector2(_left, baseline), "Solo" if _solo.visible else "Practice", 96, Color(Kit.WHITE, arrive))
+		_words(Vector2(_left, baseline), "Solo" if _solo.visible else ("Co-op" if coop_page.visible else "Practice"), 96, Color(Kit.WHITE, arrive))
 	else:
 		draw_texture(_logo, Vector2(_left, baseline - Wordmark.BASELINE * _logo_scale).round(), Color(1, 1, 1, arrive))
 	if _selected and _mark.size.x > 0.0:
@@ -327,7 +362,7 @@ func _draw() -> void:
 		_draw_detail(arrive)
 
 func _draw_detail(alpha: float) -> void:
-	var at := Vector2(_left, size.y * .5 + 242 * _unit)
+	var at := Vector2(_left, size.y * .5 + (242 + ROW) * _unit)
 	if _details[_selected] != "":
 		_words(at, _details[_selected], 22, Color(Kit.WHITE, alpha), BODY, false)
 	elif _selected == _main[0] and record != "":

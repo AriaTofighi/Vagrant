@@ -1,32 +1,50 @@
 extends "res://combat/wave_spawner.gd"
 
-# Three Agents, killed in any order. One is always after the player. Each death
-# teaches the survivors one new attack and brings a bigger crowd. Regular
-# machines only add pressure, so they never have to be cleared. In Loitering,
-# standing still is an offence. In Trespass, it is being seen.
+# A Space is three waves of machines and then an Agent. A wave lands in groups,
+# each in one or two places, and the next group comes when the last is nearly
+# gone. Clearing a wave pays an upgrade. After the third, the Agent drops in.
+# At half health it calls guards, and nothing hurts it until they fall, so the
+# small machines matter to the end. Eviction has only the Landlord.
+# Each Space has a rule of its own: standing still, being seen, going down, and
+# walls that move. The districts of a Space carry out the last two.
 const Districts = preload("res://combat/districts.gd")
 const Cache = preload("res://combat/cache.gd")
 const Constable = preload("res://combat/enemies/constable.gd")
 const Watchtower = preload("res://combat/watchtower.gd")
-const AGENTS: Array[String] = ["CONSTABLE", "WITNESS", "TURNKEY"]
-const TRESPASS_AGENTS: Array[String] = ["RUNNER", "INFORMANT", "MAGISTRATE"]
-# The Agents each Space is known for.
-const LOCALS := {"Loitering": AGENTS, "Trespass": TRESPASS_AGENTS}
-# Regular machines at once, by how many Agents have fallen.
-const CROWD: Array[int] = [6, 9, 12, 12]
-# Larger machines at once, and the odds that the next arrival is one.
-const LARGE: Array[int] = [0, 1, 2, 2]
-const LARGE_ODDS: Array[float] = [0.06, 0.10, 0.15, 0.15]
+const Coop = preload("res://network/coop.gd")
+enum Beat { WAVE, REST, AGENT, DONE }
+
+const WAVE_COUNT := 3
+# One letter per machine, and one string per group.
+const LETTERS := {"S": "SKITTERER", "W": "WEAVER", "T": "STRIDER", "K": "KESTREL", "D": "WARDEN"}
+const SPACE_WAVES: Array[Array] = [
+	[["SSS", "SSSSW"], ["SSSSW", "SSWWT"], ["SSSSSW", "TSSWW", "KSSS"]],
+	[["SSSSWW", "SSSTW"], ["SSSSSK", "SSSSTW"], ["TTSSSS", "SSSSWWK", "DSSSS"]],
+	[["SSSSSSW", "TTSSSW"], ["WWWWKSS", "SSSSSSDT"], ["SSSSSSSS", "KKWWSS", "DTTSSS"]],
+	[["SSSSSSTT", "WWWWSSK"], ["DSSSSSS", "TTTSSSS", "KKWWSS"], ["SSSSSSSSSS", "DDSSSW", "TTKKSSSS"]],
+	[],
+]
+# Who answers when an Agent calls for help.
+const GUARDS: Array[String] = ["SSSS", "SSSSW", "SSSSWW", "SSSSTT", ""]
+# Small machines that keep turning up during the last fight.
+const SUPPORT: Array[int] = [3, 4, 5, 6, 5]
+const SUPPORT_GAP := 7.0
+# Health by Space, for the Agent, larger machines and small ones.
+const AGENT_HEALTH: Array[float] = [1.0, 1.9, 3.0, 4.2, 4.0]
+const LARGE_HEALTH: Array[float] = [1.0, 1.4, 1.9, 2.5, 2.5]
+const SMALL_HEALTH: Array[float] = [1.0, 1.15, 1.3, 1.5, 1.5]
+# Later Agents rest less between attacks.
+const AGENT_REST: Array[float] = [1.0, 0.95, 0.88, 0.8, 1.0]
+const HARD_REST := 0.8
+# The next group comes when this share of the last is left, or after a while.
+const NEARLY := 0.34
+const GROUP_PATIENCE := 15.0
+const DROP_GAP := 0.13
+const BREATH := 1.6
+# Guards who cannot be found do not keep an Agent safe for ever.
+const GUARD_PATIENCE := 24.0
+const OPENED := 1.7
 const HEAVIES: Array[String] = ["STRIDER", "KESTREL", "WARDEN"]
-# Each Space after the first adds this many to the crowd, and one larger machine.
-const SPACE_CROWD := 4
-# Share of an Agent's full health in each Space. The first is over quickly, before
-# there is much of a build to fight with.
-const AGENT_HEALTH: Array[float] = [0.55, 0.8]
-const NOTICE_RANGE := 36.0
-# With no Agent in the fight, the closest one attacks after this head start. It
-# is long enough to run towards a different one first.
-const PATIENCE := 6.0
 const LOITER_SPEED := 3.5
 const LOITER_TIME := 4.0
 const LOITER_REPEAT := 7.0
@@ -35,39 +53,64 @@ const SPOTTED_HASTE := 1.25
 # A roof overhead shakes off attention this many times faster.
 const SHELTER_FADE := 4.0
 
+# A wave is over, by its number.
+signal stage_cleared(stage: int)
 signal agent_woke(agent: Enemy)
 signal cache_opened(cache: Cache)
 signal caught
 signal spotted
 
 var districts: Districts
-# Only Trespass has one.
+# The player at this screen. The light, the loitering rule and the lamp are
+# about them. In a co-op run everyone else's game looks after its own.
+var me: Walker
+# Someone else runs the machines, and this only shows them.
+var guest := false
+# Players in the run. More of them means more health and a bigger crowd.
+var party := 1
+# Only Trespass and Eviction have one.
 var watch: Watchtower
-# Set by the run before start(). Empty brings the Space's own Agents.
-var roster: Array[String] = []
+# Whether standing still is an offence here.
+var loitering := true
+# Set by the run before start().
+var agent_id := "CONSTABLE"
+var hard := false
 var extra_health := 1.0
-var extra_gains := 0
+# Small machines added to every group.
 var extra_crowd := 0
-var agents: Array[Enemy] = []
-var fallen := 0
-# Set by the run before start(). Later Spaces begin with more attacks.
 var space := 1
+var beat := Beat.WAVE
+# The wave in progress, from 1. One past the last while the Agent is here.
+var stage := 1
+# Machines in this wave, and how many have fallen.
+var wave_size := 0
+var wave_down := 0
+var agents: Array[Enemy] = []
 # Seconds the player has stood around. Caught at LOITER_TIME.
 var idle := 0.0
 var exposed := false
 # How fast new bolts fly, for the game to pass on.
 var bolts_haste := 1.0
-var _calm := 0.0
-var _alarm := 0
-var _alarm_left := 0.0
+var _groups: Array[String] = []
+var _group_size := 0
+var _group_age := 0.0
+var _rest := 0.0
+var _support := 0.0
+var _guards_due := 0
+var _guard_age := 0.0
+# Where this group lands, and how many already have.
+var _landings: Array[Vector3] = []
+var _landed := 0
+var _flank := 1.0
 var _awake: Dictionary[Enemy, bool] = {}
+var _links: Array[MeshInstance3D] = []
 var _lamp := SpotLight3D.new()
 var _shaft: MeshInstance3D
 
 func _ready() -> void:
 	super()
 	# Connected first, so everyone else hears about a kill with the count updated.
-	enemy_defeated.connect(_count_agent)
+	enemy_defeated.connect(_count)
 	_lamp.spot_range = 40.0
 	_lamp.spot_angle = 11.0
 	_lamp.light_energy = 14.0
@@ -86,125 +129,397 @@ func _ready() -> void:
 	var paint := StandardMaterial3D.new()
 	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# The camera often sits inside the beam. It must not wash the screen out.
+	paint.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	paint.distance_fade_min_distance = 5.0
+	paint.distance_fade_max_distance = 14.0
 	paint.albedo_color = Color(1.0, 0.95, 0.85, 0.10)
 	_shaft.material_override = paint
 	_shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_shaft.hide()
 	add_child(_shaft)
+	for i in 10:
+		_links.append(Kit.rod(self, Kit.CYAN, 2.6))
 
 func start(_initial_wave := 1, overview_seconds := 0.0) -> void:
 	super(1, overview_seconds)
 	districts.reset(run_seed)
 	if watch:
 		watch.reset()
-	var ids: Array[String] = roster
-	if ids.is_empty():
-		ids = LOCALS[theme]
-	for i in ids.size():
-		var agent: Enemy = spawn_callback.call(ids[i], districts.post(i, Catalog.is_flying(ids[i])))
-		agent.dormant = true
-		agent.gains = space - 1 + extra_gains
-		agent.maximum = roundi(agent.maximum * AGENT_HEALTH[mini(space, AGENT_HEALTH.size()) - 1] * extra_health)
-		agent.hp = agent.maximum
-		agent.facing = (-agent.position).slide(Vector3.UP).normalized()
-		agent.rotation.y = atan2(-agent.facing.x, -agent.facing.z)
-		if agent is Constable:
-			(agent as Constable).breakables = districts.barriers
-		if agent.has_signal("called"):
-			agent.connect("called", func(kind: String, amount: int) -> void: _send([kind], amount))
-		agents.append(agent)
-		live_enemies.append(agent)
-		enemy_spawned.emit(agent)
+	if SPACE_WAVES[_index()].is_empty():
+		stage = WAVE_COUNT + 1
+		beat = Beat.REST
+		_rest = 0.0
+	else:
+		_begin_wave(1)
+
+# This Space as an index, for the tables above.
+func _index() -> int:
+	return clampi(space, 1, SPACE_WAVES.size()) - 1
 
 func stop() -> void:
 	super()
 	agents.clear()
 	_awake.clear()
-	fallen = 0
+	_groups.clear()
+	_landings.clear()
+	beat = Beat.WAVE
+	stage = 1
+	wave_size = 0
+	wave_down = 0
+	_rest = 0.0
+	_guards_due = 0
 	idle = 0.0
 	bolts_haste = 1.0
-	_calm = 0.0
-	_alarm = 0
-	_alarm_left = 0.0
+	_hide_links()
 	_expose(false)
 
-# Called by the base class. The hunt feeds its queue one machine at a time.
+# Called by the base class. The hunt fills its own queue.
 func _build_roster(_number: int) -> Array[String]:
-	max_alive = 0
 	return []
+
+func _wave_over(_players: Array[Walker], _fx: Effects) -> void:
+	pass
 
 func dismiss(fx: Effects) -> void:
 	super(fx)
 	active = false
+	beat = Beat.DONE
+	_hide_links()
 	_expose(false)
 
-func engaged() -> Array[Enemy]:
-	return agents.filter(func(agent: Enemy) -> bool: return not agent.dormant)
+# How far through the current wave the player is, from 0 to 1.
+func progress() -> float:
+	return clampf(float(wave_down) / maxi(1, wave_size), 0.0, 1.0)
+
+# --- Waves ---------------------------------------------------------------
+
+func _begin_wave(number: int) -> void:
+	stage = number
+	beat = Beat.WAVE
+	wave_down = 0
+	wave_size = 0
+	_groups.clear()
+	if guest:
+		return
+	var extra := extra_crowd + 2 * (party - 1)
+	for group: String in SPACE_WAVES[_index()][number - 1]:
+		_groups.append("S".repeat(extra) + group)
+		wave_size += group.length() + extra
+	_group_size = 0
+	_group_age = 0.0
+
+func _next_group(yaw: float, players: Array[Walker]) -> void:
+	_call_group(_groups.pop_front(), yaw, players)
+
+func _call_group(letters: String, yaw: float, players: Array[Walker]) -> void:
+	for letter in letters:
+		_queue.append(LETTERS[letter])
+	_group_size = letters.length()
+	_group_age = 0.0
+	_landed = 0
+	_spawn_cd = 0.0
+	_pick_landings(1 if letters.length() < 7 else 2, yaw, _primary_player(players))
+
+func alive() -> int:
+	var count := 0
+	for enemy in live_enemies:
+		count += int(is_instance_valid(enemy) and enemy.hp > 0 and not enemy.agent)
+	return count
 
 func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 	if not active:
 		return
-	# An empty queue would end the wave, so keep one machine waiting.
-	if _queue.is_empty():
-		_queue.append(_next_machine())
-	max_alive = agents.size() + CROWD[fallen] + SPACE_CROWD * (space - 1) + extra_crowd + _alarm
+	if guest:
+		_follow(dt, players, fx)
+		return
+	max_alive = live_enemies.size() + BEACON_POOL
+	_spawn_cd = minf(_spawn_cd, DROP_GAP)
 	super(dt, players, fx, yaw)
 	if not active or preparation_left > 0.0:
 		return
-	if _alarm > 0:
-		_alarm_left -= dt
-		if _alarm_left <= 0.0:
-			_alarm -= 1
-			_alarm_left = 6.0
 	var walker := _primary_player(players)
 	if not walker:
 		return
-	_watch_agents(dt, walker)
-	_watch_player(dt, walker, fx)
+	match beat:
+		Beat.WAVE: _run_wave(dt, players, fx, yaw)
+		Beat.REST:
+			_rest -= dt
+			if _rest <= 0.0:
+				if stage > WAVE_COUNT:
+					_send_agent(walker, fx)
+				else:
+					_begin_wave(stage)
+		Beat.AGENT: _run_agent(dt, players, fx, yaw)
+	districts.tick(dt, _mine(players), live_enemies, fx)
+	_hear_agents()
+	_draw_links()
+	if not me:
+		_watch_player(dt, walker, fx)
+	elif me.health > 0:
+		_watch_player(dt, me, fx)
+	else:
+		_expose(false)
+		_turn_light(dt)
+	# In a group, anyone in the light speeds them up.
+	bolts_haste = SPOTTED_HASTE if players.any(func(each: Walker) -> bool: return each.spotted > 0.0) else 1.0
 	for cache in districts.caches:
-		if cache.reached(walker):
+		if players.any(func(each: Walker) -> bool: return each.health > 0 and cache.reached(each)):
 			cache.open()
 			if cache.kind == Cache.Kind.UPGRADE:
 				# Two larger machines answer the noise.
 				_send(HEAVIES, 2)
 			cache_opened.emit(cache)
 
-func _next_machine() -> String:
-	var roll := _rng.randf()
-	if roll < LARGE_ODDS[fallen] and _large_count() < LARGE[fallen] + space - 1:
-		return HEAVIES[_rng.randi_range(0, HEAVIES.size() - 1)]
-	return "WEAVER" if roll > 0.72 else "SKITTERER"
+func _run_wave(dt: float, players: Array[Walker], fx: Effects, yaw: float) -> void:
+	_group_age += dt
+	if not _queue.is_empty() or pending_count() > 0:
+		return
+	var left := alive()
+	if not _groups.is_empty():
+		if left <= floori(_group_size * NEARLY) or _group_age > GROUP_PATIENCE:
+			_next_group(yaw, players)
+	elif left == 0:
+		beat = Beat.REST
+		_rest = BREATH
+		var done := stage
+		stage += 1
+		districts.wave_cleared(done)
+		if fx:
+			fx.audio.play("slingshot", -12, &"Movement", 1.05)
+		stage_cleared.emit(done)
 
-func _large_count() -> int:
-	var count := 0
+# --- The Agent -----------------------------------------------------------
+
+func _send_agent(walker: Walker, fx: Effects) -> void:
+	beat = Beat.AGENT
+	stage = WAVE_COUNT + 1
+	_support = SUPPORT_GAP * 0.6
+	var id := "LANDLORD" if SPACE_WAVES[_index()].is_empty() else agent_id
+	var agent: Enemy = spawn_callback.call(id, districts.post(walker, Catalog.is_flying(id)))
+	agent.maximum = roundi(agent.maximum * AGENT_HEALTH[_index()] * extra_health * (1.0 + Coop.AGENT_HEALTH * (party - 1)))
+	agent.hp = agent.maximum
+	agent.hurry(AGENT_REST[_index()] * (HARD_REST if hard else 1.0))
+	agent.facing = (walker.position - agent.position).slide(Vector3.UP).normalized()
+	agent.rotation.y = atan2(-agent.facing.x, -agent.facing.z)
+	agent.calls_guards = GUARDS[_index()] != ""
+	agent.enraged_changed.connect(_call_guards.bind(agent))
+	if agent is Constable:
+		(agent as Constable).breakables = districts.barriers
+	if agent.has_signal("called"):
+		agent.connect("called", func(kind: String, amount: int) -> void: _send([kind], amount))
+	agent.arrive()
+	agents.append(agent)
+	live_enemies.append(agent)
+	enemy_spawned.emit(agent)
+	if fx:
+		fx.audio.spatial("lock", agent.position, 0, &"Enemies", 0.45)
+
+func _run_agent(dt: float, players: Array[Walker], fx: Effects, yaw: float) -> void:
+	if agents.is_empty():
+		return
+	var agent := agents[0]
+	if _guards_due > 0 and _queue.is_empty() and pending_count() == 0:
+		_call_group(GUARDS[_index()] + "S".repeat(party - 1), yaw, players)
+	# The Landlord looks after their own.
+	if agent.warded and agent.calls_guards:
+		_guard_age += dt
+		var guards := live_enemies.any(func(each: Enemy) -> bool: return is_instance_valid(each) and each.guarding and each.hp > 0)
+		if (_guards_due <= 0 and not guards) or _guard_age > GUARD_PATIENCE:
+			_open_agent(agent, fx)
+		return
+	_support -= dt
+	if _support <= 0.0:
+		_support = SUPPORT_GAP
+		var room := SUPPORT[_index()] + party - 1 - alive()
+		if room > 0 and _queue.is_empty():
+			_call_group("SSW".left(mini(3, room)), yaw, players)
+
+func _call_guards(agent: Enemy) -> void:
+	if guest or not agent.calls_guards or agent.hp <= 0:
+		return
+	_guards_due = GUARDS[_index()].length() + party - 1
+	_guard_age = 0.0
+	_queue.clear()
+	agent.warded = true
+
+# The last guard fell. The Agent is open for a moment.
+func _open_agent(agent: Enemy, fx: Effects) -> void:
+	_guards_due = 0
+	agent.warded = false
 	for enemy in live_enemies:
-		if is_instance_valid(enemy) and enemy.hp > 0 and HEAVIES.has(enemy.archetype):
-			count += 1
+		if is_instance_valid(enemy):
+			enemy.guarding = false
+	agent.daze(OPENED)
+	_support = SUPPORT_GAP
+	if fx:
+		fx.audio.spatial("breakup", agent.position, -4, &"Enemies", 1.4)
+
+func _materialize(slot: PendingSpawn, fx: Effects) -> void:
+	var before := live_enemies.size()
+	super(slot, fx)
+	if live_enemies.size() == before:
+		return
+	var enemy: Enemy = live_enemies.back()
+	if enemy.agent:
+		return
+	var tough: float = (SMALL_HEALTH if enemy.is_fodder else LARGE_HEALTH)[_index()]
+	enemy.maximum = roundi(enemy.maximum * tough)
+	enemy.hp = enemy.maximum
+	if _guards_due > 0:
+		_guards_due -= 1
+		enemy.guarding = true
+
+# Bright lines from an Agent to whoever is keeping it safe.
+func _draw_links() -> void:
+	var used := 0
+	if not agents.is_empty() and is_instance_valid(agents[0]) and agents[0].warded:
+		var from := agents[0].middle()
+		for enemy in live_enemies:
+			if used < _links.size() and is_instance_valid(enemy) and enemy.guarding and enemy.hp > 0:
+				Kit.span(_links[used], from, enemy.middle(), 0.12 + 0.04 * sin(enemy.elapsed * 18.0))
+				used += 1
+	for i in range(used, _links.size()):
+		_links[i].hide()
+
+func _hide_links() -> void:
+	for link in _links:
+		link.hide()
+
+# --- Where a group lands -------------------------------------------------
+
+# One or two places on either side of where the player is looking.
+func _pick_landings(count: int, yaw: float, player: Walker) -> void:
+	_landings.clear()
+	if ground_points.is_empty() or not player:
+		return
+	var origin := player.global_position
+	var forward := Vector3.FORWARD.rotated(Vector3.UP, yaw)
+	for i in count:
+		_flank = -_flank
+		var toward := forward.rotated(Vector3.UP, deg_to_rad(38.0) * _flank)
+		var best := ground_points[0]
+		var best_score := -INF
+		for at in ground_points:
+			var flat := (at - origin).slide(Vector3.UP)
+			var distance := flat.length()
+			var score := 22.0 * flat.normalized().dot(toward) - absf(distance - 40.0) * 0.6 - absf(at.y - origin.y) * 0.3
+			if distance < 26.0:
+				score -= 80.0
+			for other in _landings:
+				score -= maxf(0.0, 30.0 - other.distance_to(at)) * 2.0
+			score += _rng.randf_range(0.0, 3.0)
+			if score > best_score:
+				best_score = score
+				best = at
+		_landings.append(best)
+
+func _pick_spawn_position(is_air: bool, player: Walker, delay: float, yaw: float, opening: bool) -> Vector3:
+	if _landings.is_empty():
+		return super(is_air, player, delay, yaw, opening)
+	var center := _landings[_landed % _landings.size()]
+	var place := floori(float(_landed) / _landings.size())
+	_landed += 1
+	if is_air:
+		var out := Vector3.FORWARD.rotated(Vector3.UP, place * 2.4) * (3.0 + place)
+		return center + out + Vector3.UP * 9.0
+	var space_state := get_world_3d().direct_space_state
+	for step in 5:
+		var turn := (place + step * 7) * 2.4
+		var at := center + Vector3.FORWARD.rotated(Vector3.UP, turn) * (0.0 if place + step == 0 else 2.6 + 1.5 * sqrt(place + step))
+		var under := Kit.ray(space_state, at + Vector3.UP * 7.0, at + Vector3.DOWN * 3.0, 1)
+		if not under.is_empty() and under.normal.y > 0.8 and absf(under.position.y - center.y) < 1.6:
+			return under.position + Vector3.UP * 0.02
+	return center
+
+# Walls move the player at this screen. Everyone else moves in their own game.
+func _mine(players: Array[Walker]) -> Array[Walker]:
+	if not me:
+		return players
+	return [me]
+
+# --- A guest's copy ------------------------------------------------------
+
+func _follow(dt: float, players: Array[Walker], fx: Effects) -> void:
+	if preparation_left > 0.0:
+		preparation_left = maxf(0.0, preparation_left - dt)
+		return
+	_advance_beacons(dt)
 	for slot in _pending:
-		count += int(slot.active and HEAVIES.has(slot.archetype))
-	return count
-
-func _send(kinds: Array, amount: int) -> void:
-	for i in amount:
-		_queue.push_front(kinds[_rng.randi_range(0, kinds.size() - 1)])
-	_alarm += amount
-	_alarm_left = 12.0
-
-func _watch_agents(dt: float, walker: Walker) -> void:
-	var near: Enemy
-	for agent in agents:
-		if not near or agent.position.distance_squared_to(walker.position) < near.position.distance_squared_to(walker.position):
-			near = agent
-	if engaged().is_empty() and near:
-		_calm += dt
-		if _calm >= PATIENCE or near.position.distance_to(walker.position) < NOTICE_RANGE:
-			near.dormant = false
+		if slot.active and slot.remaining <= 0.0:
+			_hide_slot(slot)
+	# Only the Landlord changes the Space. The rest move on the host.
+	var movers := live_enemies.filter(func(each: Enemy) -> bool: return is_instance_valid(each) and "phase" in each)
+	districts.tick(dt, _mine(players), movers, fx)
+	_hear_agents()
+	_draw_links()
+	if me and me.health > 0:
+		_watch_player(dt, me, fx)
 	else:
-		_calm = 0.0
-	# Damage wakes an Agent as well, so report from the state.
+		_expose(false)
+		_turn_light(dt)
+
+# A machine arrived on the host.
+func adopt(enemy: Enemy) -> void:
+	live_enemies.append(enemy)
+	if enemy.agent:
+		agents.append(enemy)
+	enemy_spawned.emit(enemy)
+
+# And one fell there.
+func lose(enemy: Enemy) -> void:
+	total_kills += 1
+	live_enemies.erase(enemy)
+	enemy_defeated.emit(enemy)
+	if is_instance_valid(enemy) and prune_callback.is_valid():
+		prune_callback.call(enemy)
+
+# It left without falling.
+func drop(enemy: Enemy) -> void:
+	live_enemies.erase(enemy)
+	agents.erase(enemy)
+	_awake.erase(enemy)
+	if prune_callback.is_valid():
+		prune_callback.call(enemy)
+
+func show_beacon(archetype: String, at: Vector3, seconds: float) -> void:
+	var slot := _free_slot()
+	if slot:
+		_place_beacon(slot, archetype, at, seconds)
+
+func skip_overview() -> void:
+	# In a group the countdown belongs to the host.
+	if not guest:
+		super()
+
+# What the host says about the wave. The run hears about it as if it happened here.
+func status() -> Array:
+	return [stage, beat, wave_size, wave_down]
+
+func apply_status(now: Array) -> void:
+	var before := stage
+	var over: bool = before < now[0]
+	stage = now[0]
+	beat = now[1] as Beat
+	wave_size = now[2]
+	wave_down = now[3]
+	if over:
+		for done in range(before, stage):
+			districts.wave_cleared(done)
+			stage_cleared.emit(done)
+
+# Extra machines join whatever is going on.
+func _send(kinds: Array, amount: int) -> void:
+	if guest or beat == Beat.REST or beat == Beat.DONE:
+		return
+	for i in amount:
+		_queue.append(kinds[_rng.randi_range(0, kinds.size() - 1)])
+	if beat == Beat.WAVE:
+		wave_size += amount
+
+func _hear_agents() -> void:
 	for agent in agents:
-		if not agent.dormant and not _awake.has(agent):
+		if agent.arriving <= 0.0 and not _awake.has(agent):
 			_awake[agent] = true
 			agent_woke.emit(agent)
 
@@ -212,13 +527,21 @@ func _watch_player(dt: float, walker: Walker, fx: Effects) -> void:
 	if walker.spotted > 0.0:
 		var roofed := Watchtower.roofed(walker.get_world_3d().direct_space_state, walker.chest())
 		walker.spotted = maxf(0.0, walker.spotted - dt * (SHELTER_FADE if roofed else 1.0))
-	if not watch:
+	bolts_haste = SPOTTED_HASTE if walker.spotted > 0.0 else 1.0
+	if loitering:
 		_watch_loitering(dt, walker, fx)
-	elif watch.tick(dt, walker):
+	if watch:
+		watch.visible = districts.watching()
+	if watch and watch.visible and watch.tick(dt, walker):
 		if fx:
 			fx.audio.play("lock", -10, &"Enemies", 0.6)
 		spotted.emit()
-	bolts_haste = SPOTTED_HASTE if walker.spotted > 0.0 else 1.0
+
+# The light keeps turning with nobody of ours to find.
+func _turn_light(dt: float) -> void:
+	if watch:
+		watch.visible = districts.watching()
+		watch.sweep(dt)
 
 func _watch_loitering(dt: float, walker: Walker, fx: Effects) -> void:
 	if walker.velocity.length() > LOITER_SPEED:
@@ -244,12 +567,22 @@ func _expose(on: bool) -> void:
 	_lamp.visible = on
 	_shaft.visible = on
 
-func _count_agent(enemy: Enemy) -> void:
-	if not agents.has(enemy):
-		return
-	agents.erase(enemy)
-	_awake.erase(enemy)
-	fallen += 1
-	_calm = 0.0
-	for other in agents:
-		other.gains += 1
+func _count(enemy: Enemy) -> void:
+	if agents.has(enemy):
+		agents.erase(enemy)
+		_awake.erase(enemy)
+	elif beat == Beat.WAVE and not guest:
+		wave_down += 1
+
+# --- Developer tools -----------------------------------------------------
+
+# Finish the wave or the Agent that is here now.
+func skip_beat(fx: Effects) -> void:
+	preparation_left = 0.0
+	for slot in _pending:
+		_hide_slot(slot)
+	_queue.clear()
+	_groups.clear()
+	for enemy in live_enemies.duplicate():
+		if is_instance_valid(enemy) and enemy.hp > 0:
+			enemy.present_hit(false, enemy.slay(), fx)

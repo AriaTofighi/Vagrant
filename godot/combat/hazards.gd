@@ -7,6 +7,10 @@ const Kit = preload("res://art/kit.gd")
 const Walker = preload("res://player/walker.gd")
 const Effects = preload("res://combat/effects.gd")
 signal incoming(victim: Walker, amount: int)
+# One of KINDS, with everything its spawn function was given.
+signal spawned(kind: String, values: Array)
+
+const KINDS: Array[String] = ["shockwave", "burn", "beam", "mortar", "fence"]
 
 const SEGMENTS := 24
 const PLAYER_RADIUS := 0.4
@@ -70,11 +74,28 @@ class Mortar:
 	var marker: MeshInstance3D
 	var paint: StandardMaterial3D
 
+# A line between two posts. It shows where it will be, then switches on.
+class Fence:
+	var from: Vector3
+	var to: Vector3
+	var warning := 1.0
+	var ttl := 0.0
+	var age := 0.0
+	var damage := 0
+	var active := false
+	var serial := 0
+	var rails: Array[MeshInstance3D] = []
+	var posts: Array[MeshInstance3D] = []
+
+const FENCE_HEIGHT := 3.2
+const FENCE_WIDTH := 0.35
+
 var fx: Effects
 var shockwaves: Array[Shockwave] = []
 var burns: Array[FloorBurn] = []
 var beams: Array[Beam] = []
 var mortars: Array[Mortar] = []
+var fences: Array[Fence] = []
 var _serial := 0
 var _wall_mesh: ArrayMesh
 var _marker_mesh: ArrayMesh
@@ -87,7 +108,7 @@ func _ready() -> void:
 		wave.paint = _glow()
 		wave.part = _instance(_wall_mesh, wave.paint)
 		shockwaves.append(wave)
-	for i in range(4):
+	for i in range(12):
 		var burn := FloorBurn.new()
 		burn.paint = _glow()
 		burn.part = _instance(null, burn.paint)
@@ -97,7 +118,14 @@ func _ready() -> void:
 		beam.outer = Kit.rod(self, Kit.CORAL, 3.0)
 		beam.inner = Kit.rod(self, Kit.WHITE, 4.0)
 		beams.append(beam)
-	for i in range(6):
+	for i in range(12):
+		var fence := Fence.new()
+		for rail in 3:
+			fence.rails.append(Kit.rod(self, Kit.CORAL, 3.0))
+		for post in 2:
+			fence.posts.append(Kit.rod(self, Kit.GOLD, 1.4))
+		fences.append(fence)
+	for i in range(24):
 		var shell := Mortar.new()
 		shell.shell = Kit.box(self, Vector3.ZERO, Vector3(0.42, 0.42, 0.42), Kit.CORAL, 2.5)
 		shell.shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -121,6 +149,7 @@ func spawn_shockwave(origin: Vector3, max_radius: float, speed: float, thickness
 	wave.part.scale = Vector3(0.01, 1.0, 0.01)
 	wave.paint.albedo_color.a = 1.0
 	wave.part.show()
+	spawned.emit("shockwave", [origin, max_radius, speed, thickness, height, damage])
 
 func spawn_burn(origin: Vector3, inner_radius: float, outer_radius: float, ttl: float, damage: int, height := 0.65) -> void:
 	var burn: FloorBurn = _claim(burns)
@@ -136,6 +165,7 @@ func spawn_burn(origin: Vector3, inner_radius: float, outer_radius: float, ttl: 
 	burn.part.position = origin
 	burn.paint.albedo_color.a = 1.0
 	burn.part.show()
+	spawned.emit("burn", [origin, inner_radius, outer_radius, ttl, damage, height])
 
 func spawn_beam(from: Vector3, to: Vector3, duration := 0.22, width := 0.32) -> void:
 	var beam: Beam = _claim(beams)
@@ -146,6 +176,7 @@ func spawn_beam(from: Vector3, to: Vector3, duration := 0.22, width := 0.32) -> 
 	beam.time = 0.0
 	beam.active = true
 	_draw_beam(beam)
+	spawned.emit("beam", [from, to, duration, width])
 
 func spawn_mortar(origin: Vector3, target: Vector3, flight_time: float, radius: float, damage: int) -> void:
 	var shell: Mortar = _claim(mortars)
@@ -167,8 +198,24 @@ func spawn_mortar(origin: Vector3, target: Vector3, flight_time: float, radius: 
 	shell.marker.scale = Vector3(radius, 1.0, radius)
 	shell.paint.albedo_color.a = 0.55
 	shell.marker.show()
+	spawned.emit("mortar", [origin, target, flight_time, radius, damage])
+
+func spawn_fence(from: Vector3, to: Vector3, warning: float, ttl: float, damage: int) -> void:
+	var fence: Fence = _claim(fences)
+	fence.from = from
+	fence.to = to
+	fence.warning = warning
+	fence.ttl = ttl
+	fence.age = 0.0
+	fence.damage = damage
+	fence.active = true
+	_draw_fence(fence)
+	spawned.emit("fence", [from, to, warning, ttl, damage])
 
 func tick(dt: float, players: Array[Walker]) -> void:
+	for fence in fences:
+		if fence.active:
+			_tick_fence(fence, dt, players)
 	for wave in shockwaves:
 		if wave.active:
 			_tick_shockwave(wave, dt, players)
@@ -196,6 +243,8 @@ func clear() -> void:
 		burn.part.hide()
 	for beam in beams:
 		_end_beam(beam)
+	for fence in fences:
+		_end_fence(fence)
 	for shell in mortars:
 		shell.active = false
 		shell.shell.hide()
@@ -209,6 +258,8 @@ func active_count() -> int:
 		count += int(burn.active)
 	for beam in beams:
 		count += int(beam.active)
+	for fence in fences:
+		count += int(fence.active)
 	for shell in mortars:
 		count += int(shell.active)
 	return count
@@ -233,6 +284,38 @@ func _tick_shockwave(wave: Shockwave, dt: float, players: Array[Walker]) -> void
 	var r := maxf(wave.radius, 0.01)
 	wave.part.scale = Vector3(r, 1.0, r)
 	wave.paint.albedo_color.a = clampf((wave.max_radius - wave.radius) / maxf(wave.max_radius * 0.15, 0.01), 0.0, 1.0)
+
+func _tick_fence(fence: Fence, dt: float, players: Array[Walker]) -> void:
+	fence.age += dt
+	if fence.age >= fence.warning + fence.ttl:
+		_end_fence(fence)
+		return
+	_draw_fence(fence)
+	if fence.age < fence.warning:
+		return
+	for player in players:
+		if player == null or player.health <= 0:
+			continue
+		var at := player.position
+		var near := Geometry3D.get_closest_point_to_segment(Vector3(at.x, fence.from.y, at.z), fence.from, fence.to)
+		var dy := at.y - near.y
+		if Vector2(at.x - near.x, at.z - near.z).length() <= FENCE_WIDTH + PLAYER_RADIUS and dy > -PLAYER_HEIGHT and dy < FENCE_HEIGHT:
+			incoming.emit(player, fence.damage)
+
+func _draw_fence(fence: Fence) -> void:
+	var live := fence.age >= fence.warning
+	for i in 2:
+		var foot := fence.from if i == 0 else fence.to
+		Kit.span(fence.posts[i], foot, foot + Vector3.UP * FENCE_HEIGHT * minf(1.0, fence.age / fence.warning + 0.05), 0.24)
+	for i in 3:
+		var lift := Vector3.UP * (0.1 if not live else FENCE_HEIGHT * (0.16 + 0.36 * i))
+		Kit.span(fence.rails[i], fence.from + lift, fence.to + lift, 0.16 if live else 0.07)
+		fence.rails[i].visible = live or (i == 0 and fmod(fence.age, 0.2) < 0.13)
+
+func _end_fence(fence: Fence) -> void:
+	fence.active = false
+	for part in fence.rails + fence.posts:
+		part.hide()
 
 func _tick_burn(burn: FloorBurn, dt: float, players: Array[Walker]) -> void:
 	burn.age += dt

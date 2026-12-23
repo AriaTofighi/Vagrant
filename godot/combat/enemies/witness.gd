@@ -2,8 +2,7 @@ extends "res://combat/enemies/kestrel.gd"
 
 # The Agent of the Overlook. An oversized Kestrel. Its beam locks and fires, it
 # scatters bolts while it moves, and it shells anyone who hides from it. Below
-# half health the beam fires twice. The first attack it gains is a decoy with a
-# beam of its own, and the second sets fire to whatever the beams hit.
+# half health a decoy joins it with a beam of its own.
 const SIZE := 1.75
 const SCATTER_WINDUP := 0.55
 const SCATTER_REST := 3.4
@@ -26,12 +25,7 @@ func _build() -> void:
 	marker_height = 1.6 * SIZE
 	chase_clearance = 2.0
 	cruise = 16.0
-	shell.scale = Vector3.ONE * SIZE
-	for body: Node in [self, core]:
-		for part in body.get_children():
-			if part is CollisionShape3D:
-				part.position *= SIZE
-				(part.shape as BoxShape3D).size *= SIZE
+	grow(SIZE, get_children() + core.get_children())
 	_decoy = shell.duplicate(0) as Node3D
 	_decoy.top_level = true
 	add_child(_decoy)
@@ -64,7 +58,7 @@ func muzzle() -> Vector3:
 	return global_position + MUZZLE * SIZE
 
 func _double_shot() -> bool:
-	return enraged or super()
+	return false
 
 func think(dt: float, victim: Walker, fx: Effects) -> void:
 	var before := state
@@ -72,7 +66,7 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 	super(dt, victim, fx)
 	if state == State.LOCK and before != State.LOCK:
 		_scatter_left = -1.0
-		if gains >= 1:
+		if enraged:
 			_raise_decoy(victim)
 	_scatter(dt, victim, fx)
 	if decoy_live:
@@ -114,7 +108,7 @@ func _abort(victim: Walker) -> void:
 	if hazards and victim.is_on_floor():
 		hazards.spawn_mortar(muzzle(), victim.position, 1.25, 4.6, scaled_damage(18))
 
-# --- Decoy and fire ------------------------------------------------------
+# --- Decoy ---------------------------------------------------------------
 
 # Opposite the player, so stepping out of one beam can walk into the other.
 func _raise_decoy(victim: Walker) -> void:
@@ -152,10 +146,3 @@ func _drop_decoy() -> void:
 	if _decoy:
 		_decoy.hide()
 		_decoy_laser.hide()
-
-func _beam_landed(at: Vector3) -> void:
-	if gains < 2 or not hazards:
-		return
-	var floor_hit := Kit.ray(get_world_3d().direct_space_state, at + Vector3.UP * 0.5, at + Vector3.DOWN * 5.0, 1)
-	if not floor_hit.is_empty() and floor_hit.normal.y > 0.8:
-		hazards.spawn_burn(floor_hit.position, 0.0, 4.2, 3.5, scaled_damage(12))

@@ -3,6 +3,7 @@ extends Node3D
 const Kit = preload("res://art/kit.gd")
 const Walker = preload("res://player/walker.gd")
 signal incoming(victim: Walker, amount: int)
+signal fired(origin: Vector3, velocity: Vector3, damage: int, radius: float, ttl: float)
 
 const POOL_SIZE := 96
 const PLAYER_RADIUS := 0.40
@@ -66,6 +67,7 @@ func fire_bolt(origin: Vector3, velocity: Vector3, damage := 10, radius := 0.42,
 	var visual_scale := clampf(radius / 0.42, 0.6, 1.8)
 	bolt.part.scale = Vector3.ONE * visual_scale
 	bolt.part.show()
+	fired.emit(origin, bolt.velocity, damage, radius, ttl)
 
 func launch_fan(origin: Vector3, forward: Vector3, count: int, spread_rad: float, speed: float, damage := 12) -> void:
 	if count <= 0:

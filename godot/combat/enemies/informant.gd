@@ -2,13 +2,12 @@ extends "res://combat/enemies/kestrel.gd"
 
 # The Agent of the Gatehouse. A Kestrel whose beam hardly hurts. It spots you
 # for everyone else, so bolts fly faster and locks turn tighter, and then it
-# opens up as well. The first attack it gains calls in Weavers, and the second
-# keeps you spotted for twice as long.
+# opens up as well. Every so often it calls in Weavers. Below half health the
+# beam fires twice.
 signal called(archetype: String, amount: int)
 
 const SIZE := 1.6
 const MARK := 7.0
-const LONG_MARK := 14.0
 const MARK_DAMAGE := 12
 const BURST_REST := 2.2
 const BURST_WINDUP := 0.5
@@ -19,7 +18,6 @@ const CALLED := 2
 var _burst_left := -1.0
 var _burst_rest := 0.0
 var _call_rest := 0.0
-var _dish := Node3D.new()
 
 func _build() -> void:
 	super()
@@ -27,18 +25,7 @@ func _build() -> void:
 	marker_height = 1.6 * SIZE
 	chase_clearance = 1.9
 	cruise = 18.0
-	shell.scale = Vector3.ONE * SIZE
-	for body: Node in [self, core]:
-		for part in body.get_children():
-			if part is CollisionShape3D:
-				part.position *= SIZE
-				(part.shape as BoxShape3D).size *= SIZE
-	# A turning dish on top, so it never reads as another sniper.
-	_dish.position.y = 0.72
-	shell.add_child(_dish)
-	for i in 3:
-		var blade := Kit.box(_dish, Vector3.ZERO, Vector3(1.9, 0.07, 0.24), Kit.CORAL, 2.0)
-		blade.rotation.y = TAU * i / 6.0
+	grow(SIZE, get_children() + core.get_children())
 
 func _reset_state() -> void:
 	super()
@@ -61,14 +48,13 @@ func _shoot(from: Vector3, direction: Vector3, victim: Walker, _amount: int, fx:
 	var end := from + direction * RANGE
 	var stop: Vector3 = Kit.ray(get_world_3d().direct_space_state, from, end, 1).get("position", end)
 	if _grazed(victim, from, stop):
-		victim.spot(LONG_MARK if gains >= 2 else MARK)
+		victim.spot(MARK)
 	super(from, direction, victim, MARK_DAMAGE, fx)
 
 func think(dt: float, victim: Walker, fx: Effects) -> void:
 	super(dt, victim, fx)
-	_dish.rotation.y += dt * (9.0 if victim.spotted > 0.0 else 2.0)
 	_call_rest = maxf(0.0, _call_rest - dt)
-	if gains >= 1 and _call_rest <= 0.0:
+	if _call_rest <= 0.0:
 		_call_rest = CALL_REST * difficulty.cooldown_scale
 		called.emit("WEAVER", CALLED)
 		if fx:

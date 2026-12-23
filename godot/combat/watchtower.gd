@@ -81,10 +81,13 @@ static func roofed(space: PhysicsDirectSpaceState3D, at: Vector3) -> bool:
 func sees(at: Vector3) -> bool:
 	return not roofed(get_world_3d().direct_space_state, at) and Kit.ray(get_world_3d().direct_space_state, eye, at, 1).is_empty()
 
-# Returns true on the step a beam first catches the player.
-func tick(dt: float, walker: Walker) -> bool:
+func sweep(dt: float) -> void:
 	angle = wrapf(angle + TAU / TURN * dt, -PI, PI)
 	_turn()
+
+# Returns true on the step a beam first catches the player.
+func tick(dt: float, walker: Walker) -> bool:
+	sweep(dt)
 	if not sweeps(walker.position) or not sees(walker.chest()):
 		return false
 	var fresh := walker.spotted <= 0.0

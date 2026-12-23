@@ -1,7 +1,5 @@
 extends "res://combat/enemy.gd"
 
-const EnemyRig = preload("res://art/enemy_rig.gd")
-
 # Fast ground rusher. Sprints around cover, plants with a Coral ground
 # vector, and lunges along a direction that locks for the last 35% of the
 # windup so any sideways dash, slide turn, kick or swing breaks it.
@@ -60,7 +58,6 @@ var _stride := 0.0
 var _rng := RandomNumberGenerator.new()
 var _players: Array[Walker] = []
 var _rod: MeshInstance3D
-var _rig: EnemyRig
 var _upper_bone := -1
 var _arm_bones: Array[int] = []
 var _hip_bones: Array[int] = []
@@ -82,7 +79,7 @@ func _build() -> void:
 	# Chest and back cores both poke 6.5 cm out of the torso.
 	for side: float in [-1.0, 1.0]:
 		Kit.hull(core, Vector3(0, 0, side * CORE_OFFSET), CORE_HALF)
-	_rig = EnemyRig.new(EnemyRig.STRIDER, shell)
+	_rig = EnemyRig.new(EnemyRig.model(archetype, EnemyRig.STRIDER), shell)
 	if _rig.armor:
 		_flash_parts.append(_rig.armor)
 	if _rig.core:
@@ -143,10 +140,12 @@ func tick(dt: float, players: Array[Walker], fx: Effects, peaceful: bool) -> voi
 	super(dt, players, fx, peaceful)
 
 func stance(height: float) -> void:
-	shell.scale.y = height
-	core.position.y = CORE_HEIGHT * height
-	_torso.position.y = BODY_CENTER * height
-	(_torso.shape as BoxShape3D).size.y = BODY_SIZE.y * height
+	_tall_goal = height
+	if not agent:
+		shell.scale.y = height
+	core.position.y = CORE_HEIGHT * size * height
+	_torso.position.y = BODY_CENTER * size * height
+	(_torso.shape as BoxShape3D).size.y = BODY_SIZE.y * size * height
 
 func chase_speed() -> float:
 	return CHASE_SPEED * minf(1.0 / difficulty.windup_scale, CHASE_BOOST_CAP)

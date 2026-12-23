@@ -8,7 +8,7 @@ const DEFAULTS := {
 	"Hook": -MOUSE_BUTTON_RIGHT, "Hover": KEY_F, "Fire": -MOUSE_BUTTON_LEFT, "Reload": KEY_R,
 	"Previous": KEY_Q, "Carbine": KEY_1, "Shotgun": KEY_2, "Locator": KEY_3, "Blaster": KEY_4,
 	"Cycle up": -MOUSE_BUTTON_WHEEL_UP, "Cycle down": -MOUSE_BUTTON_WHEEL_DOWN,
-	"Reset": KEY_T, "Diagnostics": KEY_F3
+	"Build": KEY_TAB, "Reset": KEY_T, "Diagnostics": KEY_F3
 }
 const SLOTS := ["Carbine", "Shotgun", "Locator", "Blaster"]
 const WHEEL_ACTIONS := ["Previous", "Carbine", "Shotgun", "Locator", "Blaster", "Cycle up", "Cycle down",
@@ -18,14 +18,14 @@ const OPTIONS := ["toggle_hook", "toggle_hover", "auto_hop", "pad_speed", "pad_a
 # are not on the sticks.
 const PAD := {
 	JOY_BUTTON_A: "Jump", JOY_BUTTON_B: "Slide", JOY_BUTTON_X: "Reload", JOY_BUTTON_Y: "Cycle down",
-	JOY_BUTTON_LEFT_SHOULDER: "Dodge", JOY_BUTTON_RIGHT_SHOULDER: "Hover", JOY_BUTTON_BACK: "Reset",
+	JOY_BUTTON_LEFT_SHOULDER: "Dodge", JOY_BUTTON_RIGHT_SHOULDER: "Hover", JOY_BUTTON_BACK: "Reset", JOY_BUTTON_RIGHT_STICK: "Build",
 	JOY_BUTTON_DPAD_UP: "Carbine", JOY_BUTTON_DPAD_RIGHT: "Shotgun",
 	JOY_BUTTON_DPAD_DOWN: "Locator", JOY_BUTTON_DPAD_LEFT: "Blaster",
 }
 const PAD_TRIGGERS := {JOY_AXIS_TRIGGER_LEFT: "Hook", JOY_AXIS_TRIGGER_RIGHT: "Fire"}
 const PAD_NAMES := {
 	"Jump": "A", "Slide": "B", "Reload": "X", "Cycle down": "Y", "Dodge": "LB", "Hover": "RB", "Hook": "LT", "Fire": "RT",
-	"Reset": "Back", "Carbine": "D-pad up", "Shotgun": "D-pad right", "Locator": "D-pad down", "Blaster": "D-pad left",
+	"Reset": "Back", "Build": "Right stick", "Carbine": "D-pad up", "Shotgun": "D-pad right", "Locator": "D-pad down", "Blaster": "D-pad left",
 }
 # A trigger counts as pressed past the first value and released below the second.
 const TRIGGER_ON := 0.45

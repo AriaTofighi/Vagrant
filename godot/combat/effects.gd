@@ -83,7 +83,7 @@ func _ready() -> void:
 
 func trace(origin: Vector3, contact: Vector3, camera_position: Vector3, fraction: float,
 		index: int, shotgun: bool) -> void:
-	if index == streaks.size():
+	while index >= streaks.size():
 		var part := Tracer.new()
 		part.mesh = _bullet
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

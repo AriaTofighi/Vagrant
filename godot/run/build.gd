@@ -19,104 +19,105 @@ const RARITY := {"Common": 10.0, "Rare": 5.0, "Legendary": 2.0, "Evolution": 0.0
 const FAMILY_PULL := 0.6
 # An upgrade you own comes up this many times as often until it is full.
 const OWNED_PULL := 3.0
-# Clearing a Space offers one upgrade for the gun, then one for everything else.
+# The second wave of a Space offers an upgrade for the gun, and the third one for
+# everything else.
 const GUN_FAMILY := "Shots"
 # OWNED only raises what you already have.
 # RARE leaves out the common ones, for a hard contract.
-enum Pool { ANY, GUN, BODY, OWNED, RARE }
-# Title, family, rarity, then one description per level.
+# GUN offers the evolution first. GUN_ONLY never does.
+enum Pool { ANY, GUN, BODY, OWNED, RARE, GUN_ONLY }
+# Title, family, rarity, levels, what it does, and what the top level adds. In
+# braces is whatever a level changes, one part for each. The text always says
+# everything, so a card for the second level still explains the upgrade.
 const UPGRADES := {
-	"no_fixed_address": ["No Fixed Address", "Speed", "Common",
-		"The faster you move, the harder you hit. Up to 60% more damage.", "Up to 90% more damage.", "Above 30 m/s, you smash straight through smaller enemies."],
-	"slipstream": ["Slipstream", "Speed", "Common",
-		"A grapple strike or well-timed release gives 40% fire rate for 3 seconds.", "60% fire rate.", "Shots use no ammo while it lasts."],
-	"kinetic_plating": ["Kinetic Plating", "Speed", "Common",
-		"Start a slide at speed for a 30-point shield.", "A 50-point shield.", "The shield explodes when it breaks."],
-	"adrenaline": ["Adrenaline", "Speed", "Rare",
-		"Momentum fades 40% slower and adds up to 15% more damage.", "Up to 30% more damage. At full Momentum, you heal while you fight."],
-	"sonic_boom": ["Sonic Boom", "Speed", "Rare",
-		"Break 32 m/s to send out a shockwave. Recharges in 2 seconds.", "A bigger, stronger shockwave.", "Stay that fast and it repeats every second."],
-	"second_wind": ["Second Wind", "Tricks", "Rare",
-		"Carry a second air dash.", "Carry a third air dash.", "Air dashes load a fifth of the magazine."],
-	"right_of_entry": ["Right of Entry", "Tricks", "Common",
-		"Grapple strikes hit twice as hard and blast everything around the target.", "Three times as hard.", "Killing with one reloads your gun."],
-	"air_miles": ["Air Miles", "Tricks", "Common",
-		"Every second in the air adds 15% damage. Up to 45%.", "25% a second. Up to 75%.", "Kills in the air heal you."],
-	"clean_getaway": ["Clean Getaway", "Tricks", "Rare",
-		"Any kill gives back an air dash and some hover."],
-	"whiplash": ["Whiplash", "Shots", "Common",
-		"Your next shot after a grapple strike or well-timed release does double damage.", "Triple damage.", "The shot explodes when it hits."],
-	"trick_shot": ["Trick Shot", "Shots", "Common",
-		"Rounds loaded by a trick hit 35% harder.", "They hit 55% harder.", "Kills with them load more of them."],
-	"rebound": ["Rebound", "Tricks", "Common",
-		"A wall kick shocks the three nearest enemies.", "Half as strong again.", "Each shock jumps on to another enemy."],
-	"wall_tax": ["Wall Tax", "Tricks", "Rare",
-		"Each wall kick adds 25% damage until just after you land. Up to five kicks.", "40% per kick.", "Landing turns your kicks into a shockwave."],
-	"backdraft": ["Backdraft", "Blasts", "Common",
-		"Every air dash leaves an explosion behind you.", "A bigger, stronger explosion.", "Another goes off where the dash ends."],
-	"hard_landing": ["Hard Landing", "Blasts", "Common",
-		"Dive into the ground from a height, or after an air dash, to send out a shockwave.", "A bigger, stronger shockwave.", "Two wider shockwaves follow it."],
-	"chain_reaction": ["Chain Reaction", "Blasts", "Rare",
-		"Enemies explode when they die. The explosions can set each other off.", "Bigger, stronger explosions.", "The dying drag others in before they explode."],
-	"aftershock": ["Aftershock", "Blasts", "Legendary",
-		"Every blast you cause goes off a second time at half strength."],
-	"split_round": ["Split Round", "Shots", "Common",
-		"Hits throw two fragments into the enemies behind.", "Three fragments.", "Fragments that kill split again."],
-	"bank_shot": ["Bank Shot", "Shots", "Rare",
-		"Shots bounce to a second enemy for 60% damage.", "They bounce twice.", "Then they come back to the first enemy."],
-	"dead_air": ["Dead Air", "Shots", "Common",
-		"Hit 50% harder while you hover. Hover drains twice as fast.", "Hit 75% harder.", "Kills while you hover refill it."],
-	"last_call": ["Last Call", "Shots", "Common",
-		"The last quarter of a magazine hits 60% harder.", "90% harder.", "The very last round explodes."],
-	"live_wire": ["Live Wire", "Shock", "Rare",
-		"Your grapple line shocks enemies close to it.", "Stronger shocks.", "Letting go sets off a blast where it was hooked."],
-	"static_charge": ["Static Charge", "Shock", "Legendary",
-		"Anything but a direct shot leaves enemies charged. Your next shot sets it off for 60% more damage."],
+	"no_fixed_address": ["No Fixed Address", "Speed", "Common", 3,
+		"The faster you move, the harder you hit, up to {60%|90%} more damage.", "Above 30 m/s, you smash straight through smaller enemies."],
+	"slipstream": ["Slipstream", "Speed", "Common", 3,
+		"A grapple strike or well-timed release gives {40%|60%} fire rate for 3 seconds.", "Shots use no ammo while it lasts."],
+	"kinetic_plating": ["Kinetic Plating", "Speed", "Common", 3,
+		"Start a slide at speed for a {30|50}-point shield.", "The shield explodes when it breaks."],
+	"adrenaline": ["Adrenaline", "Speed", "Rare", 2,
+		"Momentum fades {40%|60%} slower and adds up to {15%|30%} more damage.", "At full Momentum, you heal while you fight."],
+	"sonic_boom": ["Sonic Boom", "Speed", "Rare", 3,
+		"Break 32 m/s to send out a shockwave{|, 60% stronger}. Recharges in 2 seconds.", "Stay that fast and it repeats every second."],
+	"second_wind": ["Second Wind", "Tricks", "Rare", 3,
+		"Carry {a second|a third} air dash.", "Air dashes load a fifth of the magazine."],
+	"right_of_entry": ["Right of Entry", "Tricks", "Common", 3,
+		"Grapple strikes hit {twice|three times} as hard and blast everything around the target.", "Killing with one reloads your gun."],
+	"air_miles": ["Air Miles", "Tricks", "Common", 3,
+		"Every second in the air adds {20%|35%} damage, up to {60%|105%}.", "Kills in the air heal you."],
+	"clean_getaway": ["Clean Getaway", "Tricks", "Rare", 1,
+		"Any kill gives back an air dash and some hover.", ""],
+	"whiplash": ["Whiplash", "Shots", "Common", 3,
+		"Your next few shots after a grapple strike or well-timed release do {double|triple} damage.", "They explode when they hit."],
+	"trick_shot": ["Trick Shot", "Shots", "Common", 3,
+		"Rounds loaded by a trick hit {35%|55%} harder.", "Kills with them load more of them."],
+	"rebound": ["Rebound", "Tricks", "Common", 3,
+		"A wall kick shocks the three nearest enemies{|, 60% harder}.", "Each shock jumps on to another enemy."],
+	"wall_tax": ["Wall Tax", "Tricks", "Rare", 3,
+		"Each wall kick adds {25%|40%} damage until just after you land. Up to five kicks.", "Landing turns your kicks into a shockwave."],
+	"backdraft": ["Backdraft", "Blasts", "Common", 3,
+		"Every air dash leaves an explosion behind you{|, 50% stronger}.", "Another goes off where the dash ends."],
+	"hard_landing": ["Hard Landing", "Blasts", "Common", 3,
+		"Dive into the ground from a height, or after an air dash, to send out a shockwave{|, 50% stronger}.", "Two wider shockwaves follow it."],
+	"chain_reaction": ["Chain Reaction", "Blasts", "Rare", 3,
+		"Enemies explode when they die{|, 50% harder}. The explosions can set each other off.", "The dying drag others in before they explode."],
+	"aftershock": ["Aftershock", "Blasts", "Legendary", 1,
+		"Every blast you cause goes off a second time at half strength.", ""],
+	"split_round": ["Split Round", "Shots", "Common", 3,
+		"Hits throw {two|three} fragments into the enemies behind.", "Fragments that kill split again."],
+	"bank_shot": ["Bank Shot", "Shots", "Rare", 3,
+		"Shots bounce to {one more enemy|two more enemies} for 60% damage.", "Then they come back to the first enemy."],
+	"dead_air": ["Dead Air", "Shots", "Common", 3,
+		"Hit {50%|100%} harder while you hover.", "Kills while you hover refill it."],
+	"last_call": ["Last Call", "Shots", "Common", 3,
+		"The last quarter of a magazine hits {80%|140%} harder.", "The very last round explodes."],
+	"live_wire": ["Live Wire", "Shock", "Rare", 3,
+		"Your grapple line shocks enemies close to it{|, 65% harder}.", "Letting go sets off a blast where it was hooked."],
+	"static_charge": ["Static Charge", "Shock", "Legendary", 1,
+		"Anything but a direct shot leaves enemies charged. Your next shot sets it off for 60% more damage.", ""],
 
 	# Each gun has a family of its own, named after it.
-	"rail_order": ["Rail Order", "Carbine", "Evolution",
-		"Slow, heavy shots that pierce everything in line. Each uses three rounds."],
-	"runaway_fire": ["Runaway Fire", "Carbine", "Evolution",
-		"Your fire rate climbs while you shoot on the move, up to double."],
-	"paid_in_full": ["Paid in Full", "Carbine", "Common",
-		"Every second core hit puts a round back.", "Every core hit puts a round back.", "Core kills also reload a third of the magazine."],
-	"return_address": ["Return Address", "Carbine", "Common",
-		"Shots that miss bounce off walls into an enemy for 50% damage.", "75% damage.", "Full damage."],
-	"marked": ["Marked", "Carbine", "Rare",
-		"Every eighth hit on the same enemy sets off a blast.", "Every sixth hit.", "Every fourth hit."],
-
-	"final_demand": ["Final Demand", "Shotgun", "Evolution",
-		"One heavy slug instead of pellets. Full damage out to 45 m."],
-	"both_barrels": ["Both Barrels", "Shotgun", "Evolution",
-		"Fire two shells at once. In the air, the kick throws you backwards."],
-	"personal_space": ["Personal Space", "Shotgun", "Common",
-		"Kills within 8 m load two shells.", "Three shells.", "Four shells."],
-	"heating_bill": ["Heating Bill", "Shotgun", "Rare",
-		"Hits set enemies alight for 3 seconds.", "The fire burns hotter.", "Hotter again, and it spreads when they die."],
-	"air_rights": ["Air Rights", "Shotgun", "Common",
-		"In the air, your pattern tightens and reaches 50% further.", "75% further.", "Twice as far."],
-
-	"swarm": ["Swarm", "Locator", "Evolution",
-		"Darts circle you while you hold fire, then all strike together. They hit 50% harder."],
-	"party_line": ["Party Line", "Locator", "Evolution",
-		"Darts link the enemies they hit. Hurting one shocks the rest."],
-	"forwarding": ["Forwarding", "Locator", "Common",
-		"A dart that kills sends another to the next enemy.", "Sends two.", "Sends three."],
-	"knock_knock": ["Knock Knock", "Locator", "Rare",
-		"A wall kick fires six darts at nearby enemies.", "Nine darts.", "Twelve darts."],
-	"late_fees": ["Late Fees", "Locator", "Common",
-		"Each dart in an enemy makes the next hit harder. Up to 40% more.", "Up to 60% more.", "Up to 80% more."],
-
-	"sinkhole": ["Sinkhole", "Blaster", "Evolution",
-		"Orbs hang where they land and drag enemies in before they burst."],
-	"break_clause": ["Break Clause", "Blaster", "Evolution",
-		"Every burst scatters four more around it."],
-	"raise_the_roof": ["Raise the Roof", "Blaster", "Common",
-		"Your own bursts launch you. They never hurt.", "They launch you further.", "Further again."],
-	"afterglow": ["Afterglow", "Blaster", "Rare",
-		"Bursts leave plasma that burns enemies for 2.5 seconds.", "It burns hotter.", "Hotter again."],
-	"growing_concern": ["Growing Concern", "Blaster", "Common",
-		"Orbs grow as they fly. Up to 40% bigger and stronger at 30 m.", "Up to 60%.", "Up to 80%."],
+	"rail_order": ["Rail Order", "Carbine", "Evolution", 1,
+		"Slow, heavy shots that pierce everything in line. Each uses three rounds.", ""],
+	"runaway_fire": ["Runaway Fire", "Carbine", "Evolution", 1,
+		"Your fire rate climbs while you shoot on the move, up to 70% faster.", ""],
+	"paid_in_full": ["Paid in Full", "Carbine", "Common", 3,
+		"{Every second|Every} core hit puts a round back.", "Core kills also reload a third of the magazine."],
+	"return_address": ["Return Address", "Carbine", "Common", 3,
+		"Shots that miss bounce off walls into an enemy for {50%|75%|100%} damage.", ""],
+	"marked": ["Marked", "Carbine", "Rare", 3,
+		"Every {eighth|sixth|fourth} hit on the same enemy sets off a blast.", ""],
+	"final_demand": ["Final Demand", "Shotgun", "Evolution", 1,
+		"One heavy slug instead of pellets. Full damage out to 45 m.", ""],
+	"both_barrels": ["Both Barrels", "Shotgun", "Evolution", 1,
+		"Fire two shells at once. In the air, the kick throws you backwards.", ""],
+	"personal_space": ["Personal Space", "Shotgun", "Common", 3,
+		"Kills within 8 m load {two|three|four} shells.", ""],
+	"heating_bill": ["Heating Bill", "Shotgun", "Rare", 3,
+		"Hits set enemies alight for 3 seconds{|, burning 50% hotter|, burning twice as hot}.", "The fire spreads when they die."],
+	"air_rights": ["Air Rights", "Shotgun", "Common", 3,
+		"In the air, your pattern tightens and reaches {50%|75%|100%} further.", ""],
+	"swarm": ["Swarm", "Locator", "Evolution", 1,
+		"Darts circle you while you hold fire, then all strike together. They hit 50% harder.", ""],
+	"party_line": ["Party Line", "Locator", "Evolution", 1,
+		"Darts link the enemies they hit. Hurting one shocks the rest.", ""],
+	"forwarding": ["Forwarding", "Locator", "Common", 3,
+		"A dart that kills sends {one|two|three} more into other enemies.", ""],
+	"knock_knock": ["Knock Knock", "Locator", "Rare", 3,
+		"A wall kick fires {six|nine|twelve} darts at nearby enemies.", ""],
+	"late_fees": ["Late Fees", "Locator", "Common", 3,
+		"Each dart in an enemy makes the next hit harder, up to {40%|60%|80%}.", ""],
+	"sinkhole": ["Sinkhole", "Blaster", "Evolution", 1,
+		"Orbs hang where they land and drag enemies in before they burst.", ""],
+	"break_clause": ["Break Clause", "Blaster", "Evolution", 1,
+		"Every burst scatters four more around it.", ""],
+	"raise_the_roof": ["Raise the Roof", "Blaster", "Common", 3,
+		"Your own bursts launch you {up|higher|higher still} and give back an air dash. They never hurt.", ""],
+	"afterglow": ["Afterglow", "Blaster", "Rare", 3,
+		"Bursts leave plasma that burns enemies for 2.5 seconds{|, 50% hotter|, twice as hot}.", ""],
+	"growing_concern": ["Growing Concern", "Blaster", "Common", 3,
+		"Orbs grow as they fly, up to {40%|60%|80%} bigger and stronger at 30 m.", ""],
 }
 const FORMS := {
 	"rail_order": Weapon.Form.RAIL, "runaway_fire": Weapon.Form.RUNAWAY,
@@ -153,9 +154,40 @@ var salvage: Dictionary[String, int] = {}
 static func title(id: String) -> String:
 	return UPGRADES[id][0] if UPGRADES.has(id) else SALVAGE[id][0]
 
-# What taking one more of this does, given how many are owned already.
+# Everything it does at a level.
 static func detail(id: String, at_level := 1) -> String:
-	return UPGRADES[id][2 + clampi(at_level, 1, top_level(id))] if UPGRADES.has(id) else SALVAGE[id][1]
+	if not UPGRADES.has(id):
+		return SALVAGE[id][1]
+	at_level = clampi(at_level, 1, top_level(id))
+	var words := _fill(UPGRADES[id][4], func(parts: PackedStringArray) -> String: return parts[mini(at_level, parts.size()) - 1])
+	var extra: String = UPGRADES[id][5]
+	return words + " " + extra if extra != "" and at_level == top_level(id) else words
+
+# The same as rich text for a card, which marks what the next level changes.
+static func preview(id: String, owned: int, bright: String, faint: String) -> String:
+	var next := mini(owned + 1, top_level(id))
+	var words := _fill(UPGRADES[id][4], func(parts: PackedStringArray) -> String:
+		var now := parts[mini(next, parts.size()) - 1]
+		if owned == 0:
+			return "[color=%s]%s[/color]" % [bright, now] if parts.size() > 1 else now
+		var before := parts[mini(owned, parts.size()) - 1]
+		if before == now:
+			return now
+		if before == "" or now.begins_with(","):
+			return "[color=%s]%s[/color]" % [bright, now]
+		return "[color=%s][s]%s[/s][/color] [color=%s]%s[/color]" % [faint, before, bright, now])
+	return words
+
+# What the next level adds, when it is the last one.
+static func bonus(id: String, owned: int) -> String:
+	return UPGRADES[id][5] if owned + 1 == top_level(id) and owned > 0 else ""
+
+static func _fill(words: String, choose: Callable) -> String:
+	var out := ""
+	for piece in words.split("{"):
+		var at := piece.find("}")
+		out += piece if at < 0 else choose.call(piece.left(at).split("|")) + piece.substr(at + 1)
+	return out
 
 static func family(id: String) -> String:
 	return UPGRADES[id][1]
@@ -164,7 +196,7 @@ static func rarity(id: String) -> String:
 	return UPGRADES[id][2]
 
 static func top_level(id: String) -> int:
-	return UPGRADES[id].size() - 3
+	return UPGRADES[id][3]
 
 func level(id: String) -> int:
 	return levels.get(id, 0)
@@ -229,6 +261,8 @@ func offer(rng: RandomNumberGenerator, pool := Pool.ANY) -> Array[String]:
 			if fits(id):
 				pair.append(id)
 		return pair
+	if pool == Pool.GUN_ONLY:
+		pool = Pool.GUN
 	if pool == Pool.OWNED and not upgrades.any(func(id: String) -> bool: return level(id) < top_level(id)):
 		pool = Pool.ANY
 	var families := {}
@@ -284,7 +318,7 @@ func apply(motion: Motion, tune: Setup, weapon: Weapon, player: Walker) -> void:
 	motion.hover_damage_rate = ARENA_DAMAGE_HOVER
 	motion.hover_move_rate = ARENA_MOVE_HOVER
 	motion.hover_passive_rate = ARENA_PASSIVE_HOVER
-	motion.hover_drain_rate = base.hover_drain_rate * (2.0 if has("dead_air") else 1.0) / (1.0 + 0.3 * count("spare_tank"))
+	motion.hover_drain_rate = base.hover_drain_rate / (1.0 + 0.3 * count("spare_tank"))
 	motion.slide_drag = base.slide_drag * pow(0.65, count("greased_soles"))
 	motion.ground_dash_cooldown = base.ground_dash_cooldown * pow(0.72, count("fresh_legs"))
 	tune.swing_reach = Defaults.swing_reach + 14.0 * count("long_line")

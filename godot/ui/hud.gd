@@ -7,6 +7,9 @@ const Catalog = preload("res://combat/enemy_catalog.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Outlines = preload("res://ui/gun_outlines.gd")
 const Rounds = preload("res://combat/rounds.gd")
+const Symbol = preload("res://ui/upgrade_symbol.gd")
+const AgentSymbol = preload("res://ui/agent_symbol.gd")
+const Hunt = preload("res://combat/hunt.gd")
 const Controls = preload("res://player/controls.gd")
 const Motion = preload("res://tuning/motion.gd")
 const DISPLAY = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
@@ -66,6 +69,9 @@ var _cleared := false
 var _banner := ""
 var _banner_title := ""
 var _banner_left := 0.0
+var _banner_tint := Kit.WHITE
+# How long the player was last spotted for, so the bar always starts full.
+var _spot_full := 1.0
 
 func _ready() -> void:
 	# Tabular digits keep the clock and counters steady as values change.
@@ -102,13 +108,11 @@ func clear_tech() -> void:
 # Name each wave as it starts and mark the moment it ends.
 func track_wave(dt: float) -> void:
 	_banner_left = maxf(0.0, _banner_left - dt)
+	_spot_full = maxf(player.spotted, _spot_full if player.spotted > 0.0 else 0.01)
 	if run and run.game.hunting:
-		if run.space != _wave_shown and wave_spawner.preparation_left <= 0.0:
-			_wave_shown = run.space
-			_banner = "%d / %d" % [run.space, run.SPACES]
-			_banner_title = wave_spawner.theme
-			_banner_left = BANNER_SECONDS
+		_track_hunt()
 		return
+	_banner_tint = Kit.WHITE
 	if wave_spawner.wave != _wave_shown:
 		_wave_shown = wave_spawner.wave
 		_banner = "Final wave" if _wave_shown == wave_spawner.FINAL_WAVE else "Wave %d" % _wave_shown
@@ -120,6 +124,30 @@ func track_wave(dt: float) -> void:
 		_banner_title = "Wave cleared"
 		_banner_left = 1.6
 	_cleared = clear
+
+# A Space opens with its name. After that each wave and the Agent get a line.
+func _track_hunt() -> void:
+	if wave_spawner.preparation_left > 0.0:
+		return
+	var agent: bool = not wave_spawner.agents.is_empty()
+	var mark: int = run.space * 16 + wave_spawner.stage * 2 + int(agent)
+	if wave_spawner.beat == Hunt.Beat.REST or mark == _wave_shown:
+		return
+	var entered: bool = _wave_shown == 0 or _wave_shown / 16 != run.space
+	_wave_shown = mark
+	_banner = ""
+	_banner_tint = Kit.WHITE
+	if agent:
+		_banner_title = Catalog.title(wave_spawner.agents[0].archetype)
+		_banner_tint = DANGER
+	elif wave_spawner.stage > wave_spawner.WAVE_COUNT:
+		_wave_shown = 0
+		return
+	else:
+		_banner_title = "Wave %d" % wave_spawner.stage
+		if entered:
+			_banner = wave_spawner.theme
+	_banner_left = BANNER_SECONDS
 
 # Latch the event on the physics tick. A render frame can span several ticks.
 func track_tech(before: float, dt: float) -> void:
@@ -223,6 +251,35 @@ func meter(rect: Rect2, fraction: float, tint: Color, alpha := 1.0, trail := 0.0
 	if trail > fraction:
 		slab(Rect2(rect.position, Vector2(rect.size.x * minf(trail, 1.0), rect.size.y)), Color(DANGER, .8 * alpha))
 	slab(Rect2(rect.position, Vector2(rect.size.x * fraction, rect.size.y)), Color(tint, alpha))
+
+# A key and what it does, for a move the player has not made yet.
+func draw_lesson(area: Vector2) -> void:
+	var lessons = run.game.lessons
+	if lessons.now.is_empty():
+		return
+	var key: String = run.game.controls.label(lessons.now[1])
+	var word: String = lessons.now[2]
+	var alpha: float = smoothstep(0.0, 1.0, lessons.done if lessons.done > 0.0 else lessons.shown)
+	var tint := Kit.GOLD if lessons.done > 0.0 else Kit.WHITE
+	const PAD := 13.0
+	const HIGH := 34.0
+	var cap := maxf(HIGH, label_width(key, 18) + PAD * 2.0)
+	var wide := cap + 12.0 + label_width(word, 22)
+	var at := Vector2((area.x - wide) * .5, area.y - 176.0)
+	var plate := StyleBoxFlat.new()
+	plate.bg_color = Color(Kit.INK, .72 * alpha)
+	plate.set_corner_radius_all(roundi(9.0 * _unit))
+	draw_style_box(plate, Rect2(((at - Vector2(8, 8)) * _unit).round(), (Vector2(wide + 24.0, HIGH + 16.0) * _unit).round()))
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(tint, .94 * alpha)
+	box.set_corner_radius_all(roundi(6.0 * _unit))
+	box.border_color = Color(tint.darkened(.38), alpha)
+	box.border_width_bottom = maxi(2, roundi(4.0 * _unit))
+	draw_style_box(box, Rect2((at * _unit).round(), (Vector2(cap, HIGH) * _unit).round()))
+	var pixels := font_pixels(18)
+	var shape := _display.get_string_size(key.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, pixels)
+	draw_string(_display, ((at + Vector2(cap * .5, HIGH * .5 + 4.5)) * _unit - Vector2(shape.x * .5, 0)).round(), key.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, Color(Kit.INK, alpha))
+	words(at + Vector2(cap + 12.0, HIGH * .5 + 7.0), word, 22, Color(tint, alpha))
 
 func draw_vitals(bottom: float) -> void:
 	var low := player.health <= LOW_HEALTH and not invulnerable
@@ -357,17 +414,33 @@ func draw_trial() -> void:
 		if trial.has_delta:
 			words(Vector2(right, 156), "%+.2f s" % trial.delta, 19, Kit.GOLD if trial.delta <= 0 else DANGER, HORIZONTAL_ALIGNMENT_RIGHT)
 
-# Each Agent still standing, what it carries and what it learns next.
+# Three waves and then the Agent, filling up from left to right.
 func draw_hunt() -> void:
-	var y := 50.0
-	for agent: Enemy in wave_spawner.agents:
-		words(Vector2(GUTTER, y), Catalog.title(agent.archetype), TITLE, Kit.WHITE if agent.dormant else DANGER)
-		var piece: String = run.build.title(agent.cargo)
-		words(Vector2(GUTTER, y + 24), piece, LABEL, Kit.GOLD)
-		var gain := Catalog.next_gain(agent.archetype, agent.gains)
-		if gain != "" and wave_spawner.agents.size() > 1:
-			words(Vector2(GUTTER + label_width(piece, LABEL) + 12, y + 24), "Learns " + gain, LABEL, MUTED)
-		y += 62.0
+	var stage: int = wave_spawner.stage
+	var count: int = wave_spawner.WAVE_COUNT
+	var final: bool = run.space >= run.SPACES
+	var y := 40.0
+	if not final:
+		for i in count:
+			var share: float = 1.0 if i + 1 < stage else (wave_spawner.progress() if i + 1 == stage else 0.0)
+			meter(Rect2(Vector2(GUTTER + i * 68.0, y) * _unit, Vector2(60, 10) * _unit), share, Kit.WHITE)
+	var there := stage > count
+	var pulse := .75 + .25 * sin(Time.get_ticks_msec() * .008) if there else 1.0
+	AgentSymbol.draw(self, Vector2(GUTTER + (0.0 if final else count * 68.0) + 14.0, y + 5.0) * _unit, 13.0 * _unit,
+		Color(DANGER, pulse) if there else Color("6d7889"))
+
+# What the run has picked up so far. The Build key says what each one does.
+func draw_build() -> void:
+	var at := Vector2(GUTTER + 14, 86)
+	var placed := 0
+	for id: String in run.build.upgrades:
+		var middle := (at + Vector2((placed % 8) * 33, floorf(placed / 8.0) * 40)) * _unit
+		Symbol.draw_owned(self, id, run.build.level(id), middle, 14.0 * _unit)
+		var level: int = run.build.level(id)
+		if run.build.top_level(id) > 1:
+			for i in level:
+				draw_rect(Rect2(middle + Vector2(-9 + i * 6.5, 16) * _unit, Vector2(5, 2.4) * _unit), Symbol.ink(id))
+		placed += 1
 
 # An open eye over the sight, with the time left under it.
 func draw_spotted(area: Vector2) -> void:
@@ -380,7 +453,44 @@ func draw_spotted(area: Vector2) -> void:
 	draw_polyline(lid, DANGER, 2.4 * _unit, true)
 	draw_circle(at * _unit, 4.6 * _unit, DANGER, true, -1.0, true)
 	words(at + Vector2(0, 34), "SPOTTED", LABEL, DANGER, HORIZONTAL_ALIGNMENT_CENTER)
-	meter(Rect2((at + Vector2(-36, 42)) * _unit, Vector2(72, 4) * _unit), clampf(player.spotted / 7.0, 0.0, 1.0), DANGER, 1.0)
+	meter(Rect2((at + Vector2(-36, 42)) * _unit, Vector2(72, 4) * _unit), clampf(player.spotted / _spot_full, 0.0, 1.0), DANGER, 1.0)
+
+# --- Co-op ---------------------------------------------------------------
+
+func draw_group(area: Vector2) -> void:
+	var coop = run.game.coop
+	var middle := area.x * .5
+	for id: int in coop.friends:
+		mark_friend(coop.friends[id], coop.TINTS[coop.number_of(id) - 1])
+	if coop.down():
+		words(Vector2(middle, area.y * .42), "You are down", BANNER, DANGER, HORIZONTAL_ALIGNMENT_CENTER)
+		var hope := "A teammate next to you can pick you up." if coop.others_up() else "Everyone is down."
+		words(Vector2(middle, area.y * .42 + 34), hope, LABEL, Kit.WHITE, HORIZONTAL_ALIGNMENT_CENTER, false)
+		if coop.rescue > 0.0:
+			meter(Rect2(Vector2(middle - 110, area.y * .42 + 50) * _unit, Vector2(220, 10) * _unit), coop.rescue, Kit.GOLD)
+	elif coop.held:
+		words(Vector2(middle, area.y * .42), "Waiting for the others to choose", TITLE, Kit.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+
+# A name and health over each teammate, held at the edge when out of view.
+func mark_friend(friend: Walker, tint: Color) -> void:
+	var at := friend.global_position + Vector3.UP * 2.5
+	var local := camera.to_local(at)
+	var bounds := Rect2(Vector2(60, 90) * _unit, size - Vector2(120, 210) * _unit)
+	var pos := bounds.get_center()
+	if local.z < -0.01:
+		pos = camera.unproject_position(at)
+	else:
+		var across := Vector2(local.x, -local.y)
+		pos += (across.normalized() if across.length_squared() > 1e-6 else Vector2.DOWN) * size.length()
+	pos = pos.clamp(bounds.position, bounds.end)
+	var down := friend.health <= 0
+	var title := "Down" if down else "Player %d" % friend.slot
+	viewport_text(pos, title, 17, DANGER if down else tint, HORIZONTAL_ALIGNMENT_CENTER)
+	var bar := Rect2(pos + Vector2(-26, 5) * _unit, Vector2(52, 4) * _unit)
+	if down:
+		meter(bar, friend.rescue, Kit.GOLD)
+	else:
+		meter(bar, float(friend.health) / friend.max_health, tint)
 
 func draw_wave() -> void:
 	if wave_spawner.preparation_left > 0.0:
@@ -427,25 +537,53 @@ func draw_run(area: Vector2) -> void:
 	if wave_spawner.preparation_left > 0.0:
 		draw_countdown(area, wave_spawner.preparation_left)
 		return
+	if run.game.hunting:
+		draw_build()
 	if run.boss and is_instance_valid(run.boss) and run.boss.hp > 0:
 		var most := float(run.boss.maximum)
+		var name_width := label_width(Catalog.title(run.boss.archetype), TITLE)
 		words(Vector2(middle, top), Catalog.title(run.boss.archetype), TITLE, Kit.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		for side: int in [-1, 1]:
+			AgentSymbol.draw(self, Vector2(middle + side * (name_width * .5 + 24), top - 9) * _unit, 11.0 * _unit, DANGER)
 		meter(Rect2(Vector2(middle - 230, top + 12) * _unit, Vector2(460, 10) * _unit), run.boss.hp / most, DANGER, 1.0)
 		var lost: float = _boss_trail - run.boss.hp
 		if lost > 0.0:
 			slab(Rect2(Vector2(middle - 230 + 460 * run.boss.hp / most, top + 12) * _unit, Vector2(460 * lost / most, 10) * _unit), Color(Kit.WHITE, .7))
+		if run.boss.warded:
+			_draw_ward(middle, top)
+		# Notches where the fight changes.
+		var parts := 4 if "phase" in run.boss else (2 if run.boss.calls_guards else 1)
+		for i in range(1, parts):
+			var x: float = middle - 230 + 460.0 * i / parts
+			draw_line(Vector2(x + 2, top + 10) * _unit, Vector2(x - 1, top + 24) * _unit, SHADOW, 3.0 * _unit)
 	if _banner_left > 0.0:
 		var shown := smoothstep(0.0, .45, _banner_left)
 		if _banner != "":
 			words(Vector2(middle, 186), _banner, LABEL, Color(Kit.GOLD, shown), HORIZONTAL_ALIGNMENT_CENTER)
-		words(Vector2(middle, 236), _banner_title, BANNER, Color(Kit.WHITE, shown), HORIZONTAL_ALIGNMENT_CENTER)
+		words(Vector2(middle, 236), _banner_title, BANNER, Color(_banner_tint, shown), HORIZONTAL_ALIGNMENT_CENTER)
 	var loaded: String = run.loaded()
 	if loaded != "":
 		words(Vector2(middle, area.y - 74), loaded, LABEL, Kit.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	if run.landlord.line != "":
+		var fade := smoothstep(0.0, .3, run.landlord.left)
+		words(Vector2(GUTTER, area.y - 168), "“%s”" % run.landlord.line, LABEL, Color(Kit.PEARL, fade), HORIZONTAL_ALIGNMENT_LEFT, false)
 	if run.notice_left > 0.0:
 		var alpha := smoothstep(0.0, .4, run.notice_left)
-		words(Vector2(middle, area.y * .72), run.notice, TITLE, Color(Kit.GOLD, alpha), HORIZONTAL_ALIGNMENT_CENTER)
-		words(Vector2(middle, area.y * .72 + 26), run.notice_detail, LABEL, Color(Kit.WHITE, alpha), HORIZONTAL_ALIGNMENT_CENTER, false)
+		words(Vector2(GUTTER, area.y - 232), run.notice, TITLE, Color(Kit.GOLD, alpha))
+		words(Vector2(GUTTER, area.y - 208), run.notice_detail, LABEL, Color(Kit.WHITE, alpha), HORIZONTAL_ALIGNMENT_LEFT, false)
+
+# While guards keep the boss safe, its bar turns to glass over one mark each.
+func _draw_ward(middle: float, top: float) -> void:
+	slab(Rect2(Vector2(middle - 230, top + 12) * _unit, Vector2(460, 10) * _unit), Color(Kit.CYAN, .55 + .2 * sin(Time.get_ticks_msec() * .01)))
+	var guards := enemies.filter(func(enemy: Enemy) -> bool: return enemy.guarding and enemy.hp > 0).size()
+	for i in guards:
+		_diamond(Vector2(middle + (i - (guards - 1) * .5) * 20.0, top + 38) * _unit, 6.0 * _unit, Kit.CYAN)
+
+func _diamond(at: Vector2, extent: float, tint: Color) -> void:
+	var shape := PackedVector2Array([at + Vector2(0, -extent), at + Vector2(extent, 0), at + Vector2(0, extent), at + Vector2(-extent, 0)])
+	draw_colored_polygon(shape, tint)
+	shape.append(shape[0])
+	draw_polyline(shape, SHADOW, 1.3 * _unit, true)
 
 # A soft edge glow. Damage flashes it, and low health keeps a faint one on.
 func draw_edge_glow(strength: float) -> void:
@@ -482,6 +620,14 @@ func draw_radar() -> void:
 	var forward := -camera.global_basis.z
 	var ahead := Vector2(forward.x, forward.z).normalized()
 	var right := Vector2(-ahead.y, ahead.x)
+	if run and run.game.coop.active:
+		for id: int in run.game.coop.friends:
+			var apart: Vector3 = run.game.coop.friends[id].global_position - player.global_position
+			var level := Vector2(apart.x, apart.z)
+			var place := Vector2(level.dot(right), -level.dot(ahead)).limit_length(RADAR_RANGE)
+			var spot := center + place * (radius / RADAR_RANGE)
+			draw_circle(spot, 5.5 * _unit, SHADOW, true, -1.0, true)
+			draw_circle(spot, 4.2 * _unit, run.game.coop.TINTS[run.game.coop.number_of(id) - 1], true, -1.0, true)
 	for enemy in enemies:
 		if not enemy.visible or enemy.hp <= 0:
 			continue
@@ -494,7 +640,10 @@ func draw_radar() -> void:
 		draw_contact(point, enemy, offset.y)
 
 func draw_contact(point: Vector2, enemy: Enemy, height: float) -> void:
-	var tint := Kit.GOLD if enemy.cargo != "" and not enemy.agent else DANGER
+	if enemy.agent:
+		AgentSymbol.draw(self, point, 9.0 * _unit, DANGER)
+		return
+	var tint := Kit.CYAN if enemy.guarding else (Kit.GOLD if enemy.cargo != "" else DANGER)
 	# The three enemies that reserve attack tokens, plus wave leaders.
 	var elite := enemy.archetype in ["STRIDER", "KESTREL", "WARDEN"] or Catalog.is_agent(enemy.archetype)
 	var extent := (6.0 if elite else 3.5) * _unit
@@ -540,8 +689,12 @@ func _draw() -> void:
 	draw_vitals(bottom)
 	if player.spotted > 0.0:
 		draw_spotted(area)
+	if run and run.game.coop.active:
+		draw_group(area)
 	if run:
 		draw_momentum(area.x * .5, bottom)
+		if run.game.hunting:
+			draw_lesson(area)
 	draw_equipment(area.x - GUTTER, bottom)
 	if combat_active and not (wave_spawner and wave_spawner.preparation_left > 0.0):
 		draw_radar()
@@ -694,11 +847,20 @@ func mark_enemy(enemy: Enemy) -> void:
 	var color := Color(Kit.WHITE, .75)
 	if enemy.threat_urgent:
 		color = DANGER
+	elif enemy.guarding:
+		color = Kit.CYAN
 	elif (cargo and not enemy.agent) or enemy.threat_label != "":
 		color = Kit.GOLD
 	var top := pos
 	if on_screen:
-		if enemy.is_fodder and not enemy.threat_urgent:
+		if enemy.is_fodder and not enemy.threat_urgent and not enemy.guarding:
+			return
+		if enemy.agent:
+			# Bigger and brighter while it winds up an attack.
+			AgentSymbol.draw(self, pos + Vector2(0, -8) * _unit, (15.0 if enemy.threat_urgent else 11.0) * _unit, DANGER)
+			return
+		if enemy.guarding:
+			_diamond(pos, 7.0 * _unit, color)
 			return
 		var reach := (.6 if enemy.is_fodder else .8) * _unit
 		for s: int in [-1, 1]:
@@ -709,23 +871,19 @@ func mark_enemy(enemy: Enemy) -> void:
 			meter(bar, float(enemy.hp) / enemy.maximum, color)
 			top = bar.position + Vector2(bar.size.x * .5, -4 * _unit)
 	else:
-		if not (enemy.threat_urgent or cargo or boss or enemy.agent or enemies.size() <= 4):
+		if not (enemy.threat_urgent or cargo or boss or enemy.agent or enemy.guarding or enemies.size() <= 4):
 			return
-		# Slide the marker along the ray from the centre to the nearest edge.
-		var middle := bounds.get_center()
-		var offset := pos - middle
-		var half := bounds.size * .5
-		var fit := minf(half.x / maxf(absf(offset.x), .001), half.y / maxf(absf(offset.y), .001))
-		pos = middle + offset * minf(fit, 1.0)
-		var heading := offset.normalized()
+		# Arrows ride an oval around the sight, clear of everything at the edges.
+		var middle := size * .5
+		var heading := (pos - middle).normalized()
+		pos = middle + heading * Vector2(size.x * .36, size.y * .33)
 		var tip := pos + heading * 9.0 * _unit
 		var side := heading.orthogonal() * 8.0 * _unit
 		stroke(tip - heading * 12.0 * _unit + side, tip, color, 3.5 * _unit)
 		stroke(tip - heading * 12.0 * _unit - side, tip, color, 3.5 * _unit)
+		if enemy.agent:
+			AgentSymbol.draw(self, pos - heading * 20.0 * _unit, 10.0 * _unit, DANGER)
 		top = pos + Vector2(0, -20 if heading.y >= 0 else 30) * _unit
-	if enemy.threat_label != "":
+	# A run shows its attacks. Free Practice also names them.
+	if enemy.threat_label != "" and not run:
 		warning_text(top + Vector2(0, -6) * _unit, enemy.threat_label, color)
-	elif enemy.agent and enemy.dormant:
-		warning_text(top + Vector2(0, -6) * _unit, Catalog.title(enemy.archetype), color)
-	elif cargo and run and not enemy.agent:
-		warning_text(top + Vector2(0, -6) * _unit, run.build.title(enemy.cargo), color)

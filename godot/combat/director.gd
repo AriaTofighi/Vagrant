@@ -8,6 +8,8 @@ const ATTACKER_PENALTY := 10.0
 
 var difficulty: Resource
 var time := 0.0
+# One more attack at a time for each extra player.
+var extra := 0
 var enemies: Array = []
 var _last_attack_time := -INF
 # Enemy -> token kind for every enemy currently in a windup or lock.
@@ -28,7 +30,7 @@ func request_token(enemy: Object, kind: String) -> bool:
 		return true
 	if time - _last_attack_time < stagger():
 		return false
-	if _active.size() >= MAX_TELEGRAPHS:
+	if _active.size() >= MAX_TELEGRAPHS + extra:
 		return false
 	_active[enemy] = kind
 	_last_attack_time = time

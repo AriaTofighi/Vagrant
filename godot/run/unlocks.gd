@@ -15,7 +15,7 @@ const LOCKED := {
 	"aftershock": ["Aftershock", "Defeat five enemies within two seconds."],
 	"static_charge": ["Static Charge", "Reach a chain of five tricks."],
 	"thick_coat": ["Thick Coat", "Clear a Space without dropping below half health."],
-	"transfers": ["Transfers", "Win a hunt. Any of the six Agents can then turn up in Loitering."],
+	"transfers": ["Transfers", "Beat the Landlord. Any Agent can then turn up in Loitering."],
 }
 const GUNS := {"Locator": "locator", "Blaster": "blaster"}
 # What a seed has to remember, one bit each. Only ever add to the end.

@@ -175,6 +175,7 @@ func menus() -> void:
 	game.close_settings()
 	# The main menu works on focus alone.
 	game.at_home = true
+	game.home.setup_coop(game)
 	game.home.configure_solo(game.menu)
 	game.home.preferred_mode = Pause.PracticeMode.ARENA
 	game.home.show_main()

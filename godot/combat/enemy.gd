@@ -3,10 +3,12 @@ extends "res://combat/target.gd"
 # Shared base for every enemy in combat/enemy_catalog.gd. Subclasses override the
 # virtual hooks at the bottom (_build, _reset_state, think, _stand_down,
 # _on_defeated) and keep every timer inside think(), which runs at 120 Hz.
+const EnemyRig = preload("res://art/enemy_rig.gd")
 const DifficultyProfile = preload("res://tuning/difficulty.gd")
 const EncounterDirector = preload("res://combat/director.gd")
 const Hazards = preload("res://combat/hazards.gd")
 const GRAVITY := 28.0
+const WARD = preload("res://art/ward.gdshader")
 
 # A hit worth this share of full health stops the machine for a moment.
 const STAGGER_SHARE := 0.20
@@ -15,6 +17,8 @@ const STAGGER_REST := 1.1
 const PUSH_SPEED := 24.0
 
 signal incoming(victim: Walker, amount: int)
+# A hit on a copy of someone else's machine, for its owner to settle.
+signal claimed(kind: String, amount: float, way: Vector3)
 # An Agent crossed half health.
 signal enraged_changed
 
@@ -22,8 +26,27 @@ signal enraged_changed
 var archetype := ""
 var flying := false
 var agent := false
-# Attacks an Agent has gained from the ones that fell before it.
-var gains := 0
+# An Agent drops in from above. It cannot be hurt until it lands.
+const ARRIVAL := 1.7
+const FALL_TIME := 0.42
+const FALL_HEIGHT := 60.0
+var arriving := 0.0
+# It calls guards at half health, and one hit cannot skip that.
+var calls_guards := false
+# Safe while its guards stand.
+var warded := false
+# One of those guards.
+var guarding := false
+var _ward: MeshInstance3D
+var _landing: MeshInstance3D
+# In a co-op run, guests see copies. The host's machine moves this one through
+# its feed, and hits on it are only claims.
+var puppet := false
+var feed: RefCounted
+# Who is hitting it now, and who hit it last. Zero is the player at this screen.
+var claimant := 0
+var struck_by := 0
+var _way := Vector3.ZERO
 var enraged := false
 # Stands idle until something damages it or wakes it.
 var dormant := false
@@ -49,6 +72,12 @@ var obstacles: Array[AABB] = []
 var diagonal_limit := INF
 # Extra corner clearance when routing around cover.
 var chase_clearance := .45
+# How much bigger an Agent is than the machine it moves like, and how upright it
+# stands. The body follows the second one, and the collision shapes jump to it.
+var size := 1.0
+var _tall := 1.0
+var _tall_goal := 1.0
+var _rig: EnemyRig
 var _torso: CollisionShape3D
 var _tagged := false
 var _shove := Vector3.ZERO
@@ -76,6 +105,13 @@ func spawn(at: Vector3, profile: DifficultyProfile, encounter: EncounterDirector
 	arena_bounds = bounds
 	obstacles = cover
 	_build()
+	if agent and _rig:
+		if flying:
+			_rig.walks = false
+		_rig.wake()
+	if agent:
+		# Always there, so every copy in a co-op game has the same parts.
+		_landing = ground_ring()
 	apply_difficulty(profile if profile else DifficultyProfile.for_tier(0))
 	reset()
 
@@ -83,6 +119,83 @@ func apply_difficulty(profile: DifficultyProfile) -> void:
 	difficulty = profile
 	maximum = roundi(base_hp * profile.hp_scale)
 	hp = mini(hp, maximum) if hp > 0 else maximum
+
+# Rest less between attacks. The warnings stay as long as ever.
+func hurry(share: float) -> void:
+	difficulty = difficulty.duplicate()
+	difficulty.cooldown_scale *= share
+
+# Fall out of the sky onto the marked spot.
+func arrive() -> void:
+	arriving = ARRIVAL
+	shell.position.y = FALL_HEIGHT
+	shell.hide()
+
+func _advance_arrival(dt: float, fx: Effects) -> void:
+	arriving = maxf(0.0, arriving - dt)
+	var t := 1.0 - arriving / ARRIVAL
+	if _landing:
+		var under := Kit.ray(get_world_3d().direct_space_state, position + Vector3.UP, position + Vector3.DOWN * 40.0, 1)
+		place_ring(_landing, under.get("position", position), lerpf(11.0, 4.0, t))
+	shell.visible = arriving <= FALL_TIME
+	shell.position.y = FALL_HEIGHT * (arriving / FALL_TIME) if arriving < FALL_TIME else FALL_HEIGHT
+	if arriving > 0.0:
+		return
+	shell.position.y = 0.0
+	if _landing:
+		_landing.hide()
+	if fx:
+		fx.audio.spatial("stomp", position, 2, &"Enemies", 0.6)
+		fx.audio.spatial("blast", position, -3, &"Enemies", 0.7)
+		fx.burst(position + Vector3.UP * 0.5, Vector3.UP, Kit.CORAL, 30, true)
+		for i in 6:
+			fx.dust.scuff(position, Vector3.UP, Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 6.0) * 14.0, 8)
+
+# Stop everything for a moment, with nothing in the way of a shot.
+func daze(seconds: float) -> void:
+	if flying or is_on_floor():
+		stand_down()
+		_stagger = seconds
+
+func middle() -> Vector3:
+	return global_position + (Vector3.ZERO if flying else Vector3.UP * marker_height * 0.5)
+
+# A clear shell that says shooting this will not help yet.
+func _show_ward() -> void:
+	if not warded:
+		if _ward:
+			_ward.hide()
+		return
+	if not _ward:
+		var ball := SphereMesh.new()
+		ball.radius = 1.0
+		ball.height = 2.0
+		ball.radial_segments = 20
+		ball.rings = 10
+		_ward = MeshInstance3D.new()
+		_ward.mesh = ball
+		_ward.material_override = ShaderMaterial.new()
+		(_ward.material_override as ShaderMaterial).shader = WARD
+		_ward.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_ward.top_level = true
+		add_child(_ward)
+	var reach := marker_height * (0.95 if flying else 0.72)
+	_ward.global_transform = Transform3D(Basis.from_scale(Vector3.ONE * reach), middle())
+	_ward.show()
+
+# Bring it down whatever it takes. For developer tools and tests.
+func slay() -> bool:
+	enraged = true
+	warded = false
+	arriving = 0.0
+	return damage(hp)
+
+# It was not dead after all.
+func rise(left: int) -> void:
+	hp = left
+	collision_layer = 2
+	core.collision_layer = 4
+	show()
 
 func scaled_damage(base: int) -> int:
 	return roundi(base * (difficulty.damage_scale if difficulty else 1.0))
@@ -105,7 +218,9 @@ func reset() -> void:
 	_last_push = Vector3.ZERO
 	_stagger = 0.0
 	_stagger_rest = 0.0
-	gains = 0
+	arriving = 0.0
+	warded = false
+	guarding = false
 	enraged = false
 	threat_label = ""
 	threat_urgent = false
@@ -117,11 +232,26 @@ func reset() -> void:
 	_reset_state()
 	show()
 
+func open_to_harm() -> bool:
+	return hp > 0 and not warded and arriving <= 0.0
+
+func hit_zone(hit: Dictionary, from: Vector3) -> int:
+	return Zone.ARMOR if not open_to_harm() else super(hit, from)
+
 func damage(amount: int) -> bool:
-	if hp <= 0:
+	if not open_to_harm():
 		return false
+	struck_by = claimant
+	if puppet:
+		claimed.emit("hit", float(amount), _way)
+		_way = Vector3.ZERO
+		if agent:
+			# Too important to guess at. The host says how much it hurt.
+			return false
 	awake = true
 	dormant = false
+	if calls_guards and not enraged:
+		amount = mini(amount, maxi(1, hp - maximum / 2))
 	hp = maxi(0, hp - amount)
 	_damage_log.append(Vector2(elapsed, amount))
 	if hp > 0:
@@ -143,6 +273,7 @@ func damage(amount: int) -> bool:
 # Knock the machine back along a hit. Heavy hits also stagger it. Agents are
 # too large for either, but still remember which way to fall.
 func shove(direction: Vector3, amount: float) -> void:
+	_way = direction
 	var share := clampf(amount / maximum, 0.0, 1.0)
 	_last_push = direction * lerpf(4.0, PUSH_SPEED, sqrt(share))
 	if hp <= 0 or agent:
@@ -156,6 +287,9 @@ func shove(direction: Vector3, amount: float) -> void:
 # Pulled along by something, for as long as this is called. Small machines lose
 # their footing, and Agents hold firm.
 func drag(toward: Vector3, speed: float) -> void:
+	if puppet:
+		claimed.emit("drag", speed, toward)
+		return
 	if hp > 0 and not agent:
 		if is_fodder:
 			_stagger = maxf(_stagger, 0.05)
@@ -302,6 +436,14 @@ func chase_point(start: Vector3, goal: Vector3) -> Vector3:
 				waypoint = corner
 	return waypoint
 
+# Scale the collision shapes of a bigger relative.
+func grow(to: float, parts: Array) -> void:
+	size = to
+	for part: Node in parts:
+		if part is CollisionShape3D:
+			part.position *= to
+			(part.shape as BoxShape3D).size *= to
+
 # Hold the rig's pose for a few ticks so a hit lands. The machine keeps moving
 # and thinking underneath, so this cannot stun it or change a recording.
 func freeze(ticks: int) -> void:
@@ -344,7 +486,28 @@ func _thaw() -> void:
 
 func tick(dt: float, players: Array[Walker], fx: Effects, peaceful: bool) -> void:
 	_thaw()
-	_advance(dt, players, fx, peaceful)
+	_show_ward()
+	if arriving > 0.0:
+		elapsed += dt
+		_advance_arrival(dt, fx)
+	elif puppet:
+		elapsed += dt
+		update_flash(dt)
+		if feed and hp > 0:
+			feed.advance(dt)
+	else:
+		if fx:
+			fx.audio.shared = true
+		_advance(dt, players, fx, peaceful)
+		if fx:
+			fx.audio.shared = false
+	if agent and _rig and puppet:
+		# The host sends how a copy moves.
+		_rig.light_up(threat_urgent)
+	elif agent and _rig and hp > 0:
+		_tall = lerpf(_tall, _tall_goal, 1.0 - exp(-15.0 * dt))
+		shell.scale = Vector3(size, size * _tall, size)
+		_rig.live(dt, self, threat_urgent, flying or is_on_floor())
 	if _frozen > 0:
 		_frozen -= 1
 		if _frozen > 0 and hp > 0:

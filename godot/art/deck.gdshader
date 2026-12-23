@@ -8,6 +8,10 @@ uniform vec3 hunter_feet;
 uniform vec3 left_sole;
 uniform vec3 right_sole;
 uniform bool bowl = false;
+// The ground of each Space: stone, lawn, steel plate, asphalt or cobbles.
+uniform int ground = 0;
+uniform vec3 ground_in = vec3(.47, .398, .356);
+uniform vec3 ground_out = vec3(.35, .305, .303);
 instance uniform bool range_floor = false;
 instance uniform float bay_width = 7.0;
 instance uniform vec2 deck_half = vec2(10.0);
@@ -58,8 +62,36 @@ void fragment() {
 		float strata = sin(radius * .64 + weather * .3 + sin(p.x * .14) * 2.);
 		float bank = 1. - smoothstep(1., 11., abs(radius - 50.));
 		float drift = sin(p.x * .13 + sin(p.y * .19)) * cos(p.y * .08);
-		paint = mix(vec3(.47,.398,.356), vec3(.35,.305,.303), smoothstep(39.,65.,radius));
+		paint = mix(ground_in, ground_out, smoothstep(39.,65.,radius));
 		paint *= 1. + .052 * drift + .019 * weather + .042 * fine - bank * (.11 + .048 * strata);
+		vec2 cell = ground == 0 ? vec2(6.) : (ground == 2 ? vec2(8., 4.) : vec2(2.2, 1.5));
+		vec2 q = p / cell;
+		q.x += .5 * mod(floor(q.y), 2.);
+		vec2 near = (.5 - abs(fract(q) - .5)) * cell;
+		float joint = min(near.x, near.y);
+		float far = smoothstep(.03, .3, aa);
+		if (ground == 1) {
+			// Mown in stripes, with a gravel path round and across.
+			paint *= 1. + .075 * (step(.5, fract(p.x / 11. + .25)) * 2. - 1.) + .06 * (grain(floor(p * 9.)) - .5) * (1. - far);
+			float path = min(abs(radius - 52.) - 4., min(abs(p.x), abs(p.y)) - 3.2);
+			vec3 gravel = vec3(.50, .47, .40) * (1. + .16 * (grain(floor(p * 7.)) - .5) * (1. - far));
+			paint = mix(gravel, paint, smoothstep(-.12, .12, path));
+		} else if (ground == 3) {
+			// Road markings, scuffs and scorch.
+			float mark = smoothstep(.62, .5, abs(mod(p.x + 24., 48.) - 24.)) * step(.45, fract(p.y / 9.));
+			mark = max(mark, smoothstep(.6, .5, abs(radius - 33.)));
+			paint = mix(paint, vec3(.62, .57, .52), .62 * mark * smoothstep(.1, .5, grain(floor(p * 2.2)) + .35));
+			float burn = sin(p.x * .11 + 2. * sin(p.y * .07)) * sin(p.y * .13 + sin(p.x * .05));
+			paint *= 1. - .45 * smoothstep(.45, .9, burn);
+		} else {
+			paint *= mix(.62, 1., max(far, smoothstep(.05 - aa, .05 + aa, joint)));
+			paint *= 1. + (ground == 4 ? .16 : .07) * (grain(floor(q)) - .5) * (1. - far * .6);
+			if (ground == 2) {
+				paint += .035 * (1. - far) * step(joint, .16);
+				float stripe = smoothstep(1.2, 1.1, abs(radius - 100.)) * step(.5, fract((p.x + p.y) * .22));
+				paint = mix(paint, vec3(.55, .38, .16), .7 * stripe);
+			}
+		}
 		strip = 0.;
 		trim = 0.;
 	}

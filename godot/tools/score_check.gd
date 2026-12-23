@@ -49,7 +49,19 @@ func score() -> void:
 	sound.rest()
 	settle(sound, 12.0)
 	expect(sound.layers.max() < 0.05, "a choice settles the music")
+	# The Landlord's voice follows the line and frays as the run goes on.
+	sound.speak("Do you have a receipt for that? I do.", 1)
+	var calm := sound.syllables.duplicate()
+	expect(calm.count(0.0) == 2 and calm.size() > 9 and calm.size() < 16, "one syllable for each in the line (%d)" % calm.size())
+	sound._talk(0.01)
+	expect(sound.speech.playing and sound.syllables.size() == calm.size() - 1, "spoken in turn")
+	for i in 600:
+		sound._talk(1.0 / 60.0)
+	expect(sound.syllables.is_empty(), "and then it stops")
+	sound.speak("Do you have a receipt for that? I do.", 5)
+	expect(sound.syllables.max() > calm.max() and sound._pace > 1.3, "faster and higher near the end")
 	sound.clear()
+	expect(sound.syllables.is_empty(), "leaving cuts them off")
 	sound.music.stop()
 	sound.queue_free()
 

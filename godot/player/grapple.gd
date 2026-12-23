@@ -303,7 +303,7 @@ static func middle(enemy: Node3D) -> Vector3:
 	return enemy.position + (Vector3.ZERO if enemy.flying else Vector3.UP * enemy.marker_height * 0.42)
 
 func catchable(enemy: Variant) -> bool:
-	return is_instance_valid(enemy) and not enemy.is_queued_for_deletion() and enemy.hp > 0
+	return is_instance_valid(enemy) and not enemy.is_queued_for_deletion() and enemy.hp > 0 and enemy.arriving <= 0.0
 
 # The enemy closest to the crosshair, if one is clearly being aimed at.
 func prey_candidate(space: PhysicsDirectSpaceState3D, view: Transform3D, origin: Vector3, tune: Setup) -> Node3D:

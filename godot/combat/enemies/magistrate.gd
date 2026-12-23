@@ -2,8 +2,8 @@ extends "res://combat/enemies/warden.gd"
 
 # The Agent of the Bench. A huge Warden that passes sentence from a distance.
 # It works out where you will land and shells that spot, so change direction in
-# the air. A roof stops its shells. The first attack it gains is a barrage that
-# walks along your path, and the second leaves every landing on fire.
+# the air. A roof stops its shells. Below half health a barrage walks
+# along your path as well.
 const SIZE := 1.45
 const RULING_WINDUP := 0.7
 const RULING_REST := 3.4
@@ -13,56 +13,39 @@ const BARRAGE := 6
 const BARRAGE_GAP := 0.24
 const BARRAGE_REST := 9.0
 
-# Shells already in the air that will burn where they land.
-class Mark:
-	var at := Vector3.ZERO
-	var left := 0.0
-
 var ruling := 0.0
 var _ruling_total := 1.0
 var _ruling_rest := 0.0
 var _barrage_left := 0
 var _barrage_next := 0.0
 var _barrage_rest := 0.0
-var _marks: Array[Mark] = []
-var _gavel: MeshInstance3D
 
 func _build() -> void:
 	super()
 	base_hp = 4600
 	marker_height = 4.2 * SIZE
 	chase_clearance = 2.3
-	for part: CollisionShape3D in [_torso, _back_core, _crown_core]:
-		part.position *= SIZE
-		(part.shape as BoxShape3D).size *= SIZE
-	# Two extra tubes beside the mortar, and a bar of light across the crown.
-	for side: float in [-1.0, 1.0]:
-		var tube := Kit.box(shell, Vector3(side * 0.95, 3.35, 0.45), Vector3(0.42, 1.5, 0.42), Kit.STEEL)
-		tube.rotation.x = -0.4
-	_gavel = Kit.box(shell, Vector3(0, 3.72, -0.1), Vector3(2.2, 0.12, 0.2), Kit.CORAL, 2.4)
+	grow(SIZE, [_torso, _back_core, _crown_core])
 
 func _reset_state() -> void:
 	_end_ruling()
 	_ruling_rest = 1.6
 	_barrage_left = 0
 	_barrage_rest = 4.0
-	_marks.clear()
 	super()
 
 func _stand_down() -> void:
 	_end_ruling()
 	_barrage_left = 0
-	_marks.clear()
 	super()
 
 func _on_defeated() -> void:
 	_end_ruling()
-	_marks.clear()
 	super()
 
 func _pose(height: float, raise: float, aim: float) -> void:
 	super(height, raise, aim)
-	shell.scale = Vector3(SIZE, SIZE * height, SIZE)
+	_tall_goal = height
 	for part: CollisionShape3D in [_torso, _back_core, _crown_core]:
 		part.position.y *= SIZE
 		(part.shape as BoxShape3D).size.y *= SIZE
@@ -70,7 +53,6 @@ func _pose(height: float, raise: float, aim: float) -> void:
 func think(dt: float, victim: Walker, fx: Effects) -> void:
 	_ruling_rest = maxf(0.0, _ruling_rest - dt)
 	_barrage_rest = maxf(0.0, _barrage_rest - dt)
-	_burn_marks(dt)
 	_walk_barrage(dt, victim, fx)
 	if ruling > 0.0:
 		_rule(dt, victim, fx)
@@ -108,7 +90,7 @@ func _rule(dt: float, victim: Walker, fx: Effects) -> void:
 		var across := along.cross(Vector3.UP)
 		_shell(spot + across * 9.0, MORTAR_FLIGHT + 0.32, fx)
 		_shell(spot - across * 9.0, MORTAR_FLIGHT + 0.32, fx)
-	if gains >= 1 and _barrage_rest <= 0.0:
+	if enraged and _barrage_rest <= 0.0:
 		_barrage_rest = BARRAGE_REST * difficulty.cooldown_scale
 		_barrage_left = BARRAGE
 		_barrage_next = 0.5
@@ -132,11 +114,6 @@ func _shell(at: Vector3, flight: float, fx: Effects) -> void:
 	at.y = under.position.y if not under.is_empty() else position.y
 	hazards.spawn_mortar(position + Vector3.UP * 3.4 * SIZE, at, flight, MORTAR_RADIUS, scaled_damage(18))
 	_audio(fx, "blast", -14)
-	if gains >= 2:
-		var mark := Mark.new()
-		mark.at = at
-		mark.left = flight
-		_marks.append(mark)
 
 func _walk_barrage(dt: float, victim: Walker, fx: Effects) -> void:
 	if _barrage_left <= 0:
@@ -146,13 +123,6 @@ func _walk_barrage(dt: float, victim: Walker, fx: Effects) -> void:
 		_barrage_left -= 1
 		_barrage_next += BARRAGE_GAP
 		_shell(victim.position + victim.velocity.slide(Vector3.UP) * 0.45, 1.0, fx)
-
-func _burn_marks(dt: float) -> void:
-	for mark in _marks.duplicate():
-		mark.left -= dt
-		if mark.left <= 0.0:
-			_marks.erase(mark)
-			hazards.spawn_burn(mark.at, 0.0, 4.0, 2.6, scaled_damage(10))
 
 func _end_ruling() -> void:
 	ruling = 0.0

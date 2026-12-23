@@ -205,9 +205,9 @@ func test_grapple() -> void:
 	game.run.momentum.reset()
 	give("air_miles")
 	game.run.air_time = 2.0
-	expect(is_equal_approx(scale_now(), 1.3), "Air Miles builds with time in the air")
+	expect(is_equal_approx(scale_now(), 1.4), "Air Miles builds with time in the air")
 	game.run.air_time = 9.0
-	expect(is_equal_approx(scale_now(), 1.45), "up to its limit")
+	expect(is_equal_approx(scale_now(), 1.0 + 0.2 * game.run.AIR_SECONDS), "up to its limit")
 	finished += 1
 
 # An enemy can leave in the middle of an attack. Nothing may keep hold of it.
@@ -459,7 +459,7 @@ func test_passives() -> void:
 	give("spare_tank")
 	expect(game.motion.hover_drain_rate < base.hover_drain_rate, "Spare Tank slows hover drain")
 	give("dead_air")
-	expect(game.motion.hover_drain_rate > base.hover_drain_rate, "Dead Air doubles it")
+	expect(game.motion.hover_drain_rate < base.hover_drain_rate, "Dead Air leaves it alone")
 	give("greased_soles")
 	give("fresh_legs")
 	expect(game.motion.slide_drag < base.slide_drag and game.motion.ground_dash_cooldown < base.ground_dash_cooldown,
@@ -596,7 +596,7 @@ func test_levels() -> void:
 	give("bank_shot")
 	give("bank_shot")
 	expect(game.run.build.level("bank_shot") == 2 and game.run.build.upgrades.size() == 1, "a second copy raises the level")
-	expect(game.run.notice_detail == "They bounce twice.", "and says what changed")
+	expect(Build.preview("bank_shot", 1, "a", "b").contains("[s]"), "and says what changed")
 	give("second_wind")
 	give("second_wind")
 	expect(game.player.extra_dashes == 2, "Second Wind reaches three dashes")
@@ -860,10 +860,12 @@ func test_combos() -> void:
 	run.after_move(false, DT)
 	p.hook.timed_release = false
 	expect(run.whip and scale_now() >= 2.0, "Whiplash doubles the next shot")
-	run.shot_fired()
+	expect(run.whip_shots == ceili(game.weapon.capacity / run.WHIP_SHARE), "and a few after it")
+	while run.whip_shots > 0:
+		run.shot_fired()
 	run.momentum.reset()
 	run.hot_rounds = 0
-	expect(scale_now() == 1.0, "and only that one")
+	expect(scale_now() == 1.0, "and no more")
 	game.weapon._magazines[0] = 0
 	p.slide_gain = 2.0
 	run._check_trick()
@@ -871,7 +873,7 @@ func test_combos() -> void:
 	run.momentum.reset()
 	expect(run.hot_rounds == 14 and is_equal_approx(scale_now(), 1.35), "trick rounds hit harder")
 	game.weapon._magazines[0] = 7
-	expect(is_equal_approx(scale_now(), 1.35 * 1.6), "Last Call multiplies with them")
+	expect(is_equal_approx(scale_now(), 1.35 * 1.8), "Last Call multiplies with them")
 	expect(run.loaded().contains("14"), "the HUD counts them")
 
 	# Wall kicks.

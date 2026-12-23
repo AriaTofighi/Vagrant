@@ -29,10 +29,13 @@ const EncounterDirector = preload("res://combat/director.gd")
 const DifficultyProfile = preload("res://tuning/difficulty.gd")
 const GroundedArena = preload("res://grounded_arena.gd")
 const Trespass = preload("res://trespass.gd")
+const BreakingIn = preload("res://breaking_in.gd")
+const Resisting = preload("res://resisting.gd")
+const Eviction = preload("res://eviction.gd")
 const Unlocks = preload("res://run/unlocks.gd")
 const RunSeed = preload("res://run/run_seed.gd")
 # The Spaces of a run, in order.
-const SPACES: Array[GDScript] = [GroundedArena, Trespass]
+const SPACES: Array[GDScript] = [GroundedArena, Trespass, BreakingIn, Resisting, Eviction]
 const Watchtower = preload("res://combat/watchtower.gd")
 const WaveSpawner = preload("res://combat/wave_spawner.gd")
 const Hunt = preload("res://combat/hunt.gd")
@@ -40,6 +43,10 @@ const ArenaRun = preload("res://run/arena_run.gd")
 const TitleStage = preload("res://ui/title_stage.gd")
 const Progression = preload("res://tuning/progression.gd")
 const RunScreen = preload("res://ui/run_screen.gd")
+const BuildSheet = preload("res://ui/build_sheet.gd")
+const Lessons = preload("res://run/lessons.gd")
+const Coop = preload("res://network/coop.gd")
+const StandIn = preload("res://player/stand_in.gd")
 const CLEAR_BEAT := 1.2
 # Damage in one shot that lands like a blow, not a tap.
 const HEAVY_HIT := 130
@@ -50,7 +57,10 @@ var wave_spawner: WaveSpawner = null
 var run: ArenaRun = null
 # Loitering is an Agent hunt or ten waves. Headless tools default to waves.
 var hunting := false
+var coop := Coop.new(self)
 var screen := RunScreen.new()
+var sheet := BuildSheet.new()
+var lessons := Lessons.new()
 # Live runs draw a new seed. Tools set their own so a run can be repeated.
 var run_seed := 0
 # The unlocked options this run draws from, as bits.
@@ -115,6 +125,7 @@ func _ready() -> void:
 		unlocks.earn_all()
 	else:
 		unlocks.load_data()
+		lessons.load_data()
 	add_child(course)
 	course.process_mode = Node.PROCESS_MODE_PAUSABLE
 	register_player(player)
@@ -139,6 +150,7 @@ func _ready() -> void:
 	hazards.fx = fx
 	fx.wreckage.broke.connect(_machine_broke)
 	hazards.incoming.connect(hurt.bind("WARDEN"))
+	add_child(coop)
 	director.difficulty = active_difficulty
 	if course.benchmark_runway:
 		add_plate(Vector3(-5, 4, -9))
@@ -168,10 +180,14 @@ func _ready() -> void:
 	hud.controls = controls
 	hud.motion = motion
 	overlay.add_child(hud)
+	overlay.add_child(sheet)
 	overlay.add_child(screen)
 	screen.picked.connect(func(index: int) -> void: _choice = index + 1)
 	screen.retry.connect(new_run)
 	screen.replay.connect(func() -> void:
+		if coop.active:
+			coop.launch(run_seed)
+			return
 		chosen_code = run.code()
 		reset_requested = true)
 	screen.leave.connect(show_home)
@@ -192,6 +208,7 @@ func _ready() -> void:
 	overlay.add_child(home)
 	home.practice_selected.connect(start_practice)
 	home.settings_requested.connect(open_settings)
+	home.setup_coop(self)
 	home.quit_requested.connect(func() -> void:
 		menu.save()
 		get_tree().quit())
@@ -208,6 +225,9 @@ func _ready() -> void:
 	show_home()
 
 func show_home() -> void:
+	coop.leave()
+	menu.hide()
+	get_tree().paused = false
 	at_home = true
 	hud.hide()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -227,10 +247,7 @@ func show_home() -> void:
 
 # Best saved Loitering result, from the highest tier cleared.
 func best_run() -> String:
-	var saved := Progression.new()
-	if menu.solo_format == Pause.SoloFormat.HUNT:
-		saved.path = ArenaRun.HUNT_SAVE
-	saved.load_data()
+	var saved := ArenaRun.records(menu.solo_format == Pause.SoloFormat.HUNT)
 	for tier in range(Progression.MAX_TIER, -1, -1):
 		var stats: Dictionary = saved.tier_stats[tier]
 		if stats.clears > 0:
@@ -255,16 +272,13 @@ func offer_solo() -> void:
 	home.unlocks = unlocks
 	home.tier_limits = [tier_limit(Pause.SoloFormat.HUNT), tier_limit(Pause.SoloFormat.WAVES)]
 	home.configure_solo(menu)
+	home.coop_page.configure()
 
 # The highest tier open in each kind of run. They keep separate records.
 func tier_limit(format: Pause.SoloFormat) -> int:
 	if automated:
 		return Progression.MAX_TIER
-	var saved := Progression.new()
-	if format == Pause.SoloFormat.HUNT:
-		saved.path = ArenaRun.HUNT_SAVE
-	saved.load_data()
-	return saved.highest_unlocked_tier
+	return ArenaRun.records(format == Pause.SoloFormat.HUNT).highest_unlocked_tier
 
 # Start over with a new seed.
 func new_run() -> void:
@@ -290,6 +304,24 @@ func start_practice(index: int) -> void:
 	reset()
 	fade_in(.45)
 	cam.update_fov(tune)
+	hud.show()
+	update_mouse()
+
+# Everyone in the session starts the same run together.
+func open_coop() -> void:
+	menu.hide()
+	get_tree().paused = false
+	menu.select_mode(Pause.PracticeMode.ARENA)
+	hunting = true
+	chosen_code = ""
+	if at_home:
+		at_home = false
+		home.hide()
+		stage.leave()
+	reset()
+	if not automated:
+		fade_in(.45)
+		cam.update_fov(tune)
 	hud.show()
 	update_mouse()
 
@@ -355,13 +387,21 @@ func _open_arena() -> void:
 	if not hunting:
 		return
 	var hunt := wave_spawner as Hunt
+	hunt.me = player if coop.active else null
+	hunt.guest = coop.guest()
+	hunt.party = coop.party()
+	director.extra = coop.party() - 1
+	for block in arena.districts.barriers:
+		if not block.struck.is_connected(coop.claim_wall):
+			block.struck.connect(coop.claim_wall.bind(block))
 	hunt.theme = arena.title
 	hunt.districts = arena.districts
+	hunt.loitering = arena.get_script() == GroundedArena or arena is Eviction
 	hunt.watch = null
-	if arena is Trespass:
+	if arena is Trespass or arena is Eviction:
 		hunt.watch = Watchtower.new()
 		arena.add_child(hunt.watch)
-		hunt.watch.build((arena as Trespass).eye)
+		hunt.watch.build(arena.eye)
 
 # Swap the map under a run that carries on.
 func load_space(index: int) -> void:
@@ -425,9 +465,24 @@ func _spawn_wave_enemy(archetype: String, at: Vector3) -> Enemy:
 	add_enemy(enemy, at, arena.combat_arena_bounds(), arena.chase_obstacles)
 	var arena_hp := Catalog.hunt_hp(archetype) if hunting and enemy.agent else Catalog.arena_hp(archetype)
 	if arena_hp > 0:
-		enemy.base_hp = arena_hp
+		# The hunt scales its Agents itself.
+		enemy.base_hp = arena_hp if enemy.agent else roundi(arena_hp * (1.0 + Coop.MACHINE_HEALTH * (coop.party() - 1)))
 		enemy.apply_difficulty(active_difficulty)
 	return enemy
+
+# One of the host's machines. It moves and falls when the host says so.
+func spawn_copy(archetype: String, at: Vector3) -> Enemy:
+	var enemy := Catalog.create(archetype)
+	enemy.puppet = true
+	add_enemy(enemy, at, arena.combat_arena_bounds(), arena.chase_obstacles)
+	return enemy
+
+# A machine touched someone. Bolts and hazards go straight to hurt().
+func _touched(victim: Walker, amount: int, source: String) -> void:
+	if victim is StandIn:
+		coop.pass_on(victim, amount, source)
+	else:
+		hurt(victim, amount, source)
 
 func add_enemy(enemy: Enemy, at: Vector3, bounds: AABB, cover: Array[AABB]) -> void:
 	enemy.entity_id = _next_entity_id
@@ -435,7 +490,7 @@ func add_enemy(enemy: Enemy, at: Vector3, bounds: AABB, cover: Array[AABB]) -> v
 	enemy.volley_pool = projectiles
 	add_child(enemy)
 	enemy.spawn(at, active_difficulty, director, hazards, bounds, cover)
-	enemy.incoming.connect(hurt.bind(enemy.archetype))
+	enemy.incoming.connect(_touched.bind(enemy.archetype))
 	enemy.reset_physics_interpolation()
 	targets.append(enemy)
 	enemies.append(enemy)
@@ -548,7 +603,8 @@ func open_settings() -> void:
 	weapon.clear_requests()
 	if player.health > 0:
 		reset_requested = false
-	get_tree().paused = true
+	# Nobody can pause a run for everyone else.
+	get_tree().paused = not coop.active
 	screen.hide()
 	if at_home:
 		home.hide()
@@ -565,18 +621,16 @@ func use_dev_tool(action: String, id := "", change := 0) -> void:
 		return
 	if action == "unlock":
 		unlocks.earn_all()
-		for path: String in [Progression.SAVE, ArenaRun.HUNT_SAVE]:
+		for hunt in [false, true]:
 			if not automated:
-				var saved := Progression.new()
-				saved.path = path
-				saved.load_data()
+				var saved := ArenaRun.records(hunt)
 				saved.highest_unlocked_tier = Progression.MAX_TIER
 				saved.save_data()
 		if run:
 			run.progression.highest_unlocked_tier = Progression.MAX_TIER
 		menu.show_unlocks(unlocks)
 		return
-	if not run:
+	if not run or coop.guest():
 		return
 	match action:
 		"level": run.dev_level(id, change)
@@ -605,6 +659,10 @@ func close_settings(to_main := false) -> void:
 	hud.show()
 	screen.visible = screen.is_open()
 	update_mouse()
+	if coop.active:
+		menu.reset_targets = false
+		run.landlord.enabled = menu.taunts
+		return
 	var want_trial := menu.practice_mode == Pause.PracticeMode.TRAVERSAL
 	var want_arena := menu.practice_mode == Pause.PracticeMode.ARENA
 	if (trial != null) != want_trial or (arena != null) != want_arena:
@@ -622,11 +680,12 @@ func update_mouse() -> void:
 	controls.clear()
 
 func configure_practice(restart := false) -> void:
-	hud.invulnerable = not trial and menu.immortal and not automated
-	weapon.unlimited = not trial and menu.unlimited
-	player.hover_unlimited = not trial and menu.unlimited_hover
+	var aids := not trial and not coop.active
+	hud.invulnerable = aids and menu.immortal and not automated
+	weapon.unlimited = aids and menu.unlimited
+	player.hover_unlimited = aids and menu.unlimited_hover
 	if arena != null:
-		encounter_tier = mini(menu.practice_tier, tier_limit(menu.solo_format))
+		encounter_tier = coop.tier if coop.active else mini(menu.practice_tier, tier_limit(menu.solo_format))
 		active_difficulty = DifficultyProfile.for_tier(encounter_tier)
 		director.difficulty = active_difficulty
 		tune.front_multiplier = active_difficulty.armor_multiplier
@@ -638,7 +697,10 @@ func configure_practice(restart := false) -> void:
 				return
 		if restart and run != null:
 			reset_targets()
-			if not automated:
+			if coop.active:
+				run_seed = coop.run_seed
+				run_pool = coop.run_pool
+			elif not automated:
 				var chosen := RunSeed.read(chosen_code)
 				run_seed = randi() if chosen.is_empty() else chosen[0]
 				run_pool = unlocks.pool() if chosen.is_empty() else chosen[1]
@@ -729,7 +791,7 @@ func _go_back() -> void:
 		close_settings()
 	elif at_home:
 		if home.choosing_mode:
-			home.show_main()
+			home.go_back()
 	else:
 		open_settings()
 
@@ -847,7 +909,7 @@ func reset() -> void:
 		player.reset_physics_interpolation()
 	elif use_arena:
 		var spawn_tf := arena.spawn_transform()
-		player.position = spawn_tf.origin
+		player.position = spawn_tf.origin + coop.place()
 		player.reset_physics_interpolation()
 	else:
 		close_trial()
@@ -879,7 +941,7 @@ func reset() -> void:
 func enter_space(index := 0) -> void:
 	load_space(index)
 	player.reset()
-	player.position = arena.spawn_transform().origin
+	player.position = arena.spawn_transform().origin + coop.place()
 	player.reset_physics_interpolation()
 	reset_targets()
 	rounds.clear()
@@ -903,9 +965,18 @@ func reset_view() -> void:
 		cam.pitch = deg_to_rad(-1.0)
 		cam.place()
 
+const SHOTGUN_REACH := 11.0
+const SHOTGUN_GUARD := 0.7
+
 func hurt(victim: Walker, amount: int, source := "") -> void:
-	if victim == player and not trial and menu.immortal:
+	if victim == player and not trial and menu.immortal and not coop.active:
 		return
+	# Nothing hurts before the countdown is over.
+	if hunting and wave_spawner != null and wave_spawner.preparation_left > 0.0:
+		return
+	# The Shotgun has to work up close, so it makes up close a safer place to be.
+	if run and victim == player and weapon.kind == Weapon.Kind.SHOTGUN and run._nearest_distance() < SHOTGUN_REACH:
+		amount = maxi(1, roundi(amount * SHOTGUN_GUARD))
 	var before := victim.health
 	if not victim.take_damage(amount, active_difficulty.player_protection) or victim != player:
 		return
@@ -921,13 +992,28 @@ func hurt(victim: Walker, amount: int, source := "") -> void:
 func _physics_process(dt: float) -> void:
 	if at_home and stage and not menu.visible:
 		stage.settle()
-	if at_home or menu.visible:
+	if at_home or (menu.visible and not coop.active):
 		return
+	if reset_requested and coop.active:
+		# Only the host starts the next run, and only once this one is over.
+		reset_requested = false
+		if run.finished():
+			coop.launch()
 	if reset_requested:
 		reset()
 	if trial and trial.finished:
 		return
-	var cmd := controls.snapshot()
+	# Look over the build. The fight waits, unless others are in it.
+	var looking: bool = run != null and not run.halted() and not menu.visible and controls.held.has("Build")
+	if looking != sheet.visible:
+		if looking:
+			sheet.present(run.build)
+		else:
+			sheet.hide()
+	if looking and not coop.active:
+		controls.edges.clear()
+		return
+	var cmd := Command.new() if menu.visible else controls.snapshot()
 	cmd.choice = _choice
 	_choice = 0
 	step_local(cmd, dt)
@@ -946,9 +1032,15 @@ func step_local(cmd: Command, dt: float) -> void:
 	local_sequence += 1
 	cmd.tick = simulation_tick
 	cmd.sequence = local_sequence
-	if run and run.halted():
-		run.advance_halted(cmd)
+	if run and (run.halted() or coop.held):
+		run.advance_halted(cmd, dt)
 		return
+	if coop.down():
+		controls.cancel_hover()
+		var still := Command.new()
+		still.tick = cmd.tick
+		still.sequence = cmd.sequence
+		cmd = still
 	cmd.yaw = cam.yaw
 	var was_low := player.low
 	player.prepare_posture(cmd, dt)
@@ -981,6 +1073,7 @@ func step_local(cmd: Command, dt: float) -> void:
 		_hook_strike(player.hook.struck)
 	if run:
 		run.after_move(diving, dt)
+	coop.tick(dt)
 	_preview_delay = maxf(0.0, _preview_delay - dt)
 	if player.hook.preview_acquired and _preview_delay <= 0.0:
 		fx.audio.play("anchor", -32, &"Movement", 1.35)
@@ -1038,6 +1131,8 @@ func step_local(cmd: Command, dt: float) -> void:
 	rounds.tick(dt, targets, cam.global_position)
 	fire_weapon(cmd, dt)
 	hud.track_hover(dt)
+	if hunting and run and wave_spawner and wave_spawner.preparation_left <= 0.0:
+		lessons.tick(dt, player, sheet.visible, run.build.pieces())
 	if arena != null:
 		arena.contacts(player.position, hunter_feet(), model.sole_center(0), model.sole_center(1))
 	else:
@@ -1138,6 +1233,7 @@ func present_movement(cmd: Command, dt: float) -> void:
 		run.present_arrival(cmd, dt)
 	var stride := model.stride
 	pose_local(dt, weapon.wants_fire(cmd))
+	coop.present_player()
 	var foot := floori(model.stride / PI)
 	var step := (grounded and not player.low and player.landing_speed <= 1.5
 		and floori(stride / PI) != foot and player.velocity.length() > 1)

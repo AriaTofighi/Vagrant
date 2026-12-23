@@ -1,114 +1,83 @@
 extends Control
 
-# One symbol and colour for each upgrade family, drawn at its final pixel size.
-# On a card it sits on a plate, whose rim shows the rarity.
+# The picture for one upgrade or piece of salvage, drawn at its final pixel
+# size. Colour shows the type. On a card it sits on a plate, and the plate gets
+# richer with the rarity.
 const Kit = preload("res://art/kit.gd")
-const Weapon = preload("res://combat/weapon.gd")
-const Outlines = preload("res://ui/gun_outlines.gd")
-# Upgrades for the gun in hand share a colour and show its outline.
+const Build = preload("res://run/build.gd")
+const Glyphs = preload("res://ui/glyphs.gd")
+# Upgrades for the gun in hand share a colour.
 const GUN := Color("7de38d")
 const TINTS := {
 	"Speed": Color("27f5fa"), "Tricks": Color("c08cff"), "Blasts": Color("ff8b3d"),
 	"Shots": Color("fff4d6"), "Shock": Color("6f9dff"),
 	"Carbine": GUN, "Shotgun": GUN, "Locator": GUN, "Blaster": GUN,
 }
-const PLATE := Color("0b1322")
+const RIMS := {"Common": Color("7288a8"), "Rare": Color("fff4d6"), "Legendary": Color("ffbd31"), "Evolution": Color("7de38d")}
+const PLATE := Color("0a111e")
 
-var family := ""
-# Empty draws the symbol alone.
-var rarity := ""
+var id := ""
+# A card shows the plate. Elsewhere the picture stands alone.
+var plated := false
+# Shown as marks underneath, when there is more than one to have.
+var level := 0
 
-func _init(kind: String, grade := "") -> void:
-	family = kind
-	rarity = grade
+func _init(what: String, on_plate := false, owned := 0) -> void:
+	id = what
+	plated = on_plate
+	level = owned
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 static func tint(kind: String) -> Color:
 	return TINTS[kind]
 
+static func ink(what: String) -> Color:
+	return tint(Build.family(what)) if Build.UPGRADES.has(what) else Kit.GOLD
+
 func _draw() -> void:
+	if not plated:
+		draw_owned(self, id, level, size * 0.5, minf(size.x, size.y) * 0.5)
+		return
 	var middle := size * 0.5
 	var radius := minf(size.x, size.y) * 0.5
-	if rarity == "":
-		_glyph(middle, radius * 0.9)
-		return
-	var ink := tint(family)
-	var line := maxf(1.0, radius * 0.045)
-	var special := rarity == "Legendary" or rarity == "Evolution"
-	if special:
-		# Rays behind the plate. Nothing else on the screen has them.
-		for i in 12:
-			var out := Vector2.from_angle(TAU * i / 12.0)
-			draw_line(middle + out * radius * 0.84, middle + out * radius * (1.0 if i % 2 == 0 else 0.93), ink if rarity == "Evolution" else Kit.GOLD, line * 1.4, true)
-	var plate := _hexagon(middle, radius * 0.78)
-	draw_colored_polygon(plate, PLATE.lerp(ink, 0.13))
-	var rim: Color = {"Common": Color("52647f"), "Rare": Kit.WHITE, "Legendary": Kit.GOLD, "Evolution": ink}[rarity]
-	_outline(plate, rim, line * (1.0 if rarity == "Common" else 1.7))
-	if rarity != "Common":
-		_outline(_hexagon(middle, radius * 0.69), Color(rim, 0.45), line * 0.8)
-	_glyph(middle, radius * 0.44)
+	var rarity := Build.rarity(id)
+	var colour := ink(id)
+	var rim: Color = RIMS[rarity]
+	# Light spilling out from behind the plate.
+	for i in 14:
+		draw_circle(middle, radius * (1.35 - i * 0.05), Color(colour, 0.014), true, -1.0, true)
+	if rarity == "Legendary" or rarity == "Evolution":
+		for i in 24:
+			var out := Vector2.from_angle(TAU * i / 24.0)
+			draw_line(middle + out * radius * 0.88, middle + out * radius * (1.04 if i % 2 == 0 else 0.95), rim, maxf(1.0, radius * 0.03), true)
+	var plate := hexagon(middle, radius * 0.86)
+	var shades := PackedColorArray()
+	for point in plate:
+		shades.append(PLATE.lerp(colour, lerpf(0.34, 0.06, (point.y - middle.y) / radius * 0.5 + 0.5)))
+	draw_polygon(plate, shades)
+	outline(self, plate, rim, maxf(1.5, radius * 0.045))
+	outline(self, hexagon(middle, radius * 0.76), Color(rim, 0.28), maxf(1.0, radius * 0.018))
+	# A soft shadow lifts the picture off the plate.
+	Glyphs.draw(self, id, middle + Vector2(0, radius * 0.035), radius * 0.52, Color(0, 0, 0, 0.45))
+	Glyphs.draw(self, id, middle, radius * 0.52, colour)
 
-func _hexagon(middle: Vector2, radius: float) -> PackedVector2Array:
+# A small picture with a mark for each level, for the HUD and the build sheet.
+static func draw_owned(on: CanvasItem, what: String, owned: int, middle: Vector2, radius: float) -> void:
+	var colour := ink(what)
+	var plate := hexagon(middle, radius)
+	on.draw_colored_polygon(plate, Color(PLATE, 0.86))
+	var full := Build.UPGRADES.has(what) and owned >= Build.top_level(what)
+	outline(on, plate, Color(colour, 1.0 if full else 0.5), maxf(1.0, radius * (0.11 if full else 0.07)))
+	Glyphs.draw(on, what, middle, radius * 0.56, colour)
+
+static func hexagon(middle: Vector2, radius: float) -> PackedVector2Array:
 	var points := PackedVector2Array()
 	for i in 6:
 		points.append(middle + Vector2.from_angle(TAU * i / 6.0 - PI * 0.5) * radius)
 	return points
 
-func _outline(points: PackedVector2Array, ink: Color, width: float) -> void:
+static func outline(on: CanvasItem, points: PackedVector2Array, colour: Color, width: float) -> void:
 	var loop := points.duplicate()
 	loop.append(points[0])
 	loop.append(points[1])
-	draw_polyline(loop, ink, width, true)
-
-# Fill a shape given in units of the radius, with a thin line to smooth its edge.
-func _shape(middle: Vector2, radius: float, points: Array[Vector2], ink: Color) -> void:
-	var placed := PackedVector2Array()
-	for point in points:
-		placed.append(middle + point * radius)
-	draw_colored_polygon(placed, ink)
-	_outline(placed, ink, 1.0)
-
-func _glyph(middle: Vector2, radius: float) -> void:
-	var ink := tint(family)
-	var gun := Weapon.NAMES.find(family)
-	if gun >= 0:
-		var fit := radius * 2.4 / Outlines.SIZE.x
-		var place := Transform2D(0.0, Vector2.ONE * fit, 0.0, middle - Outlines.SIZE * fit * 0.5)
-		if gun == Weapon.Kind.SHOTGUN:
-			draw_polyline(place * Outlines.lever, ink, maxf(1.0, fit * 3.0), true)
-		draw_colored_polygon(place * Outlines.of(gun), ink)
-		_outline(place * Outlines.of(gun), ink, 1.0)
-		return
-	match family:
-		"Speed":
-			# Two chevrons, the front one brighter.
-			for i in 2:
-				var x := -0.85 + i * 0.75
-				_shape(middle, radius, [Vector2(x, -0.8), Vector2(x + 0.42, -0.8), Vector2(x + 0.98, 0),
-					Vector2(x + 0.42, 0.8), Vector2(x, 0.8), Vector2(x + 0.56, 0)], ink if i else Color(ink, 0.55))
-		"Tricks":
-			# A loop that comes back round to an arrow.
-			var end := deg_to_rad(250.0)
-			draw_arc(middle, radius * 0.68, deg_to_rad(-40.0), end, 48, ink, radius * 0.26, true)
-			var tip := Vector2.from_angle(end) * 0.68
-			var ahead := Vector2.from_angle(end + PI * 0.5)
-			var side := Vector2.from_angle(end)
-			_shape(middle, radius, [tip + ahead * 0.62, tip + side * 0.42, tip - side * 0.42], ink)
-		"Blasts":
-			# A burst with a hollow heart.
-			var burst: Array[Vector2] = []
-			for i in 16:
-				burst.append(Vector2.from_angle(TAU * i / 16.0 - PI * 0.5) * (0.48 if i % 2 else (1.0 if i % 4 == 0 else 0.8)))
-			_shape(middle, radius, burst, ink)
-			draw_circle(middle, radius * 0.24, PLATE, true, -1.0, true)
-		"Shots":
-			# A round, nose up.
-			var round_shape: Array[Vector2] = [Vector2(-0.34, 0.36), Vector2(-0.34, -0.22), Vector2(-0.25, -0.58),
-				Vector2(-0.12, -0.84), Vector2(0, -0.98), Vector2(0.12, -0.84), Vector2(0.25, -0.58),
-				Vector2(0.34, -0.22), Vector2(0.34, 0.36)]
-			_shape(middle, radius, round_shape, ink)
-			_shape(middle, radius, [Vector2(-0.34, 0.50), Vector2(0.34, 0.50), Vector2(0.34, 0.68), Vector2(-0.34, 0.68)], ink)
-			_shape(middle, radius, [Vector2(-0.44, 0.78), Vector2(0.44, 0.78), Vector2(0.44, 0.96), Vector2(-0.44, 0.96)], ink)
-		"Shock":
-			_shape(middle, radius, [Vector2(0.18, -1.0), Vector2(-0.58, 0.14), Vector2(-0.08, 0.14),
-				Vector2(-0.24, 1.0), Vector2(0.58, -0.22), Vector2(0.06, -0.22)], ink)
+	on.draw_polyline(loop, colour, width, true)

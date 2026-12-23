@@ -2,8 +2,8 @@ extends "res://combat/enemies/strider.gd"
 
 # The Agent of the Long Yard. A tall Strider that never runs behind you. It
 # jumps to where you are going, throws a fan of bolts at the top of the arc and
-# comes down on the marked ring. The first attack it gains sends a shockwave
-# out from each landing, and the second jumps again straight away.
+# comes down on the marked ring. A shockwave spreads from each
+# landing. Below half health it jumps again straight away.
 const SIZE := 1.45
 const VAULT_WINDUP := 0.62
 const SECOND_WINDUP := 0.34
@@ -41,15 +41,7 @@ func _build() -> void:
 	lunge_reach = 24.0
 	lunge_cooldown = 2.6
 	air_rise = 13.0
-	for body: Node in [self, core]:
-		for part in body.get_children():
-			if part is CollisionShape3D:
-				part.position *= SIZE
-				(part.shape as BoxShape3D).size *= SIZE
-	# Streamers, so its path reads across the whole yard.
-	for side: float in [-1.0, 1.0]:
-		var tail := Kit.box(shell, Vector3(side * 0.34, 2.2, 0.95), Vector3(0.10, 0.16, 1.7), Kit.CORAL, 2.2)
-		tail.rotation.x = 0.22
+	grow(SIZE, get_children() + core.get_children())
 	_ring = ground_ring()
 
 func _reset_state() -> void:
@@ -67,12 +59,6 @@ func _stand_down() -> void:
 func _on_defeated() -> void:
 	_end_vault()
 	super()
-
-func stance(height: float) -> void:
-	shell.scale = Vector3(SIZE, SIZE * height, SIZE)
-	core.position.y = CORE_HEIGHT * SIZE * height
-	_torso.position.y = BODY_CENTER * SIZE * height
-	(_torso.shape as BoxShape3D).size.y = BODY_SIZE.y * SIZE * height
 
 func chase_speed() -> float:
 	return super() * 1.15
@@ -207,10 +193,10 @@ func _land(fx: Effects) -> void:
 		var offset := candidate.position - position
 		if candidate.health > 0 and offset.slide(Vector3.UP).length() < LAND_RADIUS and absf(offset.y) < 2.6:
 			incoming.emit(candidate, scaled_damage(LAND_DAMAGE))
-	if gains >= 1 and hazards:
+	if hazards:
 		hazards.spawn_shockwave(position, 18.0, 20.0, 1.4, 1.15, scaled_damage(18))
 	# A second jump follows the first, never a third.
-	if gains >= 2 and vaults % 2 == 1:
+	if enraged and vaults % 2 == 1:
 		_again = true
 	else:
 		vaults = 0

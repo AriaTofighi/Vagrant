@@ -6,6 +6,8 @@ const MAX_TIER := 5
 const RANKS := ["C", "B", "A", "S"]
 const PAR_TIME := 75.0
 var path := SAVE
+# An older save to take the open tiers from, the first time there is no save here.
+var earlier := ""
 # What a perfect score asks for. Longer modes set their own before recording.
 var par_time := PAR_TIME
 var damage_limit := 100.0
@@ -89,6 +91,11 @@ func save_data() -> void:
 func load_data() -> void:
 	_reset()
 	if not FileAccess.file_exists(path):
+		if earlier != "" and FileAccess.file_exists(earlier):
+			var old := new()
+			old.path = earlier
+			old.load_data()
+			highest_unlocked_tier = old.highest_unlocked_tier
 		return
 	var file := FileAccess.open_compressed(path, FileAccess.READ)
 	if file == null:

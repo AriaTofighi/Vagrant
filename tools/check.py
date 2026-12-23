@@ -25,37 +25,60 @@ GODOT = os.environ.get("GODOT") or str(Path(os.environ.get("LOCALAPPDATA", ""))
 # Long checks, split into parts that do not depend on each other. Each part pays
 # about two seconds to start, so keep them longer than that.
 PARTS = {
-    "hunt_check": ["start", "cards map crates dev", "orders0", "orders1", "orders2",
-        "CONSTABLE0 CONSTABLE1", "CONSTABLE2 WITNESS0", "WITNESS1 WITNESS2", "TURNKEY0 TURNKEY1", "TURNKEY2",
-        "contracts", "unlocks", "trespass", "paths", "RUNNER0 RUNNER1", "RUNNER2 INFORMANT0", "INFORMANT1 INFORMANT2", "MAGISTRATE0 MAGISTRATE1", "MAGISTRATE2"],
+    "hunt_check": ["start lessons scrap map", "waves", "guards crates", "cards", "dev contracts", "unlocks", "run",
+        "trespass", "paths", "breaking resisting", "routes2", "routes3", "eviction",
+        "CONSTABLE0 CONSTABLE1", "BAILIFF0 BAILIFF1", "RUNNER0 RUNNER1", "WITNESS0 WITNESS1", "INFORMANT0 INFORMANT1",
+        "SURVEYOR0 SURVEYOR1", "TURNKEY0 TURNKEY1", "MAGISTRATE0 MAGISTRATE1", "LOCKSMITH0 LOCKSMITH1"],
     "arena_run_check": ["offers seeds tricks momentum falloff weapon_lock passives", "air_attacks",
         "triggers shots levels combos salvage", "top_levels dives grapple removed", "constable win loss cleanup"],
     "gun_check": ["offers rail runaway carbine_mods slug double shotgun_mods cleanup",
         "swarm party_line locator_mods sinkhole break_clause blaster_mods",
         "soak:Carbine", "soak:Shotgun", "soak:Locator", "soak:Blaster"],
+    "coop_check": ["session leaving", "fight rescue", "world", "spaces", "finale", "copies0", "copies1", "copies2"],
     "arsenal_check": ["selection model damage_rates seeking crowd", "blast flak cover flight kills"],
 }
 # What "changed" runs for each file. The first match wins, and a file with no
 # match runs everything. A check's own script always runs that check. This is a
 # shortcut for working on something, so finish with a full run.
 AREAS = [
+    ("network/*", "coop"),
+    ("player/stand_in.gd", "coop"),
+    ("ui/coop_page.gd", "title"),
     ("ui/pause.gd", "settings title hunt_check:dev"),
     ("ui/main_menu.gd", "title settings"),
     ("ui/title_stage.gd", "title"),
     ("ui/pilot*", ""),
     ("ui/hud.gd", "hunt_check:start momentum wave_arena"),
     ("ui/gun_outlines.gd", "hunt_check:cards arsenal"),
+    ("ui/glyphs.gd", "hunt_check:cards"),
+    ("ui/build_sheet.gd", "hunt_check:cards hunt_check:start controller"),
+    ("run/lessons.gd", "hunt_check:start"),
+    ("run/scrap.gd", "hunt_check:scrap arena_run"),
+    ("art/scenery.gd", "hunt_check:start hunt_check:trespass hunt_check:breaking hunt_check:eviction"),
+    ("art/ward.gdshader", "hunt_check:guards"),
     ("ui/agent_symbol.gd", "hunt_check:cards"),
     ("ui/upgrade_symbol.gd", "hunt_check:cards"),
     ("ui/run_screen.gd", "hunt_check:cards hunt_check:start arena_run"),
-    ("run/*", "arena_run gun hunt_check:start hunt_check:orders hunt_check:cards hunt_check:contracts hunt_check:unlocks progression title settings"),
+    ("run/*", "coop arena_run gun hunt_check:start hunt_check:run hunt_check:cards hunt_check:contracts hunt_check:unlocks progression title settings"),
     ("combat/weapon.gd", "arsenal gun range arena_run"),
     ("combat/rounds.gd", "arsenal gun"),
-    ("combat/hunt.gd", "hunt"),
+    ("combat/hunt.gd", "hunt coop"),
     ("combat/districts.gd", "hunt"),
     ("combat/grounds.gd", "hunt"),
     ("combat/watchtower.gd", "hunt"),
     ("trespass.gd", "hunt"),
+    ("breaking_in.gd", "hunt_check:breaking hunt_check:routes hunt_check:run"),
+    ("resisting.gd", "hunt_check:breaking hunt_check:routes hunt_check:run"),
+    ("eviction.gd", "hunt_check:eviction hunt_check:run"),
+    ("combat/vaults.gd", "hunt_check:breaking hunt_check:routes hunt_check:run"),
+    ("combat/blocks.gd", "hunt_check:breaking hunt_check:routes hunt_check:run"),
+    ("combat/premises.gd", "hunt_check:eviction hunt_check:run"),
+    ("combat/shutter.gd", "hunt_check:breaking hunt_check:eviction"),
+    ("combat/moving_walls.gd", "hunt_check:breaking hunt_check:eviction"),
+    ("combat/enemies/bailiff.gd", "hunt_check:BAILIFF catalog"),
+    ("combat/enemies/surveyor.gd", "hunt_check:SURVEYOR hunt_check:LOCKSMITH catalog"),
+    ("combat/enemies/locksmith.gd", "hunt_check:LOCKSMITH catalog"),
+    ("combat/enemies/landlord.gd", "hunt_check:eviction catalog"),
     ("combat/enemies/runner.gd", "hunt_check:RUNNER hunt_check:trespass catalog"),
     ("combat/enemies/informant.gd", "hunt_check:INFORMANT catalog"),
     ("combat/enemies/magistrate.gd", "hunt_check:MAGISTRATE catalog"),
@@ -63,6 +86,16 @@ AREAS = [
     ("player/controls.gd", "controller settings hover"),
     ("combat/sound.gd", "score impact"),
     ("audio/*", "score"),
+    ("art/constable.glb", "hunt_check:CONSTABLE catalog"),
+    ("art/bailiff.glb", "hunt_check:BAILIFF catalog"),
+    ("art/runner.glb", "hunt_check:RUNNER catalog"),
+    ("art/witness.glb", "hunt_check:WITNESS catalog"),
+    ("art/informant.glb", "hunt_check:INFORMANT catalog"),
+    ("art/surveyor.glb", "hunt_check:SURVEYOR catalog"),
+    ("art/turnkey.glb", "hunt_check:TURNKEY catalog"),
+    ("art/magistrate.glb", "hunt_check:MAGISTRATE catalog"),
+    ("art/locksmith.glb", "hunt_check:LOCKSMITH catalog"),
+    ("art/landlord*.glb", "hunt_check:eviction catalog"),
     ("art/skitterer.glb", "score catalog"),
     ("art/weaver.glb", "score catalog"),
     ("combat/enemies/strider.gd", "strider catalog encounter hunt_check:CONSTABLE"),
@@ -152,7 +185,7 @@ def main():
         if not jobs:
             sys.exit(print("Nothing to check since the last pass."))
     elif words:
-        jobs = [job for job in jobs if any(word in job[0] for word in words)]
+        jobs = [job for job in jobs if any(word in " ".join(job) for word in words)]
         if not jobs:
             sys.exit("No check matches.")
     # Longest first, so nothing long is left running alone at the end.

@@ -26,7 +26,7 @@ const HINTS := {
 	"unlimited": "Never reload. Solo runs will not be saved.",
 	"unlimited_hover": "Hover as long as you like. Solo runs will not be saved.",
 	"instant_respawn": "Defeated targets return at once.",
-	"taunts": "Show the Landlord’s comment on the results screen.",
+	"taunts": "Hear from the Landlord during a run and on the results screen.",
 	"practice_encounter": "The squad on the combat deck. Changing it restores all targets.",
 	"practice_tier": "Higher tiers attack faster and hit harder. Changing it restarts the fight.",
 	"sensitivity": "Degrees turned for each pixel of mouse movement.",
@@ -56,12 +56,12 @@ const KEY_HINT := "Select a control, then press a key or mouse button. A key alr
 const KEY_GROUPS := {
 	"Movement": ["Forward", "Back", "Left", "Right", "Jump", "Dodge", "Slide", "Hook", "Hover"],
 	"Weapons": ["Fire", "Reload", "Carbine", "Shotgun", "Locator", "Blaster", "Previous", "Cycle up", "Cycle down"],
-	"General": ["Reset", "Diagnostics"],
+	"General": ["Build", "Reset", "Diagnostics"],
 }
 const KEY_NAMES := {
 	"Jump": "Jump / mantle", "Dodge": "Dash",
 	"Slide": "Slide / dive", "Hook": "Grapple", "Previous": "Cycle weapons",
-	"Cycle up": "Previous weapon", "Cycle down": "Next weapon", "Reset": "Restart"
+	"Cycle up": "Previous weapon", "Cycle down": "Next weapon", "Build": "Look over your build", "Reset": "Restart"
 }
 const PATH := "user://practice.cfg"
 const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080),

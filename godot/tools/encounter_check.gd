@@ -98,7 +98,7 @@ func check_preset(preset: int, tier: int, bounds: AABB) -> void:
 		expect(bounds.has_point(enemy.position), "%s: %s spawns inside the arena %s" % [tag, enemy.archetype, enemy.position])
 		expect(enemy.director == game.director and enemy.hazards == game.hazards, "%s: %s wired to director and hazards" % [tag, enemy.archetype])
 		expect(enemy.difficulty.tier == tier, "%s: %s uses the tier profile" % [tag, enemy.archetype])
-		expect(enemy.incoming.is_connected(game.hurt), "%s: %s hits reach hurt()" % [tag, enemy.archetype])
+		expect(enemy.incoming.is_connected(game._touched), "%s: %s hits reach hurt()" % [tag, enemy.archetype])
 		expect(enemy in game.targets, "%s: %s registered for weapon traces" % [tag, enemy.archetype])
 		expect(enemy.hp == enemy.maximum and enemy.maximum > 0, "%s: %s at full health" % [tag, enemy.archetype])
 	kinds.sort()

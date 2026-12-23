@@ -6,6 +6,9 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 palette = {}
+# Edges sharper than this many degrees stay hard. Agents use a low value, which
+# gives them flat, faceted sides.
+crease = 58
 groups = {}
 pivots = {}
 
@@ -168,7 +171,7 @@ def build_mesh(name):
     bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces))
     bm.normal_update()
     for e in bm.edges:
-        e.smooth = e.calc_face_angle(0) < radians(58)
+        e.smooth = e.calc_face_angle(0) < radians(crease)
     for f in bm.faces:
         f.smooth = True
     bm.to_mesh(mesh)

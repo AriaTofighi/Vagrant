@@ -5,6 +5,9 @@ extends "res://combat/target.gd"
 const HEALTH := 260
 const SIZE := Vector3(5.0, 2.8, 1.5)
 
+# Hit for this much, whether or not it broke.
+signal struck(amount: int)
+
 # The routing obstacle to remove along with the block.
 var footprint := AABB()
 var routes: Array[AABB] = []
@@ -40,6 +43,7 @@ func damage(amount: int) -> bool:
 	if hp <= 0:
 		return false
 	hp = maxi(0, hp - amount)
+	struck.emit(amount)
 	if hp > 0:
 		return false
 	collision_layer = 0

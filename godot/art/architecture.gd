@@ -13,6 +13,9 @@ const DECK_END_PANEL_DEPTH := .18
 # Build each repeated assembly once. All its finishes share one draw.
 var _material := ShaderMaterial.new()
 var muted := false
+# Paint swapped for a Space's own, and what its cover is made of.
+var palette := {}
+var cover_kind := ""
 var _placements := {}
 var _meshes := {}
 var _points := PackedVector3Array()
@@ -78,6 +81,7 @@ func finish(parent: Node3D) -> void:
 func _block(at: Vector3, size: Vector3, paint: Color, bevel: float, taper := 0.0) -> void:
 	var properties := Vector2(.52, .08)
 	var glow := 0.0
+	var name := paint
 	match paint:
 		INK: properties = Vector2(.43, .54)
 		SHALE: properties = Vector2(.36, .62)
@@ -90,6 +94,8 @@ func _block(at: Vector3, size: Vector3, paint: Color, bevel: float, taper := 0.0
 			AMBER: paint = Color("b78c80")
 			LENS: paint = Color("d4ccbf")
 		glow = 0.0
+	if palette.has(name):
+		paint = palette[name]
 	var linear := paint.srgb_to_linear()
 	var half_size := size * .5
 	var cut := minf(bevel, half_size[half_size.min_axis_index()] * .85)
@@ -297,6 +303,9 @@ func cover_at(frame: Transform3D, size: Vector3) -> void:
 	if size.x < size.z:
 		size = Vector3(size.z, size.y, size.x)
 		frame.basis = frame.basis * Basis(Vector3.UP, PI / 2)
+	if cover_kind != "" and size.y >= 2.0 and size.y < 20.0 and size.x >= 2.0:
+		call(cover_kind, frame, size)
+		return
 	var key := "cover_%s" % size
 	if not _place(key, frame):
 		return
@@ -308,6 +317,111 @@ func cover_at(frame: Transform3D, size: Vector3) -> void:
 		_block(Vector3(x, h * .045, 0), Vector3(.28, h * .91, size.z + .045), SHALE, .063)
 		_block(Vector3(x, h * .046, 0), Vector3(.088, h * .911, size.z + .062), BRASS, .021)
 		_block(Vector3(0, -h * .34, s * size.z * .5), Vector3(size.x - 1.64, .074, .062), INK, .018)
+	_bake(key)
+
+func _pick(i: int) -> float:
+	return fposmod(sin(i * 12.9898) * 43758.5453, 1.0)
+
+# A shop stall, striped along the top.
+func kiosk(frame: Transform3D, size: Vector3) -> void:
+	var key := "kiosk_%s" % size
+	if not _place(key, frame):
+		return
+	var h := size.y
+	_block(Vector3.DOWN * h * .06, size - Vector3(.3, h * .12, .3), Color("2f8f8a"), .08)
+	_block(Vector3.DOWN * (h * .5 - .25), Vector3(size.x, .5, size.z), Color("7d5a4c"), .06)
+	var bays := maxi(2, roundi(size.x / 2.4))
+	var pitch := (size.x - .3) / bays
+	for side: int in [-1, 1]:
+		for i in bays:
+			var x := (i + .5 - bays * .5) * pitch
+			_block(Vector3(x, -h * .02, side * (size.z * .5 - .11)), Vector3(pitch - .3, h * .5, .1), Color("efe0c2"), .04)
+			_block(Vector3(x, h * .02, side * (size.z * .5 - .05)), Vector3(pitch - .7, h * .3, .08), Color("d98f6c") if i % 2 else Color("e9c27e"), .03)
+	var stripes := maxi(4, roundi(size.x / .9))
+	for i in stripes:
+		_block(Vector3((i + .5 - stripes * .5) * size.x / stripes, h * .5 - .34, 0), Vector3(size.x / stripes, .68, size.z), Color("f6ecd8") if i % 2 else Color("b8443f"), .05)
+	_bake(key)
+
+func hedge(frame: Transform3D, size: Vector3) -> void:
+	var key := "hedge_%s" % size
+	if not _place(key, frame):
+		return
+	var h := size.y
+	_block(Vector3.UP * .2, size - Vector3(.24, .4, .24), Color("3f6b4c"), .22)
+	_block(Vector3.DOWN * (h * .5 - .3), Vector3(size.x, .6, size.z), Color("cfc8b6"), .07)
+	# Clipped, but not perfectly.
+	var leaves := clampi(roundi(size.x * h * .9), 12, 70)
+	for i in leaves:
+		var side := -1.0 if i % 2 else 1.0
+		var at := Vector3((_pick(i) - .5) * (size.x - 1.1), (_pick(i + 200) - .5) * (h - 1.7) + .35, side * (size.z * .5 - .14))
+		_block(at, Vector3(.5 + _pick(i + 40) * .5, .4 + _pick(i + 90) * .4, .26), [Color("4f7f55"), Color("345c44"), Color("5e8f5a")][i % 3], .1)
+	_bake(key)
+
+func safe(frame: Transform3D, size: Vector3) -> void:
+	var key := "safe_%s" % size
+	if not _place(key, frame):
+		return
+	var h := size.y
+	_block(Vector3.ZERO, size - Vector3(.02, 0, .24), Color("3b4d61"), .16)
+	var bays := maxi(1, roundi(size.x / maxf(h * 1.1, 3.0)))
+	var pitch := size.x / bays
+	for side: int in [-1, 1]:
+		var z := side * (size.z * .5 - .1)
+		for i in bays:
+			var x := (i + .5 - bays * .5) * pitch
+			_block(Vector3(x, 0, z), Vector3(pitch - .5, h - .6, .18), Color("71889b"), .07)
+			_block(Vector3(x, 0, z + side * .03), Vector3(pitch - .95, h - 1.05, .16), Color("5d7386"), .05)
+			_block(Vector3(x, 0, z + side * .06), Vector3(.9, .9, .1), Color("b98a50"), .16)
+			for spoke in 2:
+				_block(Vector3(x, 0, z + side * .08), Vector3(1.5, .16, .08) if spoke else Vector3(.16, 1.5, .08), Color("d2a566"), .03)
+			for y: float in [-.3, .3]:
+				_block(Vector3(x - pitch * .5 + .34, y * h, z + side * .05), Vector3(.3, h * .16, .14), Color("b98a50"), .05)
+	_bake(key)
+
+func barricade(frame: Transform3D, size: Vector3) -> void:
+	var key := "barricade_%s" % size
+	if not _place(key, frame):
+		return
+	var h := size.y
+	_block(Vector3.ZERO, size - Vector3(.16, 0, .3), Color("7d696a"), .16)
+	_block(Vector3.DOWN * (h * .5 - .35), Vector3(size.x, .7, size.z), Color("5b4a50"), .1)
+	_block(Vector3.UP * (h * .5 - .2), Vector3(size.x, .4, size.z - .1), Color("8f7a78"), .1)
+	var bars := maxi(3, roundi(size.x / 1.3))
+	for side: int in [-1, 1]:
+		for i in bars:
+			# Doors, tables and road signs nailed over the concrete.
+			var x := (i + .5 - bars * .5) * size.x / bars
+			var tall := h * (.35 + .4 * _pick(i + side * 7))
+			_block(Vector3(x, (_pick(i + 31) - .5) * (h - tall) * .7, side * (size.z * .5 - .09)), Vector3(size.x / bars - .1, tall, .16),
+				[Color("a8533f"), Color("8a6a4f"), Color("c9b8a4"), Color("5f6f7c")][int(_pick(i * 3 + side) * 4)], .04)
+		_block(Vector3(0, h * .16, side * (size.z * .5 - .02)), Vector3(size.x - .5, .22, .08), Color("4a3a3e"), .03)
+	_bake(key)
+
+# Somebody's whole home, out on the pavement.
+func belongings(frame: Transform3D, size: Vector3) -> void:
+	var key := "belongings_%s" % size
+	if not _place(key, frame):
+		return
+	var rows := maxi(1, roundi(size.y / 1.7))
+	var tall := size.y / rows
+	var tint: Array[Color] = [Color("a9825e"), Color("927054"), Color("b9966c"), Color("6a4f63"), Color("5a6d8c")]
+	_block(Vector3.ZERO, size - Vector3(.3, .12, .3), Color("3c3350"), .05)
+	for row in rows:
+		var across := maxi(2, roundi(size.x / 2.1) + (row % 2))
+		var wide := size.x / across
+		for i in across:
+			var n := row * 17 + i
+			var at := Vector3((i + .5 - across * .5) * wide, (row + .5) * tall - size.y * .5, 0)
+			var deep := size.z - _pick(n) * .3
+			_block(at, Vector3(wide - .06, tall - .05, deep), tint[int(_pick(n + 5) * 5)], .07)
+			for side: int in [-1, 1]:
+				if _pick(n + 9) < .6:
+					_block(at + Vector3(0, 0, side * deep * .5), Vector3(.24, tall - .12, .04), Color("d8c7a4"), .01)
+				else:
+					# Drawers
+					for y: float in [-.24, .24]:
+						_block(at + Vector3(0, y * tall, side * deep * .5), Vector3(wide * .7, tall * .34, .07), Color("7a5a48"), .03)
+						_block(at + Vector3(0, y * tall, side * (deep * .5 + .04)), Vector3(.3, .1, .06), Color("c79a5c"), .02)
 	_bake(key)
 
 func deck(body: StaticBody3D, width: float, depth: float, paving: ShaderMaterial, shallow := false) -> MeshInstance3D:

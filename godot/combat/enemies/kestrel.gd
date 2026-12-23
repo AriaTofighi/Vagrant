@@ -1,7 +1,5 @@
 extends "res://combat/enemy.gd"
 
-const EnemyRig = preload("res://art/enemy_rig.gd")
-
 # High-altitude sniper. Flies to a vantage in a new quadrant around its
 # victim, paints a Coral tracking laser whose turn rate is capped, freezes the
 # aim for the final 0.15 s and fires a hitscan rail beam. Defense is altitude
@@ -60,7 +58,6 @@ var _rng := RandomNumberGenerator.new()
 var _laser: MeshInstance3D
 var _laser_paint: StandardMaterial3D
 var _feelers: Array[Vector3] = []
-var _rig: EnemyRig
 var _wing_l := -1
 var _wing_r := -1
 var _gimbal_bone := -1
@@ -77,7 +74,7 @@ func _build() -> void:
 	Kit.hull(self, Vector3(0, 0, -0.75), Vector3(1.1, 0.95, 0.4))
 	Kit.hull(self, Vector3(0, 0, 0.75), Vector3(1.1, 0.95, 0.4))
 	Kit.hull(core, Vector3.ZERO, Vector3(1.1, 1.05, 1.1))
-	_rig = EnemyRig.new(EnemyRig.KESTREL, shell)
+	_rig = EnemyRig.new(EnemyRig.model(archetype, EnemyRig.KESTREL), shell)
 	if _rig.armor:
 		_flash_parts.append(_rig.armor)
 	if _rig.core:

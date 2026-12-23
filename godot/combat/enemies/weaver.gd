@@ -3,7 +3,6 @@ extends "res://combat/enemy.gd"
 # Hovering projectile-pattern caster. Orbits 16-32 m out at mid-altitude and
 # fires bright, readable Coral orb patterns (5-orb fans, 3-orb streams, and
 # 6-orb rings) into the shared Volley pool without consuming elite tokens.
-const EnemyRig = preload("res://art/enemy_rig.gd")
 enum State { DRIFT, CHARGE, FIRE, COOLDOWN }
 
 const LOW_ALTITUDE := 5.0

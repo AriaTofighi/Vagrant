@@ -199,7 +199,7 @@ func test_runaway() -> void:
 		var cmd := Command.new()
 		cmd.fire = true
 		await step(cmd)
-	expect(game.run.heat > .95 and game.weapon.haste > 1.9, "firing on the move doubles the rate (%.2f)" % game.run.heat)
+	expect(is_equal_approx(game.run.heat, game.run.HEAT_MOST) and game.weapon.haste > 1.6, "firing on the move speeds it up (%.2f)" % game.run.heat)
 	hold = true
 	await wait(2.2)
 	expect(game.run.heat == 0.0, "it cools down")

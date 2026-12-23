@@ -126,6 +126,11 @@ func take_damage(amount: int, protection_duration := 0.45) -> bool:
 func spot(seconds: float) -> void:
 	spotted = maxf(spotted, seconds)
 
+# Hauled somewhere by a chain. It breaks a swing, and a dash breaks it.
+func yank(pull: Vector3) -> void:
+	hook.detach(self)
+	velocity = pull
+
 func spend_dash() -> void:
 	if spare_dashes > 0:
 		spare_dashes -= 1

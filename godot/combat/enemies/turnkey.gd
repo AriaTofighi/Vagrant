@@ -2,8 +2,7 @@ extends "res://combat/enemies/warden.gd"
 
 # The Agent of the Cells. A huge Warden that holds the block and makes you come
 # around the shield. It slams, counts heads with a ring of bolts, and lobs
-# mortars at anyone who stays away. Below half health each slam echoes. The
-# first attack it gains leaves the floor burning, the second a mortar barrage.
+# mortars at anyone who stays away. Below half health each slam echoes.
 const SIZE := 1.5
 const COUNT_WINDUP := 0.85
 const COUNT_REST := 5.0
@@ -24,9 +23,7 @@ func _build() -> void:
 	base_hp = 4800
 	marker_height = 4.2 * SIZE
 	chase_clearance = 2.4
-	for part: CollisionShape3D in [_torso, _back_core, _crown_core]:
-		part.position *= SIZE
-		(part.shape as BoxShape3D).size *= SIZE
+	grow(SIZE, [_torso, _back_core, _crown_core])
 	_tell = ground_ring()
 
 func _reset_state() -> void:
@@ -46,7 +43,7 @@ func _on_defeated() -> void:
 
 func _pose(height: float, raise: float, aim: float) -> void:
 	super(height, raise, aim)
-	shell.scale = Vector3(SIZE, SIZE * height, SIZE)
+	_tall_goal = height
 	for part: CollisionShape3D in [_torso, _back_core, _crown_core]:
 		part.position.y *= SIZE
 		(part.shape as BoxShape3D).size.y *= SIZE
@@ -104,17 +101,3 @@ func _slam(fx: Effects) -> void:
 	if enraged:
 		_echo_left = ECHO
 		_echo_at = position
-	if gains >= 1 and hazards:
-		hazards.spawn_burn(position, 4.5, 15.0, 3.6, scaled_damage(14))
-
-func _fire_mortar(victim: Walker, fx: Effects) -> void:
-	super(victim, fx)
-	if gains < 2 or not hazards:
-		return
-	var across := (victim.position - position).slide(Vector3.UP).normalized().cross(Vector3.UP)
-	for side: float in [-1.0, 1.0]:
-		var landing := inside_arena(victim.position + across * side * 8.5, 1.0)
-		var under := Kit.ray(get_world_3d().direct_space_state, landing + Vector3.UP * 8.0, landing + Vector3.DOWN * 30.0, 1)
-		if not under.is_empty():
-			landing.y = under.position.y
-		hazards.spawn_mortar(position + Vector3.UP * 3.4 * SIZE, landing, MORTAR_FLIGHT + 0.22, MORTAR_RADIUS, scaled_damage(18))

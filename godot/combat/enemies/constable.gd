@@ -3,7 +3,7 @@ extends "res://combat/enemies/strider.gd"
 # The Agent of the Beat. A towering Strider that charges through anything on
 # its patch. Up close it stomps, and it fires a fan at anyone it cannot reach.
 # Below half health it follows every charge with a second one, aimed from where
-# it stops. Each Agent that falls before it adds one more attack.
+# it stops.
 const Barrier = preload("res://combat/barrier.gd")
 const SIZE := 1.65
 const SECOND_WINDUP := 0.55
@@ -24,7 +24,6 @@ var _move_total := 1.0
 var _stomp_rest := 0.0
 var _volley_rest := 0.0
 var _followed := false
-var _beacons: Array[MeshInstance3D] = []
 var _tell: MeshInstance3D
 
 func _build() -> void:
@@ -41,16 +40,7 @@ func _build() -> void:
 	lunge_recovery = 1.5
 	lunge_cooldown = 1.1
 	air_rise = 16.0
-	for body: Node in [self, core]:
-		for part in body.get_children():
-			if part is CollisionShape3D:
-				part.position *= SIZE
-				(part.shape as BoxShape3D).size *= SIZE
-	# Two alternating lamps on the shoulders read as a patrol beacon.
-	for side: float in [-1.0, 1.0]:
-		var lamp := Kit.box(shell, Vector3(side * 0.46, 2.72, 0.0), Vector3(0.30, 0.16, 0.30), Kit.CORAL)
-		lamp.material_override = Kit.material(Kit.CORAL, 3.0).duplicate()
-		_beacons.append(lamp)
+	grow(SIZE, get_children() + core.get_children())
 	_tell = ground_ring()
 
 func _reset_state() -> void:
@@ -67,12 +57,6 @@ func _stand_down() -> void:
 func _on_defeated() -> void:
 	_end_move()
 	super()
-
-func stance(height: float) -> void:
-	shell.scale = Vector3(SIZE, SIZE * height, SIZE)
-	core.position.y = CORE_HEIGHT * SIZE * height
-	_torso.position.y = BODY_CENTER * SIZE * height
-	(_torso.shape as BoxShape3D).size.y = BODY_SIZE.y * SIZE * height
 
 func chase_speed() -> float:
 	return super() * (ENRAGED_SPEED if enraged else 1.0)
@@ -91,10 +75,6 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 		_followed = false
 	if before == State.LUNGE and state != State.LUNGE:
 		_after_charge(victim, fx)
-	var rate := 9.0 if enraged else 4.5
-	for i in _beacons.size():
-		var lit := (int(elapsed * rate) + i) % 2 == 0
-		(_beacons[i].material_override as StandardMaterial3D).emission_energy_multiplier = 5.0 if lit else 0.3
 
 # --- Stomp and volley ----------------------------------------------------
 
@@ -171,12 +151,10 @@ func _shockwave(fx: Effects, reach: float) -> void:
 
 # --- Charge --------------------------------------------------------------
 
-# The first attack gained turns the end of a charge into a shockwave. The
-# second adds a burst in every direction.
+# Every charge ends in a shockwave. Below half health a burst follows it.
 func _after_charge(victim: Walker, fx: Effects) -> void:
-	if gains >= 1:
-		_shockwave(fx, 17.0)
-	if gains >= 2 and volley_pool:
+	_shockwave(fx, 17.0)
+	if enraged and volley_pool:
 		for i in 14:
 			var out := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 14.0)
 			volley_pool.fire_bolt(position + Vector3.UP * 1.3, out * 17.0, scaled_damage(12))

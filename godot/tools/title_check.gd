@@ -6,6 +6,7 @@ const Practice = preload("res://practice.gd")
 const MainMenu = preload("res://ui/main_menu.gd")
 const TitleStage = preload("res://ui/title_stage.gd")
 const Kit = preload("res://art/kit.gd")
+const ENetTransport = preload("res://network/enet_transport.gd")
 const SIZES: Array[Vector2i] = [Vector2i(900, 580), Vector2i(1280, 720), Vector2i(1920, 1200), Vector2i(2560, 1440), Vector2i(3440, 1440)]
 var game: Practice
 var home: MainMenu
@@ -33,6 +34,7 @@ func begin() -> void:
 	game.add_child(stage)
 	home = MainMenu.new()
 	game.hud.get_parent().add_child(home)
+	home.setup_coop(game)
 	home.configure_solo(game.menu)
 	home.practice_selected.connect(func(mode: int) -> void: opened.append(mode))
 	home.record = "Best   S   10:59   Tier 5"
@@ -54,13 +56,14 @@ func navigation() -> void:
 	home._main[0].pressed.emit()
 	home._start.pressed.emit()
 	home.show_main()
-	home._main[1].pressed.emit()
+	home._main[2].pressed.emit()
 	expect(home.choosing_mode, "Practice opens its modes")
 	home._modes[0].pressed.emit()
 	home._modes[1].pressed.emit()
 	expect(str(opened) == "[2, 0, 1]", "each row starts its mode %s" % str(opened))
 	home._modes[2].pressed.emit()
-	expect(not home.choosing_mode and home._selected == home._main[1], "Back returns to Practice")
+	expect(not home.choosing_mode and home._selected == home._main[2], "Back returns to Practice")
+	lobby()
 	game.home = home
 	for choice in 2:
 		home.format.select(choice)
@@ -90,8 +93,28 @@ func navigation() -> void:
 	game.apply_solo_choices()
 	expect(game.chosen_code == "", "an empty one is not")
 	home.show_main(true)
-	expect(home._selected == home._main[2], "closing settings returns to Settings")
+	expect(home._selected == home._main[3], "closing settings returns to Settings")
 	await process_frame
+
+# The page for playing together, up to an open session on this computer.
+func lobby() -> void:
+	home._main[1].pressed.emit()
+	var page := home.coop_page
+	expect(home.choosing_mode and page.visible and not home._solo.visible, "Co-op opens its page")
+	page.join_button.pressed.emit()
+	expect(page._note.text != "" and not game.coop.online, "joining needs an address")
+	page.weapon.select(1)
+	page.tier.select(2)
+	page._choose()
+	expect(game.starting_weapon == 1 and game.coop.wanted_tier == 2, "the page sets the gun and the tier")
+	expect(game.coop.host(ENetTransport.new("127.0.0.1", 30000 + OS.get_process_id() % 20000)) == OK, "hosting opens a session")
+	expect(page.start_button.visible and page._party.visible and not page.host_button.is_visible_in_tree(), "the host can start")
+	expect(page._seats[0].text == "You" and page._seats[1].text == "Open", "and sees who is in")
+	home.go_back()
+	expect(not game.coop.online and page.visible and page.host_button.is_visible_in_tree(), "Back closes the session")
+	home.go_back()
+	expect(home._selected == home._main[1] and not page.visible, "and then the page")
+	game.starting_weapon = 0 as Practice.Weapon.Kind
 
 func shot() -> void:
 	stage.enter()
@@ -107,6 +130,18 @@ func shot() -> void:
 		await process_frame
 		expect(Rect2(Vector2.ZERO, Vector2(window)).encloses(home._solo.get_global_rect()), "Solo fits %s" % window)
 		expect(home._solo.scale == Vector2.ONE and home.difficulty.scale == Vector2.ONE, "native Solo controls")
+		home._show_coop()
+		for inside: bool in [false, true]:
+			if inside:
+				for row: Control in [home.coop_page._entry, home.coop_page._address_row]:
+					row.hide()
+				home.coop_page._party.show()
+				home.coop_page._joining.show()
+				home.coop_page.say("Your address: 192.168.100.100  or  192.168.200.200\nOver the internet, forward UDP port 27641 to this computer and share your public address.")
+			for i in 3:
+				await process_frame
+			expect(Rect2(Vector2.ZERO, Vector2(window)).encloses(home.coop_page.get_global_rect()), "Co-op fits %s %s" % [window, home.coop_page.get_global_rect()])
+		expect(home.coop_page.scale == Vector2.ONE and home.coop_page.weapon.scale == Vector2.ONE, "native Co-op controls")
 		for page: bool in [false, true]:
 			if page:
 				home._show_practice()

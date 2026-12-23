@@ -14,6 +14,8 @@ var cancelled := false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# Every player's session needs the same path, so co-op messages find it.
+	play.name = "World"
 	add_child(play)
 	if Practice.MainMenu.developer_tools():
 		var viewer := PilotViewer.new(play)
@@ -28,6 +30,7 @@ func start_benchmark() -> void:
 	if run or not play.menu.visible:
 		return
 	play.menu.save()
+	play.coop.leave()
 	play.apply_settings()
 	# Keep the whole paused session alive, but detach its rendering, physics
 	# and input while a fresh copy of the arena uses the same viewport.

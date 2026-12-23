@@ -40,7 +40,7 @@ const BLAST_RADIUS := 5.5
 const BLAST_EDGE := .45
 # What an evolution turns a gun into. Each belongs to one gun.
 enum Form { NONE, RAIL, RUNAWAY, SLUG, DOUBLE, SWARM, PARTY_LINE, SINKHOLE, BREAK_CLAUSE }
-const SLUG_DAMAGE := 280
+const SLUG_DAMAGE := 250
 const SLUG_REACH := 3.0
 const MAX_PIERCED := 8
 const CAPACITY: Array[int] = [30, 8, 40, 8]
@@ -201,12 +201,12 @@ func set_form(next := Form.NONE) -> void:
 			cost = 3
 		Form.DOUBLE:
 			cadence = 1.25
-			power = 1.8
+			power = 2.1
 			cost = 2
 		Form.SWARM: power = 1.5
 		Form.SINKHOLE:
 			cadence = 1.3
-			power = 1.4
+			power = 1.7
 
 # Put rounds back without touching a reload in progress.
 func refund(count: int) -> void:

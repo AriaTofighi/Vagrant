@@ -3,7 +3,6 @@ extends "res://combat/enemy.gd"
 # Fast, low-HP "popcorn" swarmer. Runs freely in packs without taking
 # director elite tokens, spreads out on approach with a deterministic flank
 # offset, telegraphs a brief mandible flare, and hops into a quick pounce.
-const EnemyRig = preload("res://art/enemy_rig.gd")
 enum State { SWARM, WINDUP, POUNCE, RECOVER }
 
 const RUN_SPEED := 16.0
@@ -36,7 +35,6 @@ var leaping := false
 var _flank_angle := 0.0
 var _scuttle := 0.0
 var _rng := RandomNumberGenerator.new()
-var _rig: EnemyRig
 var _legs: Array[int] = []
 var _mandibles: Array[MeshInstance3D] = []
 var _mandible_mat: StandardMaterial3D

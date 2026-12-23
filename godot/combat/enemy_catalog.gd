@@ -11,9 +11,8 @@ const Enemy = preload("res://combat/enemy.gd")
 # heavy       Lower-pitched arrival sounds.
 # agent       A mini-boss. It leads its wave and never carries salvage.
 # arena_hp    Health in Wave Arena, when it differs from the script's.
-# hunt_hp     Health of an Agent in the hunt, where three share one run.
+# hunt_hp     Health of an Agent in the first Space of a hunt.
 # title       An Agent's name.
-# gains       What an Agent learns as the others fall, in order.
 const ENEMIES := {
 	"SKITTERER": {"script": preload("res://combat/enemies/skitterer.gd"), "drop_time": 0.90},
 	"WEAVER": {"script": preload("res://combat/enemies/weaver.gd"), "drop_time": 1.25, "flying": true},
@@ -22,17 +21,25 @@ const ENEMIES := {
 	# Wave Arena moves quickly, so its Wardens fall faster than in Free Practice.
 	"WARDEN": {"script": preload("res://combat/enemies/warden.gd"), "drop_time": 1.45, "heavy": true, "arena_hp": 800},
 	"CONSTABLE": {"script": preload("res://combat/enemies/constable.gd"), "drop_time": 2.6, "agent": true, "hunt_hp": 5200,
-		"title": "The Constable", "gains": ["Shockwave charge", "Riot burst"]},
+		"title": "The Constable"},
 	"WITNESS": {"script": preload("res://combat/enemies/witness.gd"), "drop_time": 2.6, "flying": true, "agent": true,
-		"hunt_hp": 3600, "title": "The Witness", "gains": ["Decoy beam", "Burning beam"]},
+		"hunt_hp": 3600, "title": "The Witness"},
 	"TURNKEY": {"script": preload("res://combat/enemies/turnkey.gd"), "drop_time": 2.6, "heavy": true, "agent": true,
-		"hunt_hp": 4800, "title": "The Turnkey", "gains": ["Ring of fire", "Mortar barrage"]},
+		"hunt_hp": 4800, "title": "The Turnkey"},
 	"RUNNER": {"script": preload("res://combat/enemies/runner.gd"), "drop_time": 2.6, "agent": true, "hunt_hp": 4600,
-		"title": "The Runner", "gains": ["Landing shockwave", "Double vault"]},
+		"title": "The Runner"},
 	"INFORMANT": {"script": preload("res://combat/enemies/informant.gd"), "drop_time": 2.6, "flying": true, "agent": true,
-		"hunt_hp": 3200, "title": "The Informant", "gains": ["Weaver call-in", "Long memory"]},
+		"hunt_hp": 3200, "title": "The Informant"},
 	"MAGISTRATE": {"script": preload("res://combat/enemies/magistrate.gd"), "drop_time": 2.6, "heavy": true, "agent": true,
-		"hunt_hp": 4600, "title": "The Magistrate", "gains": ["Walking barrage", "Scorched earth"]},
+		"hunt_hp": 4600, "title": "The Magistrate"},
+	"BAILIFF": {"script": preload("res://combat/enemies/bailiff.gd"), "drop_time": 2.6, "agent": true, "hunt_hp": 4800,
+		"title": "The Bailiff"},
+	"SURVEYOR": {"script": preload("res://combat/enemies/surveyor.gd"), "drop_time": 2.6, "flying": true, "agent": true,
+		"hunt_hp": 3400, "title": "The Surveyor"},
+	"LOCKSMITH": {"script": preload("res://combat/enemies/locksmith.gd"), "drop_time": 2.6, "heavy": true, "agent": true,
+		"hunt_hp": 4700, "title": "The Locksmith"},
+	"LANDLORD": {"script": preload("res://combat/enemies/landlord.gd"), "drop_time": 2.6, "heavy": true, "agent": true,
+		"hunt_hp": 15000, "title": "The Landlord"},
 }
 
 static func create(id: String) -> Enemy:
@@ -56,11 +63,6 @@ static func is_agent(id: String) -> bool:
 
 static func title(id: String) -> String:
 	return ENEMIES[id].get("title", id.capitalize())
-
-# The attack an Agent learns next, or nothing once it knows them all.
-static func next_gain(id: String, known: int) -> String:
-	var list: Array = ENEMIES[id].get("gains", [])
-	return list[known] if known < list.size() else ""
 
 static func hunt_hp(id: String) -> int:
 	return ENEMIES[id].get("hunt_hp", 0)
