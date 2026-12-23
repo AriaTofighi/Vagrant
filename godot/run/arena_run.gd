@@ -29,14 +29,25 @@ const CHAIN_WINDOW := 2.5
 const TRICK_ROUNDS: Array[float] = [0.30, 0.45, 0.60]
 const PAR_TIME := 720.0
 # The hunt is shorter and keeps its own records.
-const HUNT_SAVE := "user://hunt-v1.dat"
-const HUNT_PAR := 360.0
-const HUNT_CHAINS := 15.0
+const HUNT_SAVE := "user://hunt-v2.dat"
+const HUNT_PAR := 480.0
+const HUNT_CHAINS := 25.0
+# Loitering stands in for the second Space until Trespass is built.
+const SPACES := 2
 const AGENT_HEAL := 40
 const CACHE_HEAL := 60
 const DAMAGE_LIMIT := 300.0
 const CHAIN_GOAL := 30.0
-const SHIELD: Array[int] = [20, 35, 50]
+const SHIELD: Array[int] = [20, 35]
+# Third levels of the shared upgrades.
+const RAM_SPEED := 30.0
+const RAM_REACH := 2.6
+const RAM_DAMAGE := 160.0
+const RAM_REST := 0.5
+const REGEN := 3.0
+const DASH_TIME := 0.18
+const KICK_BLAST := 45.0
+const DEATH_PULL := 40.0
 const SHIELD_TIME := 3.0
 const SHIELD_COOLDOWN := 6.0
 const SLIPSTREAM_TIME := 2.0
@@ -50,6 +61,29 @@ const MAX_KICKS := 5
 # action, and within a budget of strikes per tick.
 const MAX_DEPTH := 4
 const STRIKES_PER_TICK := 40
+# Gun upgrades.
+const HEAT_TIME := 2.0
+const BARREL_KICK := 13.0
+const CLOSE_KILL := 8.0
+const BURN_TIME := 3.0
+const BURN_GAP := 0.5
+const FIRE := Color("ff8b3d")
+const LINK_TIME := 4.0
+const LINK_REACH := 30.0
+const LINK_SHARE := 0.3
+const MAX_LINKED := 4
+const FEE_TIME := 3.0
+const MAX_FEES := 10
+const POOL_TIME := 2.5
+const POOL_GAP := 0.25
+const POOL_RADIUS := 4.5
+const LAUNCH_REACH := 7.0
+
+# A patch of plasma left by a burst.
+class Pool:
+	var at := Vector3.ZERO
+	var left := 0.0
+	var next := 0.0
 
 class Blast:
 	var at := Vector3.ZERO
@@ -98,12 +132,36 @@ var _hot_kind := 0
 var _boom_left := 0.0
 var _was_fast := false
 var _wire_left := 0.0
+# Where the grapple line was hooked, until it lets go.
+var _wire_on := false
+var _wire_point := Vector3.ZERO
+var _dash_left := 0.0
+var _shielded := false
+var _regen := 0.0
+var _rammed: Dictionary[Enemy, float] = {}
 var _budget := STRIKES_PER_TICK
 var _charged: Dictionary[Enemy, float] = {}
 var _blasts: Array[Blast] = []
+# How far Runaway Fire has climbed, from 0 to 1.
+var heat := 0.0
+# Counts down from each shot, so the gap between two does not read as a pause.
+var _shooting := 0.0
+var _core_run := 0
+var _marks: Dictionary[Enemy, int] = {}
+var _burning: Dictionary[Enemy, float] = {}
+var _links: Dictionary[Enemy, float] = {}
+# Darts in each enemy, and the time until they drop out.
+var _fees: Dictionary[Enemy, Vector2] = {}
+var _pools: Array[Pool] = []
+var _burn_clock := 0.0
 var _offer_left := -1.0
-# A kill and a crate can each owe a choice at the same moment.
-var _offers_due := 0
+# Choices still owed, by the pool each draws from.
+var _owed: Array[Build.Pool] = []
+var space := 1
+# The Space is clear. Its choices come next, then the one after it.
+var _between := false
+# Developer tools changed this run, so it is never saved.
+var _tampered := false
 var _outro := -1.0
 var _boss_down := false
 var _low_said := false
@@ -144,6 +202,7 @@ func release() -> void:
 func begin() -> void:
 	last_killer = killer
 	build = Build.new()
+	build.gun = game.weapon.kind
 	record = {}
 	elapsed = 0.0
 	damage_taken = 0
@@ -168,10 +227,14 @@ func begin() -> void:
 	_was_fast = false
 	_wire_left = 0.0
 	_budget = STRIKES_PER_TICK
-	_charged.clear()
-	_blasts.clear()
+	_clear_effects()
+	heat = 0.0
+	_shooting = 0.0
+	_core_run = 0
 	_offer_left = -1.0
-	_offers_due = 0
+	_owed.clear()
+	space = 1
+	_between = false
 	_outro = -1.0
 	_boss_down = false
 	_low_said = false
@@ -184,11 +247,27 @@ func begin() -> void:
 	# Refill after applying the build without changing the player's selection.
 	game.weapon.reset(game.weapon.kind)
 	game.wave_spawner.run_seed = game.run_seed
+	if game.hunting:
+		game.wave_spawner.space = 1
 	game.wave_spawner.start(1, Arrival.COUNTDOWN_AT)
 	_arrival.prepare(game.model, game.player.global_position, game.cam, game.arena)
 	landlord.enabled = game.menu.taunts
 	landlord.begin(last_killer)
 	_open_offer()
+
+func _clear_effects() -> void:
+	_rammed.clear()
+	_wire_on = false
+	_dash_left = 0.0
+	_shielded = false
+	_regen = 0.0
+	_charged.clear()
+	_blasts.clear()
+	_marks.clear()
+	_burning.clear()
+	_links.clear()
+	_fees.clear()
+	_pools.clear()
 
 func _apply() -> void:
 	build.apply(game.motion, game.tune, game.weapon, game.player)
@@ -204,29 +283,53 @@ func advance_halted(cmd: Command) -> void:
 	if state == State.CHOOSING and cmd.choice > 0 and cmd.choice <= offer.size():
 		take(offer[cmd.choice - 1])
 		offer.clear()
-		state = State.FIGHTING
 		if game.wave_spawner.preparation_left > 0.0:
 			notice_left = 0.0
 			game.fx.audio.play_arrival("descent")
-		game.screen.close()
-		game.update_mouse()
+		_resume()
 
-func _owe_offer(delay: float) -> void:
-	_offers_due += 1
+func _owe_offer(delay: float, pool := Build.Pool.ANY) -> void:
+	_owed.append(pool)
 	if _offer_left <= 0.0:
 		_offer_left = delay
 
 func _open_offer() -> void:
-	_offers_due = maxi(0, _offers_due - 1)
-	_offer_left = 0.6 if _offers_due > 0 else -1.0
-	offer = build.offer(_rng)
+	var pool: Build.Pool = Build.Pool.ANY if _owed.is_empty() else _owed.pop_front()
+	_offer_left = 0.6 if not _owed.is_empty() and not _between else -1.0
+	offer = build.offer(_rng, pool)
 	if offer.is_empty():
-		state = State.FIGHTING
+		offer = build.offer(_rng)
+	if offer.is_empty():
+		_resume()
 		return
 	state = State.CHOOSING
 	game.fx.audio.rest()
 	game.screen.choose(offer, build)
 	game.update_mouse()
+
+# After a choice, show the next one owed, enter the next Space or fight on.
+func _resume() -> void:
+	if _between and not _owed.is_empty():
+		_open_offer()
+		return
+	state = State.FIGHTING
+	if _between:
+		_next_space()
+	game.screen.close()
+	game.update_mouse()
+
+func _next_space() -> void:
+	_between = false
+	space += 1
+	boss = null
+	_clear_effects()
+	shock.clear()
+	game.enter_space()
+	game.player.health = game.player.max_health
+	game.wave_spawner.space = space
+	game.wave_spawner.run_seed = hash([game.run_seed, space])
+	game.wave_spawner.start(1)
+	landlord.say("wave", true)
 
 func take(id: String) -> void:
 	build.add(id)
@@ -238,6 +341,53 @@ func take(id: String) -> void:
 	notice_left = 3.6
 	if game.wave_spawner.preparation_left <= 0.0:
 		game.fx.audio.play("equip", -10, &"Weapons", 1.18)
+
+# --- Developer tools -----------------------------------------------------
+
+func dev_level(id: String, change: int) -> void:
+	_tampered = true
+	build.set_level(id, build.level(id) + change)
+	_apply()
+
+func dev_clear() -> void:
+	_tampered = true
+	for id: String in build.upgrades.duplicate():
+		build.set_level(id, 0)
+	_apply()
+
+func dev(action: String) -> void:
+	if state != State.FIGHTING:
+		return
+	_tampered = true
+	var p = game.player
+	match action:
+		"offer":
+			if _offer_left < 0.0:
+				_owe_offer(0.01)
+		"refill":
+			p.health = p.max_health
+			p.hover_charge = 1.0
+			p.restore_dash()
+			game.weapon.load_rounds(1.0)
+		"kill", "clear":
+			_arrival.clear()
+			game.wave_spawner.skip_overview()
+			game.wave_spawner.preparation_left = 0.0
+			var doomed: Array[Enemy] = []
+			if not game.hunting:
+				doomed.assign(game.enemies)
+			elif action == "clear":
+				doomed.assign(game.wave_spawner.agents)
+			else:
+				# The one in the fight, or else the closest.
+				for agent: Enemy in game.wave_spawner.agents:
+					if doomed.is_empty() or (agent == boss and not agent.dormant) or (doomed[0] != boss
+							and agent.position.distance_to(p.position) < doomed[0].position.distance_to(p.position)):
+						doomed = [agent]
+			for enemy in doomed.duplicate():
+				if is_instance_valid(enemy) and enemy.hp > 0:
+					enemy.dormant = false
+					enemy.present_hit(false, enemy.damage(enemy.hp), game.fx)
 
 # --- Waves ---------------------------------------------------------------
 
@@ -310,12 +460,20 @@ func _agent_down(_agent: Enemy) -> void:
 	var left: Array[Enemy] = game.wave_spawner.agents
 	if left.is_empty():
 		_boss_down = true
-		_outro = OUTRO
-		landlord.say("win", true)
+		if space < SPACES:
+			_between = true
+			_owe_offer(OUTRO, Build.Pool.GUN)
+			_owe_offer(OUTRO, Build.Pool.BODY)
+			landlord.say("agent", true)
+		else:
+			_outro = OUTRO
+			landlord.say("win", true)
 		return
 	for other: Enemy in game.wave_spawner.engaged():
 		boss = other
-	_owe_offer(OFFER_DELAY)
+	# The first kill of a run evolves the gun, so the rest of it plays differently.
+	if build.evolution() == "" and not _owed.has(Build.Pool.GUN):
+		_owe_offer(OFFER_DELAY, Build.Pool.GUN)
 	landlord.say("last_agent" if left.size() == 1 else "agent", true)
 
 func _cache_opened(cache: Cache) -> void:
@@ -328,14 +486,17 @@ func _cache_opened(cache: Cache) -> void:
 		notice_detail = "Health and hover restored."
 		notice_left = 3.0
 		return
-	_owe_offer(0.35)
+	# Later crates finish what the first ones started.
+	_owe_offer(0.35, Build.Pool.OWNED if space > 1 else Build.Pool.ANY)
 	# One of the machines that answer the noise carries a piece.
 	game.wave_spawner.cargo.append_array(_salvage(1))
 
 # --- Fixed step ----------------------------------------------------------
 
 func before_move() -> void:
-	game.weapon.haste = 1.0 + build.pick("slipstream", [0.3, 0.45, 0.6]) if _slipstream > 0.0 else 1.0
+	var haste: float = 1.0 + build.pick("slipstream", [0.3, 0.45]) if _slipstream > 0.0 else 1.0
+	game.weapon.haste = haste * (1.0 + heat)
+	game.weapon.free = _slipstream > 0.0 and build.level("slipstream") > 2
 
 # Run after the normal camera follows the player so the last frame matches.
 func present_arrival(cmd: Command, dt: float) -> void:
@@ -360,6 +521,9 @@ func after_move(diving: bool, dt: float) -> void:
 	if _chain_left == 0.0:
 		chain = 0
 		_trick = ""
+	# Damage broke it. Running out of time does not count.
+	if _shielded and p.shield == 0 and p.shield_left > 0.0 and build.level("kinetic_plating") > 2:
+		_fuse(p.chest(), 9.0, 180.0, 0, 0.0)
 	p.shield_left = maxf(0.0, p.shield_left - dt)
 	if p.shield_left == 0.0:
 		p.shield = 0
@@ -370,20 +534,33 @@ func after_move(diving: bool, dt: float) -> void:
 	_budget = STRIKES_PER_TICK
 	_run_blasts(dt)
 	_fade_charges(dt)
+	_run_gun_effects(dt)
 	if build.has("backdraft") and p.dash_started and not p.dash_grounded:
-		blast(p.chest() - p.dash_direction * 1.5, build.pick("backdraft", [7.0, 8.5, 10.0]), build.pick("backdraft", [110, 165, 220]))
+		blast(p.chest() - p.dash_direction * 1.5, build.pick("backdraft", [7.0, 8.5]), build.pick("backdraft", [110, 165]))
+		if build.level("backdraft") > 2:
+			_dash_left = DASH_TIME
+	elif _dash_left > 0.0:
+		_dash_left -= dt
+		if _dash_left <= 0.0:
+			blast(p.chest(), 8.5, 165.0)
 	if build.has("hard_landing") and diving and p.landing_speed > 9.0:
-		blast(p.position + Vector3.UP * 0.4, build.pick("hard_landing", [9.0, 10.5, 12.0]), build.pick("hard_landing", [130, 195, 260]))
+		blast(p.position + Vector3.UP * 0.4, build.pick("hard_landing", [9.0, 10.5]), build.pick("hard_landing", [130, 195]))
+		if build.level("hard_landing") > 2:
+			_fuse(p.position + Vector3.UP * 0.4, 14.5, 100.0, 1, 0.16)
+			_fuse(p.position + Vector3.UP * 0.4, 19.0, 70.0, 1, 0.32)
 	_check_boom(dt)
 	_check_kicks()
 	_check_wire(dt)
+	_check_ram(dt)
+	_heal_over_time(dt)
 	whip = build.has("whiplash") and (whip or p.hook.timed_release)
 	if build.has("kinetic_plating") and p.slide_started and _shield_cooldown == 0.0 \
 			and p.velocity.slide(Vector3.UP).length() >= 20.0:
-		p.shield = SHIELD[build.level("kinetic_plating") - 1]
+		p.shield = int(build.pick("kinetic_plating", SHIELD))
 		p.shield_left = SHIELD_TIME
 		_shield_cooldown = SHIELD_COOLDOWN
 		game.fx.audio.play("anchor", -14, &"Movement", 0.8)
+	_shielded = p.shield > 0
 	shock.tick(dt)
 
 # Slingshots, wall skims and dive slides load the gun in your hands.
@@ -415,23 +592,42 @@ func before_shot() -> void:
 	var p = game.player
 	var amount := 1.0 + momentum.damage_bonus()
 	if build.has("no_fixed_address"):
-		amount += build.pick("no_fixed_address", [0.6, 0.9, 1.2]) * smoothstep(12.0, 38.0, p.velocity.length())
-	amount += build.pick("wall_tax", [0.2, 0.3, 0.4]) * kicks
+		amount += build.pick("no_fixed_address", [0.6, 0.9]) * smoothstep(12.0, 38.0, p.velocity.length())
+	amount += build.pick("wall_tax", [0.2, 0.3]) * kicks
 	if build.has("dead_air") and p.hovering:
-		amount *= build.pick("dead_air", [1.5, 1.75, 2.0])
+		amount *= build.pick("dead_air", [1.5, 1.75])
 	if build.has("last_call") and game.weapon.ammo * 4 <= game.weapon.capacity:
-		amount *= build.pick("last_call", [1.6, 1.9, 2.2])
+		amount *= build.pick("last_call", [1.6, 1.9])
 	if hot_rounds > 0 and _hot_kind == game.weapon.kind:
-		amount *= build.pick("trick_shot", [1.35, 1.55, 1.75])
+		amount *= build.pick("trick_shot", [1.35, 1.55])
 	if whip:
-		amount *= build.pick("whiplash", [2, 3, 4])
-	game.weapon.damage_scale = amount
+		amount *= build.pick("whiplash", [2, 3])
+	var gun: Weapon = game.weapon
+	gun.damage_scale = amount * gun.power
+	var stretch: float = build.pick("air_rights", [0.5, 0.75, 1.0]) if build.has("air_rights") and not p.is_on_floor() else 0.0
+	gun.reach = 1.0 + stretch
+	gun.choke = 1.0 / gun.reach
 
 # Every shot, including a miss, uses up what was loaded into it.
-func shot_fired() -> void:
+func shot_fired(shot: Weapon.Shot = null) -> void:
+	if shot:
+		shot.hot = hot_rounds > 0 and _hot_kind == game.weapon.kind
+		shot.explosive = (whip and build.level("whiplash") > 2) \
+			or (build.level("last_call") > 2 and game.weapon.ammo == 0)
 	whip = false
 	if _hot_kind == game.weapon.kind:
 		hot_rounds = maxi(0, hot_rounds - 1)
+	if not shot:
+		return
+	_shooting = 0.25
+	var p = game.player
+	if shot.form == Weapon.Form.DOUBLE and not p.is_on_floor():
+		p.velocity -= shot.heading * BARREL_KICK
+	if build.has("return_address") and shot.kind == Weapon.Kind.CARBINE and shot.hits.is_empty() and shot.impacts[0].hit:
+		var wall := shot.impacts[0]
+		var from := wall.point + wall.normal * 0.2
+		for enemy in nearest(from, 18.0, 1, []):
+			strike(enemy, game.tune.damage * shot.scale * build.pick("return_address", [0.5, 0.75, 1.0]), from)
 
 # What the next shot carries, for the HUD.
 func loaded() -> String:
@@ -440,6 +636,8 @@ func loaded() -> String:
 		parts.append("Whiplash")
 	if hot_rounds > 0 and _hot_kind == game.weapon.kind:
 		parts.append("Trick shot ×%d" % hot_rounds)
+	if heat > 0.05:
+		parts.append("Fire rate ×%.1f" % (1.0 + heat))
 	if kicks > 0:
 		parts.append("Wall tax ×%d" % kicks)
 	return "   ".join(parts)
@@ -459,7 +657,8 @@ func after_shot(shot: Weapon.Shot) -> void:
 	shots_hit += 1
 	if core:
 		core_hits += 1
-		momentum.core_hit([Momentum.CORE_CARBINE, Momentum.CORE_SHOTGUN, Momentum.CORE_LOCATOR, Momentum.CORE_SHOTGUN][shot.kind])
+		momentum.core_hit([Momentum.CORE_CARBINE, Momentum.CORE_SHOTGUN, Momentum.CORE_LOCATOR, Momentum.CORE_SHOTGUN][shot.kind] * game.weapon.cadence)
+		_pay_back(shot)
 	if game.player.hovering:
 		momentum.hover_hit()
 	for enemy in struck:
@@ -470,22 +669,165 @@ func after_shot(shot: Weapon.Shot) -> void:
 			_charged.erase(enemy)
 			game.fx.burst(from, Vector3.UP, Kit.GOLD, 8, true)
 			strike(enemy, dealt.raw * CHARGE_SHARE, game.player.chest(), 1, false)
+		_gun_hit(enemy, dealt, shot, struck)
 		if dealt.lethal:
 			_destroyed(enemy, 0)
 		if build.has("bank_shot"):
 			var seen := struck.duplicate()
 			var at := from
-			for bounce in build.level("bank_shot"):
+			for bounce in mini(2, build.level("bank_shot")):
 				var next := nearest(at, 14.0, 1, seen)
 				if next.is_empty():
 					break
 				strike(next[0], dealt.raw * 0.6, at)
 				seen.append(next[0])
 				at = center(next[0])
+			if build.level("bank_shot") > 2:
+				strike(enemy, dealt.raw * 0.6, at if at != from else game.player.chest())
 		if build.has("split_round"):
 			var forward: Vector3 = -game.cam.aim.z
-			for other in nearest(from, 18.0, 1 + build.level("split_round"), struck, forward):
+			var hit := nearest(from, 18.0, 1 + mini(2, build.level("split_round")), struck, forward)
+			var skip := struck + hit
+			for other in hit:
 				strike(other, dealt.raw * 0.35, from)
+				if other.hp <= 0 and build.level("split_round") > 2:
+					for next in nearest(center(other), 18.0, 3, skip):
+						strike(next, dealt.raw * 0.35, center(other))
+						skip.append(next)
+		if dealt.lethal and shot.hot and build.level("trick_shot") > 2:
+			hot_rounds += game.weapon.load_rounds(0.12)
+			_hot_kind = game.weapon.kind
+	if shot.explosive:
+		_fuse(center(struck[0]), 6.5, 130.0, 0, 0.0)
+
+# --- Gun upgrades --------------------------------------------------------
+
+func _pay_back(shot: Weapon.Shot) -> void:
+	if not build.has("paid_in_full") or shot.kind != Weapon.Kind.CARBINE:
+		return
+	var gun: Weapon = game.weapon
+	_core_run += 1
+	if build.level("paid_in_full") > 1 or _core_run % 2 == 0:
+		gun.refund(1)
+	if build.level("paid_in_full") > 2:
+		for victim: Target in shot.hits:
+			if victim is Enemy and shot.hits[victim].weak and shot.hits[victim].lethal:
+				gun.refund(ceili(gun.capacity / 3.0))
+
+func _gun_hit(enemy: Enemy, dealt: Weapon.Damage, shot: Weapon.Shot, struck: Array[Enemy]) -> void:
+	var from := center(enemy)
+	match shot.kind:
+		Weapon.Kind.CARBINE:
+			if build.has("marked"):
+				# A slow, heavy shot counts for as many as it replaces.
+				_marks[enemy] = _marks.get(enemy, 0) + maxi(1, roundi(game.weapon.cadence))
+				if _marks[enemy] >= int(build.pick("marked", [8, 6, 4])):
+					_marks[enemy] = 0
+					_fuse(from, 5.5, 110.0, 1, 0.05)
+		Weapon.Kind.SHOTGUN:
+			if build.has("heating_bill") and not dealt.lethal:
+				_burning[enemy] = BURN_TIME
+			if build.has("personal_space") and dealt.lethal and from.distance_to(game.player.chest()) <= CLOSE_KILL + enemy.marker_height * 0.3:
+				game.weapon.refund(1 + build.level("personal_space"))
+		Weapon.Kind.LOCATOR:
+			_dart_hit(enemy, dealt, shot, struck)
+
+func _dart_hit(enemy: Enemy, dealt: Weapon.Damage, shot: Weapon.Shot, struck: Array[Enemy]) -> void:
+	var from := center(enemy)
+	if build.has("late_fees") and not dealt.lethal:
+		var owed: Vector2 = _fees.get(enemy, Vector2.ZERO)
+		_fees[enemy] = Vector2(minf(owed.x + 1.0, MAX_FEES), FEE_TIME)
+		if owed.x > 0.0 and _budget > 0:
+			_deal(enemy, dealt.raw * owed.x * build.pick("late_fees", [0.04, 0.06, 0.08]), shot.heading, 1, false)
+	if shot.form == Weapon.Form.PARTY_LINE:
+		var others := _links.keys().filter(func(other: Enemy) -> bool:
+			return other != enemy and other.hp > 0 and center(other).distance_to(from) <= LINK_REACH)
+		for other: Enemy in others.slice(0, MAX_LINKED):
+			strike(other, dealt.raw * LINK_SHARE, from)
+		if not dealt.lethal and enemy.hp > 0:
+			_links[enemy] = LINK_TIME
+	if build.has("forwarding") and dealt.lethal:
+		var next := nearest(from, 40.0, build.level("forwarding"), struck)
+		for i in next.size():
+			game.rounds.fork(shot, from, from.direction_to(center(next[i])), i + 1)
+
+# A Blaster orb went off, on something or in the open.
+func orb_burst(shot: Weapon.Shot, at: Vector3) -> void:
+	var p = game.player
+	if shot.form == Weapon.Form.BREAK_CLAUSE:
+		for i in 4:
+			var out := Vector3.RIGHT.rotated(Vector3.UP, TAU * (i + 0.5) / 4.0)
+			_fuse(at + out * 4.0 + Vector3.UP * 0.5, 4.5, 50.0, 1, 0.16 + 0.05 * i)
+	if build.has("afterglow"):
+		var pool := Pool.new()
+		pool.at = at
+		pool.left = POOL_TIME
+		_pools.append(pool)
+	if build.has("raise_the_roof"):
+		var away: Vector3 = p.chest() - at
+		if away.length() < LAUNCH_REACH and Kit.ray(game.get_world_3d().direct_space_state, at, p.chest(), Weapon.COVER).is_empty():
+			var push := (away.normalized() + Vector3.UP * 0.7).normalized()
+			p.velocity.y = maxf(p.velocity.y, 0.0)
+			p.velocity += push * build.pick("raise_the_roof", [26, 31, 36]) * (1.0 - 0.4 * away.length() / LAUNCH_REACH)
+
+func _knock() -> void:
+	if not build.has("knock_knock") or game.weapon.kind != Weapon.Kind.LOCATOR:
+		return
+	var source := Weapon.Shot.new()
+	source.shooter_id = game.player.entity_id
+	source.number = game.weapon.shots
+	source.scale = game.weapon.damage_scale
+	source.weak_multiplier = game.tune.weak_multiplier
+	source.front_multiplier = game.tune.front_multiplier
+	var from: Vector3 = game.player.chest()
+	var amount := 3 + 3 * build.level("knock_knock")
+	var near := nearest(from, 40.0, amount, [])
+	for i in amount if not near.is_empty() else 0:
+		game.rounds.fork(source, from, from.direction_to(center(near[i % near.size()])), i)
+
+func _run_gun_effects(dt: float) -> void:
+	_shooting = maxf(0.0, _shooting - dt)
+	if game.weapon.form == Weapon.Form.RUNAWAY and not game.weapon.reloading:
+		var moving: bool = game.player.velocity.length() > Momentum.SLOW
+		heat = move_toward(heat, 1.0 if _shooting > 0.0 and moving else 0.0, dt / HEAT_TIME)
+	for enemy: Enemy in _marks.keys():
+		if enemy.hp <= 0:
+			_marks.erase(enemy)
+	for enemy: Enemy in _links.keys():
+		_links[enemy] -= dt
+		if _links[enemy] <= 0.0 or enemy.hp <= 0:
+			_links.erase(enemy)
+	for enemy: Enemy in _fees.keys():
+		_fees[enemy] -= Vector2(0, dt)
+		if _fees[enemy].y <= 0.0 or enemy.hp <= 0:
+			_fees.erase(enemy)
+	_run_fires(dt)
+	for pool in _pools.duplicate():
+		pool.left -= dt
+		pool.next -= dt
+		if pool.next <= 0.0:
+			pool.next += POOL_GAP
+			shock.ring(pool.at, POOL_RADIUS)
+			for enemy: Enemy in game.enemies.duplicate():
+				if enemy.hp > 0 and _budget > 0 and center(enemy).distance_to(pool.at) <= POOL_RADIUS + enemy.marker_height * 0.3:
+					_deal(enemy, build.pick("afterglow", [9, 14, 19]), Vector3.ZERO, 1, false)
+		if pool.left <= 0.0:
+			_pools.erase(pool)
+
+func _run_fires(dt: float) -> void:
+	_burn_clock += dt
+	var due := _burn_clock >= BURN_GAP
+	if due:
+		_burn_clock = 0.0
+	for enemy: Enemy in _burning.keys():
+		if not _burning.has(enemy):
+			continue
+		_burning[enemy] -= dt
+		if _burning[enemy] <= 0.0 or enemy.hp <= 0:
+			_burning.erase(enemy)
+		elif due and _budget > 0:
+			game.fx.burst(center(enemy), Vector3.UP, FIRE, 5, true)
+			_deal(enemy, build.pick("heating_bill", [18, 28, 38]), Vector3.ZERO, 1, false)
 
 # --- Upgrade triggers ----------------------------------------------------
 
@@ -494,27 +836,42 @@ func _check_boom(dt: float) -> void:
 	var p = game.player
 	var fast: bool = p.velocity.length() >= BOOM_SPEED
 	# Crossing the line sets it off, so cruising above it does not repeat it.
-	if build.has("sonic_boom") and fast and not _was_fast and _boom_left == 0.0:
+	# At the top level it does, which is the reward for holding the speed.
+	if build.has("sonic_boom") and fast and _boom_left == 0.0 and (not _was_fast or build.level("sonic_boom") > 2):
 		_boom_left = build.pick("sonic_boom", [3.0, 3.0, 1.5])
-		blast(p.chest(), build.pick("sonic_boom", [9.0, 11.0, 11.0]), build.pick("sonic_boom", [90, 150, 150]))
+		blast(p.chest(), build.pick("sonic_boom", [9.0, 11.0]), build.pick("sonic_boom", [90, 150]))
 	_was_fast = fast
 
 func _check_kicks() -> void:
 	var p = game.player
 	if p.is_on_floor():
+		if kicks > 0 and build.level("wall_tax") > 2:
+			blast(p.position + Vector3.UP * 0.4, 7.0 + kicks, KICK_BLAST * kicks)
 		kicks = 0
 	if p.jump_number != Walker.Jump.WALL:
 		return
+	_knock()
 	if build.has("wall_tax"):
 		kicks = mini(MAX_KICKS, kicks + 1)
 	if build.has("rebound"):
 		var from: Vector3 = p.chest()
-		for enemy in nearest(from, 18.0, 3, []):
-			strike(enemy, build.pick("rebound", [60, 90, 120]), from)
+		var shocked := nearest(from, 18.0, 3, [])
+		var skip := shocked.duplicate()
+		for enemy in shocked:
+			strike(enemy, build.pick("rebound", [60, 90]), from)
+			if build.level("rebound") > 2:
+				for next in nearest(center(enemy), 18.0, 1, skip):
+					strike(next, 90, center(enemy))
+					skip.append(next)
 
 func _check_wire(dt: float) -> void:
 	var hook = game.player.hook
 	_wire_left = maxf(0.0, _wire_left - dt)
+	if _wire_on and not hook.active and build.level("live_wire") > 2:
+		blast(_wire_point, 9.0, 120.0)
+	_wire_on = hook.active
+	if hook.active:
+		_wire_point = hook.point
 	if not build.has("live_wire") or not hook.active or _wire_left > 0.0:
 		return
 	var from: Vector3 = game.player.chest()
@@ -524,7 +881,34 @@ func _check_wire(dt: float) -> void:
 		var near := Geometry3D.get_closest_point_to_segment(center(enemy), from, hook.point)
 		if near.distance_to(center(enemy)) <= WIRE_REACH + enemy.marker_height * 0.3:
 			_wire_left = WIRE_GAP
-			strike(enemy, build.pick("live_wire", [30, 50, 70]), near)
+			strike(enemy, build.pick("live_wire", [30, 50]), near)
+
+# At full tilt, anything small in the way comes apart.
+func _check_ram(dt: float) -> void:
+	for enemy: Enemy in _rammed.keys():
+		_rammed[enemy] -= dt
+		if _rammed[enemy] <= 0.0 or enemy.hp <= 0:
+			_rammed.erase(enemy)
+	var p = game.player
+	if build.level("no_fixed_address") < 3 or p.velocity.length() < RAM_SPEED:
+		return
+	for enemy: Enemy in game.enemies.duplicate():
+		if enemy.hp <= 0 or not enemy.is_fodder or _rammed.has(enemy) or _budget <= 0:
+			continue
+		if center(enemy).distance_to(p.chest()) <= RAM_REACH + enemy.marker_height * 0.3:
+			_rammed[enemy] = RAM_REST
+			game.fx.audio.spatial("blast", center(enemy), -16, &"Weapons", 1.5)
+			_deal(enemy, RAM_DAMAGE, p.velocity.normalized(), 0, true)
+
+func _heal_over_time(dt: float) -> void:
+	var p = game.player
+	if build.level("adrenaline") < 2 or momentum.value < 0.95 or p.health <= 0 or p.health >= p.max_health \
+			or _nearest_distance() > Momentum.ENGAGED:
+		return
+	_regen += REGEN * dt
+	if _regen >= 1.0:
+		_regen -= 1.0
+		p.health += 1
 
 func _fade_charges(dt: float) -> void:
 	for enemy: Enemy in _charged.keys():
@@ -535,12 +919,23 @@ func _fade_charges(dt: float) -> void:
 # Something died to the player. depth counts the steps since their own action.
 func _destroyed(enemy: Enemy, depth: int) -> void:
 	_charged.erase(enemy)
+	if _burning.has(enemy):
+		_burning.erase(enemy)
+		if build.level("heating_bill") > 2:
+			for other in nearest(center(enemy), 9.0, 3, [enemy]):
+				_burning[other] = BURN_TIME
 	if build.has("clean_getaway"):
 		game.player.restore_dash()
 		game.player.add_hover_charge(0.08)
+	if build.level("dead_air") > 2 and game.player.hovering:
+		game.player.add_hover_charge(0.35)
 	if build.has("chain_reaction") and depth < MAX_DEPTH:
+		var pull := build.level("chain_reaction") > 2
+		if pull:
+			for other in nearest(center(enemy), 11.0, 6, [enemy]):
+				other.drag(center(enemy) - center(other), DEATH_PULL)
 		# A short fuse lets a chain travel instead of landing all at once.
-		_fuse(center(enemy), build.pick("chain_reaction", [6.5, 7.5, 8.5]), build.pick("chain_reaction", [70, 105, 140]), depth + 1, 0.09)
+		_fuse(center(enemy), build.pick("chain_reaction", [6.5, 7.5]), build.pick("chain_reaction", [70, 105]), depth + 1, 0.22 if pull else 0.09)
 
 func _fuse(at: Vector3, radius: float, amount: float, depth: int, delay: float, echo := false) -> void:
 	var next := Blast.new()
@@ -565,6 +960,8 @@ func after_combat(dt: float) -> void:
 	if _boss_down:
 		_boss_down = false
 		game.wave_spawner.dismiss(game.fx)
+		# Everything these were tracking has just been removed.
+		_clear_effects()
 		game.projectiles.clear()
 		game.hazards.clear()
 	if state != State.FIGHTING:
@@ -661,7 +1058,7 @@ func core_ratio() -> float:
 
 # Practice aids make a run easier, so they never count towards a record.
 func assisted() -> bool:
-	return game.menu.immortal or game.menu.unlimited or game.menu.unlimited_hover
+	return _tampered or game.menu.immortal or game.menu.unlimited or game.menu.unlimited_hover
 
 func _finish(result: State) -> void:
 	state = result

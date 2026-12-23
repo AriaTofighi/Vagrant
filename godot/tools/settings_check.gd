@@ -32,6 +32,8 @@ func begin() -> void:
 	game.set_process_input(false)
 	menu = game.menu
 	await layout()
+	await dev_page()
+	shared_theme()
 	values()
 	keys()
 	finished = true
@@ -50,6 +52,32 @@ func layout() -> void:
 					menu.tabs.current_tab = tab
 					await settle()
 					measure("%s mode %d tab %d" % [window, mode, tab], window)
+
+# The Dev page only fills in during a run, so lay it out with a build too.
+func dev_page() -> void:
+	var build := Pause.Build.new()
+	expect(Pause.DISPLAY.has_char("−".unicode_at(0)), "the font has a minus sign")
+	menu.tabs.current_tab = menu.tabs.get_tab_count() - 1
+	for window in SIZES:
+		root.size = window
+		for gun in 4:
+			build.gun = gun as Pause.Weapon.Kind
+			menu.show_dev(build)
+			await settle()
+			measure("%s dev page, gun %d" % [window, gun], window)
+	menu.show_dev(null)
+
+# The main menu borrows this theme, so a resize has to reach it too.
+func shared_theme() -> void:
+	var borrowed := menu.theme
+	var sizes: Array[int] = []
+	for window: Vector2i in [Vector2i(1280, 720), Vector2i(2560, 1440)]:
+		root.size = window
+		menu.size = window
+		menu._layout()
+		sizes.append(borrowed.get_font_size("font_size", "TabBar"))
+	expect(menu.theme == borrowed and sizes[1] > sizes[0], "a borrowed theme follows a resize %s" % [sizes])
+	expect(borrowed.get_type_variation_base("Primary") == &"Button" and borrowed.default_font == Pause.TEXT, "and keeps its fonts and variations")
 
 func measure(tag: String, window: Vector2i) -> void:
 	var screen := Rect2(Vector2.ZERO, window)

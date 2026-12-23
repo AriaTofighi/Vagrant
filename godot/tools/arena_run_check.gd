@@ -13,7 +13,7 @@ const Target = preload("res://combat/target.gd")
 const Constable = preload("res://combat/enemies/constable.gd")
 const DT := 1.0 / 120.0
 # Each test runs to completion, so a script error cannot look like a pass.
-const TESTS := ["offers", "seeds", "air_attacks", "tricks", "momentum", "falloff", "weapon_lock", "passives", "triggers", "shots", "levels", "combos", "salvage",
+const TESTS := ["offers", "seeds", "air_attacks", "tricks", "momentum", "falloff", "weapon_lock", "passives", "triggers", "shots", "levels", "top_levels", "combos", "salvage",
 	"constable", "win", "loss", "cleanup"]
 
 var game: Practice
@@ -426,7 +426,9 @@ func test_levels() -> void:
 					seen[id] = seen.get(id, 0) + 1
 				if Build.family(id) == "Blasts":
 					blasts[owned] += 1
-	expect(seen.size() == Build.UPGRADES.size(), "every upgrade can appear")
+	# Every shared upgrade and the mods for this gun, but no evolution.
+	var drawn := Build.UPGRADES.keys().filter(func(id: String) -> bool: return build.fits(id) and not Build.FORMS.has(id))
+	expect(seen.size() == drawn.size() and seen.has_all(drawn), "every upgrade that fits can appear")
 	expect(seen["backdraft"] > seen["chain_reaction"] and seen["chain_reaction"] > seen["aftershock"], "rarity orders the odds")
 	expect(blasts[1] > blasts[0] * 1.3, "owned families come up more (%d, %d)" % blasts)
 	await quiet_run()
@@ -445,6 +447,242 @@ func test_levels() -> void:
 func scale_now() -> float:
 	game.run.before_shot()
 	return game.weapon.damage_scale
+
+func give_top(id: String) -> void:
+	for i in Build.top_level(id):
+		give(id)
+
+func bare() -> void:
+	await quiet_run()
+	clear_enemies()
+	hold(Vector3(0, 30, 40))
+	game.player.velocity = Vector3.ZERO
+	game.player.jump_number = game.player.Jump.NONE
+
+func lost(enemy: Enemy) -> int:
+	return enemy.maximum - enemy.hp
+
+# The third level of a shared upgrade adds something the second did not do.
+func test_top_levels() -> void:
+	var p := game.player
+	await bare()
+	var run := game.run
+	give_top("no_fixed_address")
+	var small := spawn("SKITTERER", Vector3(0, 29.5, 38.5))
+	var big := spawn("WARDEN", Vector3(0, 29, 38))
+	await physics_frame
+	p.velocity = Vector3(0, 0, -25)
+	run._check_ram(DT)
+	expect(lost(small) == 0, "ramming needs speed")
+	p.velocity = Vector3(0, 0, -34)
+	run._check_ram(DT)
+	expect(lost(small) > 0 and lost(big) == 0, "No Fixed Address smashes small enemies only (%d, %d)" % [lost(small), lost(big)])
+
+	await bare()
+	give_top("slipstream")
+	p.hook.timed_release = true
+	run = game.run
+	run.after_move(false, DT)
+	p.hook.timed_release = false
+	run.before_move()
+	expect(game.weapon.free, "Slipstream shots are free")
+	run._slipstream = 0.0
+	run.before_move()
+	expect(not game.weapon.free, "until it ends")
+
+	await bare()
+	run = game.run
+	give_top("kinetic_plating")
+	var target := spawn("WEAVER", Vector3(0, 30, 36))
+	await physics_frame
+	p.shield = 35
+	p.shield_left = 2.0
+	run.after_move(false, DT)
+	p.protection = 0.0
+	p.take_damage(40)
+	run.after_move(false, DT)
+	run.after_move(false, DT)
+	expect(lost(target) > 0, "Kinetic Plating explodes when it breaks")
+	var before := lost(target)
+	p.shield = 35
+	p.shield_left = DT * 1.5
+	for i in 4:
+		run.after_move(false, DT)
+	expect(lost(target) == before, "but not when it runs out")
+
+	await bare()
+	run = game.run
+	give_top("adrenaline")
+	p.health = 50
+	run.momentum.value = 1.0
+	for i in 130:
+		run._heal_over_time(DT)
+	expect(p.health == 50, "Adrenaline does not heal without a fight")
+	spawn("WEAVER", Vector3(0, 30, 30))
+	for i in 130:
+		run._heal_over_time(DT)
+	expect(p.health == 53, "Adrenaline heals at full Momentum (%d)" % p.health)
+
+	await bare()
+	run = game.run
+	give_top("sonic_boom")
+	target = spawn("WARDEN", Vector3(0, 29, 36))
+	await physics_frame
+	p.velocity = Vector3(0, 0, -36)
+	run._check_boom(DT)
+	before = lost(target)
+	run._budget = run.STRIKES_PER_TICK
+	run._check_boom(1.5)
+	expect(before > 0 and lost(target) > before, "Sonic Boom repeats while fast")
+
+	# Shots that go off when they hit, from a timed release or the last round.
+	for id in ["whiplash", "last_call"]:
+		await bare()
+		run = game.run
+		give_top(id)
+		target = spawn("WARDEN", Vector3(0, 29, 30))
+		var near := spawn("WEAVER", Vector3(3, 30, 30))
+		await physics_frame
+		run.whip = id == "whiplash"
+		if id == "last_call":
+			game.weapon._magazines[0] = 0
+		var shot := shot_at(target, 50.0, false)
+		run.shot_fired(shot)
+		expect(shot.explosive and not run.whip, id + " arms the shot")
+		run.after_shot(shot)
+		run._run_blasts(DT)
+		expect(lost(near) > 0, id + " explodes on a hit")
+		game.weapon._magazines[0] = 20
+		shot = shot_at(target, 50.0, false)
+		run.shot_fired(shot)
+		expect(not shot.explosive, id + " arms only that shot")
+
+	await bare()
+	run = game.run
+	give_top("trick_shot")
+	target = spawn("SKITTERER", Vector3(0, 29, 30))
+	game.weapon._magazines[0] = 10
+	run.hot_rounds = 3
+	run._hot_kind = 0
+	var fatal := shot_at(target, 500.0, false)
+	run.shot_fired(fatal)
+	fatal.hits[target as Target].lethal = target.damage(500)
+	run.after_shot(fatal)
+	expect(fatal.hot and run.hot_rounds > 3 and game.weapon.ammo > 10, "Trick Shot kills load more trick rounds (%d)" % run.hot_rounds)
+
+	await bare()
+	run = game.run
+	give_top("rebound")
+	var line: Array[Enemy] = []
+	hold(Vector3(12, 20, 40))
+	for i in 4:
+		line.append(spawn("WEAVER", Vector3(12 + i * 4.0, 20, 34)))
+	await physics_frame
+	p.jump_number = p.Jump.WALL
+	run._check_kicks()
+	p.jump_number = p.Jump.NONE
+	expect(line.all(func(each: Enemy) -> bool: return lost(each) > 0), "Rebound jumps past the first three %s, budget %d" % [line.map(lost), run._budget])
+
+	await bare()
+	run = game.run
+	give_top("wall_tax")
+	hold(Vector3(0, 0.02, 0))
+	for i in 60:
+		await step()
+		if p.is_on_floor():
+			break
+	target = spawn("WARDEN", p.position + Vector3(4, 0, 0))
+	await physics_frame
+	run.kicks = 4
+	run._check_kicks()
+	before = lost(target)
+	run._check_kicks()
+	expect(before > 0 and run.kicks == 0 and lost(target) == before, "Wall Tax pays out once on landing (%d, floor %s, kicks %d, budget %d)" % [before, p.is_on_floor(), run.kicks, run._budget])
+
+	await bare()
+	run = game.run
+	give_top("backdraft")
+	for i in 3:
+		await step()
+	p.restore_dash()
+	var dash := Command.new()
+	dash.dash_pressed = true
+	await step(dash)
+	expect(p.dash_started and not p.dash_grounded, "an air dash starts")
+	target = spawn("WARDEN", p.position + Vector3(0, -1, -3))
+	for i in 40:
+		target.position = p.position + Vector3(0, -1, -3)
+		await step()
+	expect(lost(target) > 0, "Backdraft goes off again where the dash ends")
+
+	await bare()
+	run = game.run
+	give_top("hard_landing")
+	hold(Vector3(0, 12, 0))
+	target = spawn("WARDEN", Vector3(15, 0.02, 0))
+	for i in 220:
+		var dive := Command.new()
+		dive.slide_pressed = i == 0
+		dive.slide_held = i < 100
+		target.position = Vector3(15, 0.02, 0)
+		await step(dive)
+	expect(lost(target) > 0, "Hard Landing reaches 15 m with its later shockwaves")
+
+	await bare()
+	run = game.run
+	give_top("chain_reaction")
+	target = spawn("SKITTERER", Vector3(0, 0.02, 0))
+	small = spawn("SKITTERER", Vector3(9, 0.02, 0))
+	await physics_frame
+	target.damage(500)
+	run._destroyed(target, 0)
+	expect(small._shove.x < -10.0, "Chain Reaction drags others in (%.0f)" % small._shove.x)
+
+	await bare()
+	run = game.run
+	give_top("split_round")
+	game.cam.yaw = 0.0
+	game.cam.pitch = 0.0
+	game.cam.place()
+	target = spawn("WARDEN", Vector3(0, 28, 30))
+	small = spawn("WEAVER", Vector3(0, 30, 24))
+	small.hp = 5
+	var side := spawn("WEAVER", Vector3(14, 30, 23))
+	await physics_frame
+	run.after_shot(shot_at(target, 100.0, false))
+	expect(small.hp <= 0 and lost(side) == 35, "Split Round splits again from a kill (%d)" % lost(side))
+
+	await bare()
+	run = game.run
+	give_top("bank_shot")
+	target = spawn("WARDEN", Vector3(0, 28, 30))
+	await physics_frame
+	run.after_shot(shot_at(target, 100.0, false))
+	expect(lost(target) == 60, "Bank Shot comes back to a lone enemy (%d)" % lost(target))
+
+	await bare()
+	run = game.run
+	give_top("dead_air")
+	target = spawn("SKITTERER", Vector3(0, 0.02, 0))
+	p.hover_charge = 0.2
+	p.mode = p.Mode.HOVER
+	run._destroyed(target, 0)
+	p.mode = p.Mode.AIR
+	expect(p.hover_charge > 0.5, "Dead Air refills on a kill (%.2f)" % p.hover_charge)
+
+	await bare()
+	run = game.run
+	give_top("live_wire")
+	target = spawn("WARDEN", Vector3(0, 28, 30))
+	await physics_frame
+	run._wire_on = true
+	run._wire_point = Vector3(0, 30, 26)
+	run._check_wire(DT)
+	before = lost(target)
+	run._check_wire(DT)
+	expect(before > 0 and lost(target) == before, "Live Wire goes off once on release")
+	clear_enemies()
+	finished += 1
 
 func test_combos() -> void:
 	await quiet_run()

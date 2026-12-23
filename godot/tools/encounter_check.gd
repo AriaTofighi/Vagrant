@@ -36,6 +36,8 @@ func begin() -> void:
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.set_process_input(false)
+	# The HUD redraws every frame. Other checks cover it, and this one runs long.
+	game.hud.set_process(false)
 	await physics_frame
 	await run()
 	expect(finished, "check ran to completion")

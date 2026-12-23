@@ -1,17 +1,27 @@
 extends "res://combat/wave_spawner.gd"
 
-# Three Agents, all present from the start and killed in any order. Each death
-# teaches the survivors one new attack. Regular machines only add pressure, so
-# they keep arriving and never have to be cleared. Standing still is an offence.
+# Three Agents, killed in any order. One is always after the player. Each death
+# teaches the survivors one new attack and brings a bigger crowd. Regular
+# machines only add pressure, so they never have to be cleared. Standing still is an offence.
 const Districts = preload("res://combat/districts.gd")
 const Cache = preload("res://combat/cache.gd")
 const Constable = preload("res://combat/enemies/constable.gd")
 const AGENTS: Array[String] = ["CONSTABLE", "WITNESS", "TURNKEY"]
 # Regular machines at once, by how many Agents have fallen.
-const CROWD: Array[int] = [4, 6, 8, 8]
+const CROWD: Array[int] = [6, 9, 12, 12]
+# Larger machines at once, and the odds that the next arrival is one.
+const LARGE: Array[int] = [0, 1, 2, 2]
+const LARGE_ODDS: Array[float] = [0.06, 0.10, 0.15, 0.15]
+const HEAVIES: Array[String] = ["STRIDER", "KESTREL", "WARDEN"]
+# Each Space after the first adds this many to the crowd, and one larger machine.
+const SPACE_CROWD := 4
+# Share of an Agent's full health in each Space. The first is over quickly, before
+# there is much of a build to fight with.
+const AGENT_HEALTH: Array[float] = [0.55, 0.8]
 const NOTICE_RANGE := 36.0
-# With no Agent in the fight for this long, the closest comes looking.
-const PATIENCE := 45.0
+# With no Agent in the fight, the closest one attacks after this head start. It
+# is long enough to run towards a different one first.
+const PATIENCE := 6.0
 const LOITER_SPEED := 3.5
 const LOITER_TIME := 4.0
 const LOITER_REPEAT := 7.0
@@ -23,6 +33,8 @@ signal caught
 var districts: Districts
 var agents: Array[Enemy] = []
 var fallen := 0
+# Set by the run before start(). Later Spaces begin with more attacks.
+var space := 1
 # Seconds the player has stood around. Caught at LOITER_TIME.
 var idle := 0.0
 var exposed := false
@@ -65,10 +77,13 @@ func _ready() -> void:
 func start(_initial_wave := 1, overview_seconds := 0.0) -> void:
 	super(1, overview_seconds)
 	theme = "Loitering"
-	districts.reset()
+	districts.reset(run_seed)
 	for id in AGENTS:
 		var agent: Enemy = spawn_callback.call(id, districts.posts[id])
 		agent.dormant = true
+		agent.gains = space - 1
+		agent.maximum = roundi(agent.maximum * AGENT_HEALTH[mini(space, AGENT_HEALTH.size()) - 1])
+		agent.hp = agent.maximum
 		agent.facing = (-agent.position).slide(Vector3.UP).normalized()
 		agent.rotation.y = atan2(-agent.facing.x, -agent.facing.z)
 		if agent is Constable:
@@ -107,7 +122,7 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 	# An empty queue would end the wave, so keep one machine waiting.
 	if _queue.is_empty():
 		_queue.append(_next_machine())
-	max_alive = agents.size() + CROWD[mini(fallen, CROWD.size() - 1)] + _alarm
+	max_alive = agents.size() + CROWD[fallen] + SPACE_CROWD * (space - 1) + _alarm
 	super(dt, players, fx, yaw)
 	if not active or preparation_left > 0.0:
 		return
@@ -126,14 +141,23 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 			cache.open()
 			if cache.kind == Cache.Kind.UPGRADE:
 				# Two larger machines answer the noise.
-				_send(["STRIDER", "KESTREL", "WARDEN"], 2)
+				_send(HEAVIES, 2)
 			cache_opened.emit(cache)
 
 func _next_machine() -> String:
 	var roll := _rng.randf()
-	if fallen > 0 and roll < 0.07 * fallen:
-		return ["STRIDER", "KESTREL", "WARDEN"][_rng.randi_range(0, 2)]
+	if roll < LARGE_ODDS[fallen] and _large_count() < LARGE[fallen] + space - 1:
+		return HEAVIES[_rng.randi_range(0, HEAVIES.size() - 1)]
 	return "WEAVER" if roll > 0.72 else "SKITTERER"
+
+func _large_count() -> int:
+	var count := 0
+	for enemy in live_enemies:
+		if is_instance_valid(enemy) and enemy.hp > 0 and HEAVIES.has(enemy.archetype):
+			count += 1
+	for slot in _pending:
+		count += int(slot.active and HEAVIES.has(slot.archetype))
+	return count
 
 func _send(kinds: Array, amount: int) -> void:
 	for i in amount:

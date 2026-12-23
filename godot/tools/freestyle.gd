@@ -8,7 +8,7 @@ const Weapon = preload("res://combat/weapon.gd")
 const Command = preload("res://player/command.gd")
 const Route = preload("res://tools/freestyle_route.gd")
 const HZ := 120
-const ACTIONS := ["jump", "jump_held", "sprint", "dash_pressed", "walk", "auto_hop",
+const ACTIONS := ["jump", "jump_held", "sprint", "dash_pressed", "auto_hop",
 	"hook", "hook_pressed", "fire", "fire_pressed", "reload_pressed", "slide_pressed", "slide_held",
 	"hover", "hover_pressed"]
 
@@ -68,7 +68,7 @@ func _initialize() -> void:
 			printerr("Use a new output directory for each run.")
 			quit(2)
 			return
-	header = {"format": 5, "build": args[3], "course": "Practice", "route": "Traversal & Combat",
+	header = {"format": 6, "build": args[3], "course": "Practice", "route": "Traversal & Combat",
 		"physics_hz": HZ, "render_cap": cap, "mode": mode, "platform": OS.get_name()}
 	call_deferred("begin")
 
@@ -77,7 +77,7 @@ func load_commands(path: String) -> bool:
 	if not data is Dictionary or not data.get("header") is Dictionary:
 		return false
 	var version := int(data.header.get("format", 0))
-	if version != 5 or data.header.get("physics_hz") != HZ:
+	if version != 6 or data.header.get("physics_hz") != HZ:
 		return false
 	var recorded_actions: Variant = data.header.get("actions")
 	if not recorded_actions is Array or recorded_actions.size() > ACTIONS.size():

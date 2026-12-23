@@ -33,11 +33,14 @@ func build(arena) -> void:
 	# Nothing drops in on top of the new walls.
 	arena.ground_spawn_points.assign(arena.ground_spawn_points.filter(_clear))
 
-func reset() -> void:
+# One upgrade crate for each visit, on a different climb each time.
+func reset(variation := 0) -> void:
 	for block in barriers:
 		block.reset()
+	var prizes := caches.filter(func(cache: Cache) -> bool: return cache.kind == Cache.Kind.UPGRADE)
+	var chosen: Cache = prizes[posmod(hash([variation, 53]), prizes.size())]
 	for cache in caches:
-		cache.reset()
+		cache.reset(cache == chosen or cache.kind == Cache.Kind.HEALTH)
 
 func _clear(at: Vector3) -> bool:
 	for block: AABB in _arena.chase_obstacles:

@@ -81,7 +81,7 @@ func _ready() -> void:
 	_layout()
 
 static func developer_tools() -> bool:
-	return OS.is_debug_build() or "--dev-tools" in OS.get_cmdline_user_args()
+	return Pause.developer_tools()
 
 # Shade the menu side and let the shot open up toward the Wanderer.
 func _build_shade() -> void:

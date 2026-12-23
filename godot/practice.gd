@@ -52,6 +52,9 @@ var _choice := 0
 var range_root := Node3D.new()
 var _pad_homes: Array[Vector3] = []
 
+# Shortcuts for the Dev page of the pause menu, in debug builds.
+const DEV_KEYS := {KEY_F1: "offer", KEY_F2: "refill", KEY_F4: "kill", KEY_F10: "clear"}
+
 signal shot_fired(shot: Weapon.Shot)
 
 var tune: Setup = Defaults.duplicate()
@@ -156,6 +159,7 @@ func _ready() -> void:
 	overlay.add_child(menu)
 	menu.build(tune, motion, controls, load_saved_settings)
 	menu.resume.connect(close_settings)
+	menu.dev_requested.connect(use_dev_tool)
 	menu.main_menu_requested.connect(close_settings.bind(true))
 	Input.use_accumulated_input = false
 	get_window().min_size = Vector2i(900, 580)
@@ -474,7 +478,23 @@ func open_settings() -> void:
 		home.hide()
 	hud.hide()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	menu.show_dev(run.build if run and not at_home else null)
 	menu.open(at_home)
+
+# Level changes show in the open menu. Everything else needs the fight running.
+func use_dev_tool(action: String, id := "", change := 0) -> void:
+	if not run or not Pause.developer_tools():
+		return
+	match action:
+		"level": run.dev_level(id, change)
+		"empty": run.dev_clear()
+		_:
+			if menu.visible:
+				close_settings()
+			if run:
+				run.dev(action)
+			return
+	menu.show_dev(run.build)
 
 func close_settings(to_main := false) -> void:
 	menu.save()
@@ -603,6 +623,10 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		cam.look(event.screen_relative, tune)
 		return
+	if run and event is InputEventKey and event.pressed and not event.echo and DEV_KEYS.has(event.keycode) \
+			and Pause.developer_tools() and not controls.bindings.values().has(event.keycode):
+		use_dev_tool(DEV_KEYS[event.keycode])
+		return
 	match controls.sample(event):
 		"Reset": reset_requested = true
 		"Diagnostics": hud.diagnostics = not hud.diagnostics
@@ -667,6 +691,23 @@ func reset() -> void:
 	player.protection = 0.5
 	hud.hurt = 0.0
 	update_mouse()
+
+# Carry the same player, health and build into the next Space of a run.
+func enter_space() -> void:
+	player.reset()
+	player.position = arena.spawn_transform().origin
+	player.reset_physics_interpolation()
+	reset_targets()
+	rounds.clear()
+	hud.clear_tech()
+	controls.clear()
+	weapon.clear_requests()
+	reset_view()
+	model.stride = 0.0
+	pose_local(0.0, false)
+	model.reset_physics_interpolation()
+	cam.reset_physics_interpolation()
+	player.protection = 0.5
 
 func reset_view() -> void:
 	cam.reset(player.position)
@@ -804,6 +845,10 @@ func step_local(cmd: Command, dt: float) -> void:
 			fx.audio.clear()
 		fx.audio.play("slingshot" if trial.finished else "anchor", -17, &"Movement", 1.12)
 	fx.advance_tracers(dt, cam.global_position)
+	# Let a swarm go with the trigger, or when the gun has nothing more to add.
+	var gathering := cmd.fire and not weapon.reloading and weapon.ammo > 0
+	if rounds.carry(player.chest(), Transform3D(cam.aim, cam.global_position), gathering, weapon.focus) > 0:
+		fx.audio.play("release", -9, &"Weapons", 1.5)
 	rounds.tick(dt, targets, cam.global_position)
 	fire_weapon(cmd, dt)
 	hud.track_hover(dt)
@@ -899,7 +944,7 @@ func present_movement(cmd: Command, dt: float) -> void:
 	if step:
 		fx.audio.play("step", -18 if player.sprinting else -23)
 	var contact := model.sole_center(foot) if step else player.global_position
-	fx.dust.contact(player, contact, player.sliding, step and not cmd.walk, dt)
+	fx.dust.contact(player, contact, player.sliding, step, dt)
 	var descent := -player.get_position_delta().y if player.wall_distance > 0.0 else 0.0
 	if descent > 0.0:
 		fx.dust.scrape(model.wall_sole(), player.kick_normal, descent)
@@ -943,7 +988,7 @@ func fire_weapon(cmd: Command, dt: float) -> void:
 	if shot.launched:
 		rounds.launch(shot, -cam.aim.z)
 		if run:
-			run.shot_fired()
+			run.shot_fired(shot)
 		shot_fired.emit(shot)
 		present_launch(shot)
 		return
@@ -952,7 +997,7 @@ func fire_weapon(cmd: Command, dt: float) -> void:
 			(victim as Enemy).shove(-cam.aim.z, shot.hits[victim].raw)
 	weapon.apply_damage(shot)
 	if run:
-		run.shot_fired()
+		run.shot_fired(shot)
 	reward_hits(shot)
 	shot_fired.emit(shot)
 	present_shot(shot)
@@ -970,6 +1015,8 @@ func _round_landed(shot: Weapon.Shot, origin: Vector3) -> void:
 	reward_hits(shot)
 	present_hits(shot)
 	if blaster:
+		if run:
+			run.orb_burst(shot, origin)
 		fx.audio.spatial("burst", origin, -3, &"Impacts")
 		fx.burst(origin, Vector3.UP, ORB_CHIPS, 18, true)
 		cam.shake(.5 * (1.0 - smoothstep(4.0, 45.0, origin.distance_to(player.position))))

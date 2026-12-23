@@ -1,6 +1,37 @@
 # Vagrant roadmap
 
-This is the plan for the full game. Anything marked **working name** or **proposal** is still open. Numbers are starting points for playtests.
+This is the only plan for the game. Anything marked **working name** or **proposal** is still open. Numbers are starting points for playtests.
+
+## Where we are
+
+**Loitering is playable from start to finish.** You pick a gun and an upgrade, evolve the gun at your first Agent kill, clear the Space, choose two more upgrades, then hunt three again. Loitering stands in for the second Space until Trespass exists.
+
+| | Step | Why |
+| --- | --- | --- |
+| **Now** | Playtest the hunt, the gun upgrades and the reworked shared ones | Everything below builds on this being fun |
+| **Next 1** | Grapple onto flying enemies | It gives the hook a role in combat |
+| **Next 2** | Build Trespass | A real second Space, with its own three Agents |
+| **Then** | Contracts, unlocks and Clearance Tiers | Reasons to start another run |
+| **Later** | Breaking In, Resisting, Eviction and the Landlord | The full run |
+| **Last** | Online co-op | It needs a finished game to share |
+
+New models for the Skitterer and Weaver, music that follows the fight, and controller support can fit in between.
+
+### Settled
+
+- **Movement:** you always run. Hover has its own key, which you can hold or toggle. There is no walk and no zoom.
+- **Weapons:** one gun for the whole run, chosen before it starts. The four are the Carbine, Shotgun, Locator and Blaster.
+- **The loop:** three Agents, with a crowd that grows after each kill. One Space stays short, because a run has several.
+- **Upgrades:** one at the very start of a run, your gun's evolution at the first Agent kill, then two between Spaces. Upgrades you own come up more often, so builds reach their top levels.
+- **Difficulty:** the first Space is short, with weaker Agents and a smaller crowd. Later Spaces build from there.
+- **Upgrade cards:** symbols first and few words.
+
+### Dropped
+
+- Surges, patrols and last stands. They made the loop harder to follow.
+- Automatic hover, zoom and walking.
+- Upgrade pods, elite ambush terminals and salvage swapping inside a Space. Apart from the evolution and crates, choices happen between Spaces.
+- The Volt Bolter and Breach Driver. The Locator and Blaster fill those roles.
 
 ## The pitch
 
@@ -10,24 +41,27 @@ Vagrant is a low-poly 3D roguelike and a movement shooter. You swing, dash and d
 
 ## A run
 
-> **Hunt three Agents in any order, taking salvage from each → choose one of three upgrades → pick your next contract → enter the next Space**
+> **Hunt three Agents in any order, taking salvage from each → choose an upgrade for your gun and one for everything else → pick your next contract → enter the next Space**
 
 A full run has five Spaces and should take 20–30 minutes. Each Space is named after a charge against you, and the charges get more serious.
 
+The name of each Space is also its rule (proposal).
+
 | # | Space | What it asks of you (proposal) |
 | --- | --- | --- |
-| 1 | **Loitering** | Learn the hunt. A central bowl, terraced climbs, high grapple routes and Agents who open their attacks one at a time. |
-| 2 | **Trespass** | Cross ground that someone is watching. Long sightlines, with a hidden route underneath. |
-| 3 | **Breaking In** | Go down. Terraces around a deep shaft, with fights above and below you. |
-| 4 | **Resisting** | Hold your nerve. Tight routes, moving cover and the hardest mix of Agents. |
-| 5 | **Eviction** | Face the Landlord. |
+| 1 | **Loitering** | Learn the hunt, and keep moving. A central bowl, terraced climbs, high grapple routes, and company for anyone who stands still. |
+| 2 | **Trespass** | Cross ground that someone is watching. Being seen in the open helps Agents aim, and a fast route runs underneath. |
+| 3 | **Breaking In** | Go down. Three rings around a deep shaft, and each Agent you kill opens the way further in. |
+| 4 | **Resisting** | Hold your nerve. Walls and gates move during the fight, with tight routes and the hardest mix of Agents. |
+| 5 | **Eviction** | Face the Landlord, who uses the rules of the first four Spaces against you. |
 
 ### Agents
 
 Agents are the mini-bosses. Each of the first four Spaces has three, all present from the start.
 
 - **They are named elites.** Each Agent is a larger version of an enemy you already know, with its own silhouette and extra attacks. Loitering teaches you the basics.
-- **Survivors get stronger.** Each kill gives the Agents still standing one new attack. The one you leave for last is the hardest, so the order is a real decision.
+- **There is always one after you.** If no Agent is fighting you, the closest attacks within seconds. Run towards another to choose it instead.
+- **Survivors get stronger.** Each kill gives the Agents still standing one new attack and brings a bigger crowd. The one you leave for last is the hardest, so the order is a real decision.
 - **You see it coming.** The HUD shows the salvage each Agent carries and the attack it will gain if you leave it standing.
 - **Only Agents count.** Regular enemies add pressure, but you never have to hunt down stragglers to finish a Space.
 
@@ -44,11 +78,11 @@ The first six Agents, two for each enemy type:
 
 ### Upgrades
 
-Your build grows in two ways. By the time you reach the Landlord, you have **17 pieces**: 5 upgrades and 12 pieces of salvage.
+Your build grows in two ways. By the time you reach the Landlord, you have **22 pieces**: 10 upgrades and 12 pieces of salvage. An optional crate in each Space can add one more upgrade. From the second Space on, it raises one you own.
 
 | | Upgrades | Salvage |
 | --- | --- | --- |
-| **When** | One at the start of a run, then one after each of the first four Spaces | Every time you kill an Agent in the first four Spaces |
+| **When** | One at the start of a run, your gun's evolution at the first Agent kill, then one for your gun and one for everything else after each of the first four Spaces | Every time you kill an Agent in the first four Spaces |
 | **How** | The game pauses and you choose one of three | You take it instantly, with no pause or menu |
 | **What** | Changes how you move or aim | A small boost that supports your build. Copies stack. |
 
@@ -56,33 +90,11 @@ Your build grows in two ways. By the time you reach the Landlord, you have **17 
 
 Neither kind gives a flat damage bonus such as "+10% damage".
 
-The first ten upgrades. [build.gd](godot/run/build.gd) holds all 21 as built. Chain Reaction now makes enemies explode when they die:
+[build.gd](godot/run/build.gd) holds every upgrade and piece of salvage. The [README](README.md) lists what each gun can get.
 
-| Upgrade (working name) | Effect |
-| --- | --- |
-| **Slipstream** | A well-timed grapple release gives 30% fire rate for 2 seconds. |
-| **No Fixed Address** | Your damage rises with your speed. |
-| **Second Wind** | Carry a second air dash. |
-| **Hard Landing** | Landing a dive sends out a shockwave. |
-| **Backdraft** | An air dash leaves an explosion behind you. |
-| **Kinetic Plating** | Starting a slide above 20 m/s gives a short shield. |
-| **Dead Air** | Shots hit harder while you hover, but hover drains twice as fast. |
-| **Bank Shot** | Shots bounce to a second visible enemy for 60% damage. |
-| **Chain Reaction** | Core hits arc to up to three nearby enemies. |
-| **Split Round** | A direct hit throws two fragments forward. |
-
-The first eight pieces of salvage (proposal):
-
-| Salvage (working name) | Effect |
-| --- | --- |
-| **Long Line** | The grapple reaches further. |
-| **Deep Pockets** | Both weapons hold more rounds. |
-| **Quick Hands** | Reload faster. |
-| **Spare Tank** | Hover lasts longer. |
-| **Greased Soles** | Slides hold their speed for longer. |
-| **Fresh Legs** | The ground dash recharges faster. |
-| **Loose Rounds** | Movement tricks load more of the magazine. |
-| **Thick Coat** | Raises your maximum health. |
+- **21 shared upgrades** in five families: Speed, Tricks, Blasts, Shots and Shock. Most have three levels, and many set each other off.
+- **5 for each gun:** two evolutions, of which you keep one, and three upgrades that mix with the shared ones.
+- **8 kinds of salvage,** which stack.
 
 ### Contracts
 
@@ -113,8 +125,8 @@ They react to what you do:
 
 Death ends the run. You keep new **options**, never permanent power:
 
-- New upgrades, salvage, weapons and Agents join the pool.
-- Clearing a run unlocks the next Clearance Tier. Tiers 0–5 already exist for Practice.
+- New upgrades, salvage, weapons and Agents join the pool. Some come from feats, such as holding full Momentum (proposal).
+- Clearing a run unlocks the next Clearance Tier. Tiers 0–5 exist, but every tier can be picked from the start for now.
 - Best times and ranks are saved.
 
 ## Milestones
@@ -132,7 +144,7 @@ Each milestone ends with something playable. Move on when its question has a goo
 - [x] Loitering, Free Practice and Traversal Trial
 - [ ] Finish the open checks listed in the [README](README.md#open-work-for-milestone-1)
 
-### 2 · Loitering run — built, ready to playtest
+### 2 · Ten-wave run — built, replaced by the hunt
 
 **Do upgrades make you want one more run?** Loitering is the first playable Space. The ten-wave run uses its basin, terraces and wall-jump lanes.
 
@@ -145,11 +157,10 @@ Each milestone ends with something playable. Move on when its question has a goo
 - [x] Add a first set of Landlord taunts as text.
 - [x] End on a boss wave with the first Agent, The Constable.
 - [x] Add a results screen with time, rank and build. Connect the existing rank and save code.
-- [ ] Playtest it. Tune the waves, upgrades and boss from what you find.
 
-**Done when** players can say how an upgrade changed the way they moved, and start another run without being asked.
+Its lessons now live in the hunt, so it gets no more tuning.
 
-### 3 · Loitering agent hunt — built, ready to playtest
+### 3 · Loitering agent hunt — playtest now
 
 **Is hunting three Agents fun in one Space?**
 
@@ -161,6 +172,12 @@ Each milestone ends with something playable. Move on when its question has a goo
 - [x] Grow the upgrades to 21, with families, rarities, levels and effects that set each other off.
 - [x] Add weight to hits and kills: knockback, stagger, wreckage, camera shake and a brief hold on the pose of anything you hit.
 - [x] Reward the climbs with crates, and send company to anyone who stands still.
+- [x] Simplify the loop. Bigger crowds after each kill, one crate, and choices between Spaces. Loitering stands in for the second Space.
+- [x] Give each gun its own upgrades: two evolutions, offered at the first Agent kill, and three more in the pool.
+- [x] Rework the weaker shared upgrades, so their top level changes how you play.
+- [ ] Let the grapple pull you to flying enemies. Decide from playtests whether staggered Agents count too.
+- [ ] Give the Skitterer and Weaver sculpted models like the larger machines.
+- [ ] Add music that builds with speed and danger, without burying attack warnings.
 - [ ] Playtest it with people who have not seen it. Tune Agent health, the crowd and the upgrade odds. Do not start Trespass until they replay it unprompted.
 
 **Done when** all six kill orders work and players choose different first targets for a reason they can explain.
@@ -169,11 +186,12 @@ Each milestone ends with something playable. Move on when its question has a goo
 
 **Does a run hold together?** Loitering, then Trespass.
 
-- [ ] Build Trespass and the second set of three Agents.
-- [ ] Add the upgrade choice and contracts between Spaces.
-- [ ] Carry the build across Spaces, and clear it on restart.
-- [ ] Unlock new options between runs.
+- [x] Add the upgrade choices between Spaces, and carry the build across them.
+- [ ] Build Trespass, with The Runner, The Informant and The Magistrate.
+- [ ] Add contracts between Spaces.
+- [ ] Unlock new options between runs, and lock each Clearance Tier until you clear the one below it.
 - [ ] Use a run seed so the same run can be replayed.
+- [ ] Support controllers.
 
 **Done when** two runs in a row feel different.
 
@@ -208,8 +226,8 @@ Keep earlier milestones ready for this. Gameplay runs on fixed 120 Hz steps from
 
 ## Open questions
 
-- **Is 17 the right number?** Five upgrades and 12 pieces of salvage is a first guess. Loitering will show whether builds come together too slowly or get lost in the noise.
+- **Is 22 the right number?** Ten upgrades and 12 pieces of salvage is a first guess. Loitering will show whether builds come together too slowly or get lost in the noise.
 - **What is the Landlord fight?** One boss with three phases, or a boss backed by two Agents?
-- **Can you grapple enemies?** It could give the hook a role in combat, but it is a big change. Try it in Loitering before deciding.
+- **Should the ten-wave run stay?** It still appears under Solo. Removing it would leave one clear way to play, and less to maintain.
 - **Does the vagrant answer back?** The Landlord talks. The vagrant could stay silent or reply.
 - **Names.** The Agents, upgrades and salvage have working names. Keep them for now and revisit them during playtests.

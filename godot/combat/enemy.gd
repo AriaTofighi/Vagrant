@@ -153,6 +153,14 @@ func shove(direction: Vector3, amount: float) -> void:
 		_stagger = STAGGER_TIME
 		_stagger_rest = STAGGER_REST
 
+# Pulled along by something, for as long as this is called. Small machines lose
+# their footing, and Agents hold firm.
+func drag(toward: Vector3, speed: float) -> void:
+	if hp > 0 and not agent:
+		if is_fodder:
+			_stagger = maxf(_stagger, 0.05)
+		_shove = (toward if flying else toward.slide(Vector3.UP)).normalized() * speed
+
 func grade() -> int:
 	return Effects.Wreckage.Grade.AGENT if agent else (Effects.Wreckage.Grade.LIGHT if is_fodder else Effects.Wreckage.Grade.HEAVY)
 

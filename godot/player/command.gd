@@ -12,7 +12,6 @@ var jump := false # Press edge, including a tap between ticks.
 var jump_held := false
 var sprint := false
 var dash_pressed := false
-var walk := false
 var auto_hop := false
 var slide_pressed := false
 var slide_held := false

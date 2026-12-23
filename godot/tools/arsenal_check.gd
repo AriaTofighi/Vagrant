@@ -31,6 +31,8 @@ func begin() -> void:
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.set_process_input(false)
+	# The HUD redraws every frame. Other checks cover it, and this one runs long.
+	game.hud.set_process(false)
 	game.rounds.landed.connect(func(shot: Weapon.Shot, _at: Vector3) -> void: landed.append(shot))
 	await physics_frame
 	# Name tests after -- to run only those.
@@ -131,7 +133,7 @@ func test_selection() -> void:
 			game.step_local(Command.new(), DT)
 			await physics_frame
 		expect(gun.kind == pad.kind, "%s pad" % Weapon.NAMES[pad.kind])
-	for profile: PackedVector2Array in [game.hud._locator, game.hud._blaster]:
+	for profile: PackedVector2Array in [preload("res://ui/gun_outlines.gd").locator, preload("res://ui/gun_outlines.gd").blaster]:
 		expect(not Geometry2D.triangulate_polygon(profile).is_empty(), "the HUD icon can be drawn")
 	finished += 1
 

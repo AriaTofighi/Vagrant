@@ -8,7 +8,7 @@ const Kit = preload("res://art/kit.gd")
 const START := Vector3(0, 4.02, 8)
 const HEIGHT := 1.85
 const LOW_HEIGHT := 1.10
-const WALK_SPEED := 6.0
+const LOW_SPEED := 6.0
 const MANTLE_REACH := 1.65
 const MIN_MANTLE_SPEED := 10.0
 const MAX_MANTLE_LIFT := 18.0
@@ -270,8 +270,8 @@ func slide_velocity(flat: Vector3, wish: Vector3, motion: Motion, dt: float) -> 
 	if wish.is_zero_approx():
 		return flat
 	# Keep enough control to crawl clear if the slide stops under a beam.
-	if speed <= WALK_SPEED:
-		return flat.move_toward(wish * WALK_SPEED, motion.slide_steering * dt)
+	if speed <= LOW_SPEED:
+		return flat.move_toward(wish * LOW_SPEED, motion.slide_steering * dt)
 	# Bank across the current path without adding speed. Pull back to brake.
 	var heading := flat / speed
 	var turn := wish.slide(heading) * motion.slide_steering * dt
@@ -630,10 +630,10 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		mode = Mode.HOVER
 	elif mode == Mode.HOVER:
 		mode = Mode.DASH if dash_time > 0.0 else (Mode.DIVE if diving else Mode.AIR)
-	sprinting = grounded and cmd.sprint and not low and not cmd.walk and not wish.is_zero_approx()
+	sprinting = grounded and cmd.sprint and not low and not wish.is_zero_approx()
 	var speed := motion.sprint_speed if sprinting else motion.run_speed
-	if cmd.walk or low:
-		speed = WALK_SPEED
+	if low:
+		speed = LOW_SPEED
 	var dash_exit := maxf(motion.sprint_speed, motion.dash_carry_speed)
 	var flat := Vector3(velocity.x, 0, velocity.z)
 	_track_hops(grounded, dt)

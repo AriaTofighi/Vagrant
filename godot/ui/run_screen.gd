@@ -7,9 +7,39 @@ const Kit = preload("res://art/kit.gd")
 const HEADING = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
 const BODY = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
 const Build = preload("res://run/build.gd")
+const Symbol = preload("res://ui/upgrade_symbol.gd")
 const MUTED := Color("bdc3cc")
+const CARD := Vector2(310, 430)
+# Cards rise into place one after another, and the selected one stands proud.
+const DEAL_GAP := 0.07
+const DEAL_TIME := 0.24
+const DEAL_RISE := 28.0
+const LIFT := 12.0
 # Ignore input briefly so a held trigger cannot choose for the player.
 const GUARD := 0.45
+
+# One mark per level: owned, about to be gained, or still to come.
+class Pips extends Control:
+	var owned := 0
+	var top := 1
+	var tint := Color.WHITE
+
+	func _process(_dt: float) -> void:
+		if is_visible_in_tree():
+			queue_redraw()
+
+	func _draw() -> void:
+		var wide := size.y * 2.4
+		var gap := size.y * 0.7
+		var left := roundf((size.x - top * wide - (top - 1) * gap) * 0.5)
+		for i in top:
+			var bar := Rect2(Vector2(left + i * (wide + gap), 0), Vector2(wide, size.y))
+			if i < owned:
+				draw_rect(bar, tint)
+			elif i == owned:
+				draw_rect(bar, Color(Kit.GOLD, 0.65 + 0.35 * sin(Time.get_ticks_msec() * 0.006)))
+			else:
+				draw_rect(bar, Color("33435c"))
 
 signal picked(index: int)
 signal retry
@@ -19,6 +49,10 @@ var choosing := false
 var _guard := 0.0
 var _selected := 0
 var _cards: Array[Button] = []
+var _families: Array[String] = []
+var _lifts: Array[float] = []
+var _owned: Dictionary[String, Control] = {}
+var _age := 0.0
 var _rebuild: Callable
 var _unit := 1.0
 
@@ -34,6 +68,17 @@ func _ready() -> void:
 
 func _process(dt: float) -> void:
 	_guard = maxf(0.0, _guard - dt)
+	if choosing and visible:
+		_age += dt
+		_place_cards(dt)
+
+# Whole pixels only, so the text stays sharp while a card moves.
+func _place_cards(dt: float) -> void:
+	for i in _cards.size():
+		var dealt := smoothstep(0.0, DEAL_TIME, _age - i * DEAL_GAP)
+		_lifts[i] = move_toward(_lifts[i], 1.0 if i == _selected else 0.0, dt * 9.0)
+		_cards[i].position.y = roundf(((1.0 - dealt) * DEAL_RISE - _lifts[i] * LIFT) * _unit)
+		_cards[i].modulate.a = dealt
 
 func close() -> void:
 	choosing = false
@@ -47,6 +92,7 @@ func choose(offer: Array[String], build: Build) -> void:
 	choosing = true
 	_guard = GUARD
 	_selected = 0
+	_age = 0.0
 	_rebuild = _build_choice.bind(offer.duplicate(), build)
 	show()
 	_rebuild.call()
@@ -78,16 +124,23 @@ func _select(index: int) -> void:
 	for i in _cards.size():
 		var on := i == index
 		for state in ["normal", "hover", "pressed"]:
-			_cards[i].add_theme_stylebox_override(state, _panel(on))
+			_cards[i].add_theme_stylebox_override(state, _panel(on, Symbol.tint(_families[i])))
+	# Light up what the build already has of this type.
+	for family in _owned:
+		_owned[family].modulate.a = 1.0 if family == _families[index] else 0.4
 
 func _px(points: float) -> int:
 	return maxi(1, roundi(points * _unit))
 
-func _panel(active: bool) -> StyleBoxFlat:
+func _panel(active: bool, tint: Color) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
-	box.bg_color = Color("1d2a40") if active else Color("121c2df2")
-	box.border_color = Kit.GOLD if active else Color("33435c")
-	box.border_width_top = _px(5)
+	box.bg_color = Color("1d2a40") if active else Color("121c2d")
+	box.border_color = tint if active else Color("2a3950")
+	box.set_border_width_all(_px(3 if active else 2))
+	box.set_corner_radius_all(_px(10))
+	if active:
+		box.shadow_color = Color(tint, 0.22)
+		box.shadow_size = _px(16)
 	return box
 
 func _text(parent: Control, words: String, points: float, tint := Kit.WHITE, bold := false) -> Label:
@@ -105,6 +158,9 @@ func _column(width: float) -> VBoxContainer:
 		remove_child(child)
 		child.queue_free()
 	_cards.clear()
+	_families.clear()
+	_lifts.clear()
+	_owned.clear()
 	_unit = maxf(0.7, minf(size.x / 1440.0, size.y / 810.0))
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -120,52 +176,100 @@ func _gap(parent: Control, points: float) -> void:
 	space.custom_minimum_size.y = points * _unit
 	parent.add_child(space)
 
+# The cards explain themselves: symbol and colour for the type, rim for the
+# rarity, marks for the level.
 func _build_choice(offer: Array[String], build: Build) -> void:
-	var column := _column(1080)
-	_text(column, "CHOOSE AN UPGRADE", 40, Kit.WHITE, true)
-	_text(column, "You keep it for the rest of the run.", 20, MUTED)
-	_gap(column, 12)
+	var column := _column(0)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", _px(20))
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", _px(26))
 	column.add_child(row)
 	for i in offer.size():
+		_families.append(Build.family(offer[i]))
+		_lifts.append(0.0)
+		# The row lays out the slot. The card moves freely inside it.
+		var slot := Control.new()
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot.custom_minimum_size = (CARD * _unit).round()
+		row.add_child(slot)
 		var card := Button.new()
 		card.focus_mode = Control.FOCUS_NONE
-		card.custom_minimum_size = Vector2(346, 268) * _unit
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(card)
-		var margin := MarginContainer.new()
-		margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		for side in ["left", "right", "top", "bottom"]:
-			margin.add_theme_constant_override("margin_" + side, _px(24))
-		card.add_child(margin)
-		var body := VBoxContainer.new()
-		body.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		body.add_theme_constant_override("separation", _px(10))
-		margin.add_child(body)
-		var rarity := Build.rarity(offer[i])
-		var heading := HBoxContainer.new()
-		heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		body.add_child(heading)
-		var number := _text(heading, str(i + 1), 22, Kit.GOLD, true)
-		number.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_text(heading, "%s  ·  %s" % [rarity, Build.family(offer[i])], 17,
-			Kit.GOLD if rarity == "Legendary" else (Kit.WHITE if rarity == "Rare" else MUTED))
-		_text(body, Build.title(offer[i]), 27, Kit.WHITE, true)
-		var owned := build.level(offer[i])
-		if owned > 0:
-			_text(body, "Level %d to %d" % [owned, owned + 1], 18, Kit.GOLD)
-		var detail := _text(body, Build.detail(offer[i], owned + 1), 19, Color("d5dbe5"))
-		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		detail.custom_minimum_size.x = 290 * _unit
+		card.size = slot.custom_minimum_size
+		slot.add_child(card)
+		_fill_card(card, i, offer[i], build.level(offer[i]))
 		card.pressed.connect(_pick.bind(i))
 		card.mouse_entered.connect(_select.bind(i))
 		_cards.append(card)
+	_gap(column, 14)
+	_build_families(column, build)
 	_select(mini(_selected, _cards.size() - 1))
-	if build.pieces() > 0:
-		_gap(column, 8)
-		_build_list(column, build)
+	_place_cards(0.0)
+
+func _fill_card(card: Button, index: int, id: String, owned: int) -> void:
+	var margin := MarginContainer.new()
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, _px(22))
+	card.add_child(margin)
+	var body := VBoxContainer.new()
+	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body.add_theme_constant_override("separation", _px(10))
+	margin.add_child(body)
+	var symbol := Symbol.new(Build.family(id), Build.rarity(id))
+	symbol.custom_minimum_size.y = _px(142)
+	body.add_child(symbol)
+	_centered(_text(body, Build.title(id), 28, Kit.WHITE, true))
+	_centered(_text(body, Build.detail(id, owned + 1), 19, Color("d5dbe5")))
+	var space := Control.new()
+	space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(space)
+	var pips := Pips.new()
+	pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pips.owned = owned
+	pips.top = Build.top_level(id)
+	pips.tint = Symbol.tint(Build.family(id))
+	pips.custom_minimum_size.y = _px(8)
+	body.add_child(pips)
+	var key := _text(body, str(index + 1), 19, MUTED, true)
+	key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	key.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	key.custom_minimum_size.x = _px(32)
+	var cap := StyleBoxFlat.new()
+	cap.bg_color = Color(0, 0, 0, 0)
+	cap.border_color = Color("52647f")
+	cap.set_border_width_all(_px(2))
+	cap.set_corner_radius_all(_px(5))
+	key.add_theme_stylebox_override("normal", cap)
+
+func _centered(label: Label) -> void:
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+# The build so far, as one symbol and a level count for each type. The row keeps
+# its height when empty, so the cards always sit in the same place.
+func _build_families(parent: Control, build: Build) -> void:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.custom_minimum_size.y = _px(36)
+	row.add_theme_constant_override("separation", _px(26))
+	parent.add_child(row)
+	var totals: Dictionary[String, int] = {}
+	for id in build.upgrades:
+		totals[Build.family(id)] = totals.get(Build.family(id), 0) + build.level(id)
+	for family: String in Symbol.TINTS:
+		if not totals.has(family):
+			continue
+		var group := HBoxContainer.new()
+		group.add_theme_constant_override("separation", _px(8))
+		row.add_child(group)
+		var symbol := Symbol.new(family)
+		symbol.custom_minimum_size = Vector2.ONE * _px(32)
+		symbol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		group.add_child(symbol)
+		_text(group, str(totals[family]), 22, Symbol.tint(family), true)
+		_owned[family] = group
 
 func _build_list(parent: Control, build: Build) -> void:
 	var names: Array[String] = []
@@ -207,7 +311,7 @@ func _build_results(run) -> void:
 	var summary := "The Constable is down. You cleared all ten waves."
 	if run.game.hunting:
 		var fallen: int = run.game.wave_spawner.fallen
-		summary = "All three Agents are down." if won else "You brought down %d of 3 Agents." % fallen
+		summary = "All six Agents are down." if won else "You brought down %d of %d Agents." % [(run.space - 1) * 3 + fallen, run.SPACES * 3]
 	elif not won:
 		summary = "You reached Wave %d of %d." % [run.game.wave_spawner.wave, run.game.wave_spawner.FINAL_WAVE]
 	_text(words, summary, 20, MUTED)
@@ -231,7 +335,7 @@ func _build_results(run) -> void:
 	for stat: Array in stats:
 		_text(grid, stat[1], 30, Kit.WHITE, true)
 	if won and run.assisted():
-		_text(column, "Practice aids were on, so this run was not saved.", 18, MUTED)
+		_text(column, "Practice aids or dev tools were used, so this run was not saved.", 18, MUTED)
 	elif won and run.record.has("stats"):
 		var best: Dictionary = run.record.stats
 		var note := "New best time." if run.record.new_best_time else "Best time %s." % _clock(best.best_time)

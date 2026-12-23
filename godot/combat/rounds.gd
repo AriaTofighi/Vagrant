@@ -33,6 +33,13 @@ const FLAK_FUSE := 3.0
 const FLAK_CONE := deg_to_rad(8.0)
 const FLAK_TURN := deg_to_rad(35.0)
 const BLAST_LIFE := .36
+# Swarm darts circle the shooter until the trigger is let go or this many wait.
+const SWARM := 12
+const SWARM_RING := 1.35
+# A Sinkhole orb drags machines in for this long before it bursts.
+const WELL_TIME := .9
+const WELL_REACH := 11.0
+const WELL_PULL := 18.0
 const TRAIL := 12
 const DART_TINT := Color("35eaff")
 const ORB_TINT := Color("9465ff")
@@ -51,6 +58,8 @@ class Round:
 	var sighted := 0 # Instance ID of the target under the crosshair.
 	# An orb fired at a machine on the ground ignores anything flying past.
 	var flak := false
+	var held := false
+	var well := -1.0
 	var trail: Array[Vector3] = []
 	var part: Node3D
 	var orb: bool:
@@ -63,6 +72,7 @@ class Blast:
 	var paint: StandardMaterial3D
 	var light: OmniLight3D
 	var life := 0.0
+	var radius := Weapon.BLAST_RADIUS
 
 var rounds: Array[Round] = []
 var _darts: Array[Node3D] = []
@@ -188,12 +198,53 @@ func launch(shot: Weapon.Shot, forward: Vector3) -> void:
 		item.sighted = start.aimed_at.get_instance_id()
 	var aimed := start.aimed_at as Enemy
 	item.flak = item.orb and (aimed == null or aimed.flying)
+	item.held = shot.form == Weapon.Form.SWARM
 	item.trail.append(item.position)
 	item.part = _take(_orbs if item.orb else _darts, item.orb)
 	_place(item)
 	item.part.reset_physics_interpolation()
 	item.part.show()
 	rounds.append(item)
+
+# Hold the swarm around the shooter, then send it all where they are looking.
+# Returns how many darts left.
+func carry(at: Vector3, view: Transform3D, firing: bool, focus: Target) -> int:
+	var waiting := rounds.filter(func(item: Round) -> bool: return item.held)
+	if waiting.is_empty():
+		return 0
+	var ahead := -view.basis.z
+	var ready := not firing or waiting.size() >= SWARM
+	var space := get_world_3d().direct_space_state
+	var goal := center(focus) if focus and _alive(focus) else view.origin + ahead * SEEK_RANGE
+	for i in waiting.size():
+		var item: Round = waiting[i]
+		var angle := TAU * i / SWARM + item.age * .05
+		var spot := at + (view.basis.x * cos(angle) + view.basis.y * sin(angle)) * SWARM_RING
+		# Beside a wall, keep the dart on the shooter's side of it.
+		item.position = spot if Kit.ray(space, at, spot, Weapon.COVER).is_empty() else at
+		item.velocity = item.position.direction_to(goal) * DART_SPEED
+		item.trail.clear()
+		if ready:
+			item.held = false
+			item.sighted = focus.get_instance_id() if focus else 0
+	return waiting.size() if ready else 0
+
+# Send a new dart from anywhere, with the bonuses of the shot behind it.
+func fork(source: Weapon.Shot, at: Vector3, heading: Vector3, number: int) -> void:
+	var shot := Weapon.Shot.new()
+	shot.kind = Weapon.Kind.LOCATOR
+	shot.launched = true
+	shot.shooter_id = source.shooter_id
+	shot.sequence = source.sequence
+	shot.number = source.number + number
+	shot.scale = source.scale
+	shot.weak_multiplier = source.weak_multiplier
+	shot.front_multiplier = source.front_multiplier
+	var start := Weapon.Impact.new()
+	start.origin = at
+	start.point = at + heading * SEEK_RANGE
+	shot.impacts.append(start)
+	launch(shot, heading)
 
 func _place(item: Round) -> void:
 	var up := Vector3.RIGHT if absf(item.velocity.normalized().y) > .99 else Vector3.UP
@@ -263,6 +314,17 @@ func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
 	var finished: Array[Round] = []
 	var hits: Array[Dictionary] = []
 	for item in rounds:
+		if item.held:
+			item.age += 1
+			_place(item)
+			continue
+		if item.well >= 0.0:
+			item.well -= dt
+			_pull(item, targets)
+			if item.well < 0.0:
+				finished.append(item)
+				hits.append({})
+			continue
 		if item.aim and not _alive(item.aim):
 			item.aim = null
 		if not item.orb or item.flak:
@@ -290,6 +352,10 @@ func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
 		if item.trail.size() > TRAIL:
 			item.trail.pop_back()
 		if not hit.is_empty() or item.ttl <= 0.0 or fused != Vector3.INF:
+			if item.shot.form == Weapon.Form.SINKHOLE:
+				item.position += hit.get("normal", Vector3.ZERO) * .4
+				item.well = WELL_TIME
+				continue
 			finished.append(item)
 			hits.append(hit)
 	# Settle damage after the loop. A kill can clear or replace targets.
@@ -303,6 +369,18 @@ func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
 			_strike(finished[i], hits[i])
 	_advance_blasts(dt)
 	_draw_trails(camera_position)
+
+func _pull(item: Round, targets: Array[Target]) -> void:
+	for target in targets:
+		if not _alive(target) or not target is Enemy or (target as Enemy).dormant:
+			continue
+		var offset := item.position - center(target)
+		if offset.length() < WELL_REACH and offset.length() > 1.2:
+			(target as Enemy).drag(offset, WELL_PULL)
+	_place(item)
+	# Swell and shiver, so the burst does not come out of nowhere.
+	var t := 1.0 - maxf(0.0, item.well) / WELL_TIME
+	item.part.scale = Vector3.ONE * (1.0 + 2.2 * t + .18 * sin(item.age + t * 60.0))
 
 # The point on this step's path where an orb passes close enough to go off.
 func _fuse(item: Round, from: Vector3, to: Vector3, targets: Array[Target], space: PhysicsDirectSpaceState3D) -> Vector3:
@@ -345,8 +423,11 @@ func _burst(item: Round, hit: Dictionary, targets: Array[Target], space: Physics
 	impact.victim = _struck(hit)
 	var shot := _settled(item, impact)
 	var at := impact.point + impact.normal * .12
+	var grown := 1.0 + item.shot.growth * smoothstep(5.0, 30.0, item.travelled)
+	var strength := Weapon.BLASTER_DAMAGE * item.shot.scale * grown
+	var radius := Weapon.BLAST_RADIUS * grown
 	if impact.victim:
-		var amount := Weapon.BLASTER_DAMAGE * item.shot.scale
+		var amount := strength
 		if impact.victim.hit_zone(hit, item.position - item.velocity) == Weapon.Zone.CORE:
 			impact.zone = Weapon.Zone.CORE
 			amount *= item.shot.weak_multiplier
@@ -356,7 +437,7 @@ func _burst(item: Round, hit: Dictionary, targets: Array[Target], space: Physics
 			continue
 		var middle := center(target)
 		var enemy := target as Enemy
-		var edge := Weapon.BLAST_RADIUS + (enemy.marker_height * .3 if enemy else .4)
+		var edge := radius + (enemy.marker_height * .3 if enemy else .4)
 		var distance := middle.distance_to(at)
 		if distance > edge:
 			continue
@@ -369,9 +450,9 @@ func _burst(item: Round, hit: Dictionary, targets: Array[Target], space: Physics
 		splash.normal = middle.direction_to(at)
 		splash.hit = true
 		splash.victim = target
-		shot.add(splash, Weapon.BLASTER_DAMAGE * item.shot.scale * lerpf(1.0, Weapon.BLAST_EDGE, distance / edge))
+		shot.add(splash, strength * lerpf(1.0, Weapon.BLAST_EDGE, distance / edge))
 		shot.impacts.append(splash)
-	show_blast(at)
+	show_blast(at, radius)
 	landed.emit(shot, at)
 
 # Another round in the same step may have finished it already.
@@ -393,6 +474,12 @@ func _settled(item: Round, impact: Weapon.Impact) -> Weapon.Shot:
 	shot.shooter_id = item.shot.shooter_id
 	shot.sequence = item.shot.sequence
 	shot.scale = item.shot.scale
+	shot.form = item.shot.form
+	shot.number = item.shot.number
+	shot.hot = item.shot.hot
+	shot.explosive = item.shot.explosive
+	shot.weak_multiplier = item.shot.weak_multiplier
+	shot.front_multiplier = item.shot.front_multiplier
 	shot.heading = item.velocity.normalized()
 	shot.impacts.append(impact)
 	return shot
@@ -403,12 +490,13 @@ func _retire(item: Round) -> void:
 	item.part.hide()
 	(_orbs if item.orb else _darts).append(item.part)
 
-func show_blast(at: Vector3) -> void:
+func show_blast(at: Vector3, radius := Weapon.BLAST_RADIUS) -> void:
 	var blast := _blasts[0]
 	for candidate in _blasts:
 		if candidate.life < blast.life:
 			blast = candidate
 	blast.life = BLAST_LIFE
+	blast.radius = radius
 	for part: Node3D in [blast.part, blast.core, blast.ring, blast.light]:
 		part.position = at
 		part.scale = Vector3.ONE * .1
@@ -421,7 +509,7 @@ func show_blast(at: Vector3) -> void:
 
 func _pose_blast(blast: Blast) -> void:
 	var t := 1.0 - blast.life / BLAST_LIFE
-	var size := Weapon.BLAST_RADIUS * (.22 + .78 * (1.0 - pow(1.0 - t, 3.0)))
+	var size := blast.radius * (.22 + .78 * (1.0 - pow(1.0 - t, 3.0)))
 	blast.part.scale = Vector3.ONE * size
 	blast.part.set_instance_shader_parameter("fade", smoothstep(.12, 1.0, t))
 	blast.core.scale = Vector3.ONE * size * lerpf(.62, .34, t)

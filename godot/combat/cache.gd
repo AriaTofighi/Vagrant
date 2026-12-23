@@ -23,8 +23,9 @@ func build(at: Vector3, contents: Kind) -> void:
 	_beam = Kit.box(self, Vector3.UP * 11.0, Vector3(0.22, 20.0, 0.22), tint, 2.2)
 	_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-func reset() -> void:
-	opened = false
+func reset(present := true) -> void:
+	opened = not present
+	visible = present
 	_beam.show()
 	_lid.position = Vector3.UP * 0.88
 	_lid.rotation = Vector3.ZERO

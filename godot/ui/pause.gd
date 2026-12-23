@@ -5,6 +5,8 @@ const Kit = preload("res://art/kit.gd")
 const Motion = preload("res://tuning/motion.gd")
 const Setup = preload("res://tuning/setup.gd")
 const Squads = preload("res://combat/squads.gd")
+const Build = preload("res://run/build.gd")
+const Weapon = preload("res://combat/weapon.gd")
 const DifficultyProfile = preload("res://tuning/difficulty.gd")
 const DISPLAY = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
 const TEXT = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
@@ -49,12 +51,12 @@ const HINTS := {
 }
 const KEY_HINT := "Select a control, then press a key or mouse button. A key already in use swaps places."
 const KEY_GROUPS := {
-	"Movement": ["Forward", "Back", "Left", "Right", "Jump", "Dodge", "Slide", "Hook", "Hover", "Walk"],
+	"Movement": ["Forward", "Back", "Left", "Right", "Jump", "Dodge", "Slide", "Hook", "Hover"],
 	"Weapons": ["Fire", "Reload", "Carbine", "Shotgun", "Locator", "Blaster", "Previous", "Cycle up", "Cycle down"],
 	"General": ["Reset", "Diagnostics"],
 }
 const KEY_NAMES := {
-	"Jump": "Jump / mantle", "Walk": "Precision walk", "Dodge": "Dash",
+	"Jump": "Jump / mantle", "Dodge": "Dash",
 	"Slide": "Slide / dive", "Hook": "Grapple", "Previous": "Cycle weapons",
 	"Cycle up": "Previous weapon", "Cycle down": "Next weapon", "Reset": "Restart"
 }
@@ -85,6 +87,8 @@ const SETTINGS := ["distance", "shoulder",
 signal resume
 signal main_menu_requested
 signal benchmark_requested
+# An action for the current Solo run, or a change to one upgrade's level.
+signal dev_requested(action: String, id: String, change: int)
 
 var tune: Setup
 var controls: Controls
@@ -135,6 +139,13 @@ var tabs := TabContainer.new()
 var hint := Label.new()
 var defaults_button := Button.new()
 var _unit := 1.0
+var _dev_note: Label
+var _dev_list := VBoxContainer.new()
+# Rows, section titles and level readouts on the developer page, by upgrade or family.
+var _dev_rows := {}
+var _dev_heads := {}
+var _dev_levels := {}
+var _look: Theme
 # Everything measured in layout units, reapplied when the window changes size.
 var _sized: Array[Callable] = []
 var _rows: Array[PanelContainer] = []
@@ -155,9 +166,6 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	color = Color(0.02, 0.036, 0.065, 0.94)
 	theme = Theme.new()
-	theme.default_font = TEXT
-	for type in ["Button", "TabContainer", "TabBar"]:
-		theme.set_font("font", type, DISPLAY)
 	hide()
 	for key: String in SETTINGS:
 		remember(tune, key)
@@ -196,6 +204,8 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	_build_controls(page("Controls"))
 	_build_display(page("Display"))
 	_build_audio(page("Audio"))
+	if developer_tools():
+		_build_dev(page("Dev"))
 	_build_footer()
 	tabs.tab_changed.connect(func(_index: int) -> void: _describe(null))
 	resized.connect(_layout)
@@ -342,6 +352,68 @@ func _build_display(display: VBoxContainer) -> void:
 	run_button.pressed.connect(func() -> void: benchmark_requested.emit())
 	line.add_child(run_button)
 
+static func developer_tools() -> bool:
+	return OS.is_debug_build() or "--dev-tools" in OS.get_cmdline_user_args()
+
+func _build_dev(dev: VBoxContainer) -> void:
+	_dev_note = label(dev, "Start a Solo run to use these tools.")
+	dev.add_child(_dev_list)
+	_fit(func() -> void: _dev_list.add_theme_constant_override("separation", _px(4)))
+	section(_dev_list, "This run")
+	for item: Array in [
+		["Offer an upgrade", "offer", "OFFER    F1", "Opens a choice of three. Using any of these tools stops the run from being saved."],
+		["Refill health, hover and ammunition", "refill", "REFILL    F2", "Also gives back your air dash."],
+		["Defeat an Agent", "kill", "DEFEAT    F4", "The one you are fighting, or the closest. In Ten waves, it defeats everyone in the arena."],
+		["Clear this Space", "clear", "CLEAR    F10", "Defeats every Agent, then moves on through the usual choices."],
+	]:
+		var button := _dev_button(row(_dev_list, item[0], item[3]), item[2], 200)
+		button.pressed.connect(func() -> void: dev_requested.emit(item[1], "", 0))
+	for family: String in ["Speed", "Tricks", "Blasts", "Shots", "Shock", "Carbine", "Shotgun", "Locator", "Blaster"]:
+		section(_dev_list, family)
+		_dev_heads[family] = _dev_list.get_child(-1)
+		for id: String in Build.UPGRADES:
+			if Build.family(id) != family:
+				continue
+			var line := row(_dev_list, Build.title(id))
+			_dev_rows[id] = line.get_parent()
+			var less := _dev_button(line, "−", 44)
+			less.pressed.connect(func() -> void: dev_requested.emit("level", id, -1))
+			var level := label(line, "")
+			level.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			level.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_fit(func() -> void: level.custom_minimum_size.x = _px(64))
+			_dev_levels[id] = level
+			var more := _dev_button(line, "+", 44)
+			more.pressed.connect(func() -> void: dev_requested.emit("level", id, 1))
+	_restores[_page_index].append(func() -> void: dev_requested.emit("empty", "", 0))
+	show_dev(null)
+
+func _dev_button(line: HBoxContainer, text: String, width: int) -> Button:
+	var button := Button.new()
+	button.text = text
+	_fit(func() -> void: button.custom_minimum_size = Vector2(_px(width), _px(34)))
+	line.add_child(button)
+	return button
+
+# List what the run's gun can use, at the levels it has. No build means no run.
+func show_dev(build: Build) -> void:
+	if not _dev_note:
+		return
+	_dev_note.visible = build == null
+	_dev_list.visible = build != null
+	if not build:
+		return
+	for family: String in _dev_heads:
+		_dev_heads[family].visible = not Weapon.NAMES.has(family) or family == Weapon.NAMES[build.gun]
+	for id: String in _dev_rows:
+		_dev_rows[id].visible = build.fits(id)
+		var level := build.level(id)
+		_dev_levels[id].text = "%d / %d" % [level, Build.top_level(id)]
+		_dev_levels[id].add_theme_color_override("font_color", Kit.GOLD if level else MUTED)
+		_dev_rows[id].set_meta("hint", ("Next: " if level and level < Build.top_level(id) else "") + Build.detail(id, level + 1))
+	if _active:
+		hint.text = _active.get_meta("hint")
+
 func _build_audio(audio: VBoxContainer) -> void:
 	section(audio, "Volume")
 	for bus: String in AUDIO:
@@ -475,31 +547,38 @@ func _box(tint: Color, across := 0.0, down := 0.0) -> StyleBoxFlat:
 	box.content_margin_bottom = _px(down)
 	return box
 
+# Every edit to a theme in use restyles the whole menu, so fill in a new one and
+# merge it once. The main menu shares the same theme object.
 func _restyle() -> void:
-	theme.default_font_size = maxi(14, _px(20))
-	theme.set_color("font_color", "Label", Kit.WHITE)
+	_look = Theme.new()
+	_look.default_font = TEXT
+	for type in ["Button", "TabContainer", "TabBar"]:
+		_look.set_font("font", type, DISPLAY)
+	_look.default_font_size = maxi(14, _px(20))
+	_look.set_color("font_color", "Label", Kit.WHITE)
 	var focus := _box(Color.TRANSPARENT)
 	focus.draw_center = false
 	focus.border_color = Kit.GOLD
 	focus.set_border_width_all(maxi(1, _px(2)))
-	theme.set_type_variation("Primary", "Button")
+	_look.set_type_variation("Primary", "Button")
 	for type in ["Button", "Primary"]:
 		var base := Kit.GOLD if type == "Primary" else RAISED
-		theme.set_stylebox("normal", type, _box(base, 18, 7))
-		theme.set_stylebox("hover", type, _box(base.lightened(.14), 18, 7))
-		theme.set_stylebox("pressed", type, _box(base.darkened(.16), 18, 7))
-		theme.set_stylebox("disabled", type, _box(Color(base, .4), 18, 7))
-		theme.set_stylebox("focus", type, focus)
+		_look.set_stylebox("normal", type, _box(base, 18, 7))
+		_look.set_stylebox("hover", type, _box(base.lightened(.14), 18, 7))
+		_look.set_stylebox("pressed", type, _box(base.darkened(.16), 18, 7))
+		_look.set_stylebox("disabled", type, _box(Color(base, .4), 18, 7))
+		_look.set_stylebox("focus", type, focus)
 		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
-			theme.set_color(state, type, Kit.INK if type == "Primary" else Kit.WHITE)
-		theme.set_color("font_disabled_color", type, Color(MUTED, .5))
+			_look.set_color(state, type, Kit.INK if type == "Primary" else Kit.WHITE)
+		_look.set_color("font_disabled_color", type, Color(MUTED, .5))
 	# On gold, a gold outline would vanish.
 	var bright := focus.duplicate() as StyleBoxFlat
 	bright.border_color = Kit.WHITE
-	theme.set_stylebox("focus", "Primary", bright)
+	_look.set_stylebox("focus", "Primary", bright)
 	_restyle_tabs(focus)
 	_restyle_inputs(focus)
 	_restyle_scrollbar()
+	theme.merge_with(_look)
 
 func _restyle_tabs(focus: StyleBox) -> void:
 	var idle := _box(Color.TRANSPARENT, 20, 9)
@@ -508,59 +587,59 @@ func _restyle_tabs(focus: StyleBox) -> void:
 	chosen.border_color = Kit.GOLD
 	chosen.border_width_top = _px(4)
 	for type in ["TabContainer", "TabBar"]:
-		theme.set_stylebox("tab_unselected", type, idle)
-		theme.set_stylebox("tab_hovered", type, over)
-		theme.set_stylebox("tab_selected", type, chosen)
-		theme.set_stylebox("tab_focus", type, focus)
-		theme.set_color("font_selected_color", type, Kit.WHITE)
-		theme.set_color("font_unselected_color", type, MUTED)
-		theme.set_color("font_hovered_color", type, Kit.WHITE)
-		theme.set_font_size("font_size", type, maxi(14, _px(22)))
-	theme.set_constant("side_margin", "TabContainer", 0)
-	theme.set_stylebox("tabbar_background", "TabContainer", StyleBoxEmpty.new())
-	theme.set_stylebox("panel", "TabContainer", _box(PANEL))
+		_look.set_stylebox("tab_unselected", type, idle)
+		_look.set_stylebox("tab_hovered", type, over)
+		_look.set_stylebox("tab_selected", type, chosen)
+		_look.set_stylebox("tab_focus", type, focus)
+		_look.set_color("font_selected_color", type, Kit.WHITE)
+		_look.set_color("font_unselected_color", type, MUTED)
+		_look.set_color("font_hovered_color", type, Kit.WHITE)
+		_look.set_font_size("font_size", type, maxi(14, _px(22)))
+	_look.set_constant("side_margin", "TabContainer", 0)
+	_look.set_stylebox("tabbar_background", "TabContainer", StyleBoxEmpty.new())
+	_look.set_stylebox("panel", "TabContainer", _box(PANEL))
 
 func _restyle_inputs(focus: StyleBox) -> void:
 	# Inset the dropdown chevron as far from the right edge as the text sits
 	# from the left, and keep the text clear of it.
-	theme.set_constant("arrow_margin", "OptionButton", _px(14))
-	theme.set_icon("arrow", "OptionButton", _icon("""<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8">
+	_look.set_constant("arrow_margin", "OptionButton", _px(14))
+	_look.set_icon("arrow", "OptionButton", _icon("""<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8">
 		<path d="M1.5 1.5 6 6l4.5-4.5" fill="none" stroke="#bdc3cc" stroke-width="2"/></svg>"""))
-	theme.set_font("font", "OptionButton", TEXT)
+	_look.set_font("font", "OptionButton", TEXT)
 	for state: String in ["normal", "hover", "pressed", "disabled"]:
 		var box := _box({"normal": RAISED, "hover": RAISED.lightened(.14), "pressed": RAISED.darkened(.16), "disabled": Color(RAISED, .4)}[state], 14, 6)
 		box.content_margin_right = _px(36)
-		theme.set_stylebox(state, "OptionButton", box)
-	theme.set_stylebox("focus", "OptionButton", focus)
+		_look.set_stylebox(state, "OptionButton", box)
+	_look.set_stylebox("focus", "OptionButton", focus)
 	var popup := _box(RAISED, 4, 4)
 	popup.border_color = Color("465a7a")
 	popup.set_border_width_all(1)
-	theme.set_stylebox("panel", "PopupMenu", popup)
-	theme.set_stylebox("hover", "PopupMenu", _box(Color("3a4d6c")))
-	theme.set_constant("item_start_padding", "PopupMenu", _px(10))
-	theme.set_constant("item_end_padding", "PopupMenu", _px(14))
-	theme.set_constant("v_separation", "PopupMenu", _px(8))
-	theme.set_font_size("font_size", "PopupMenu", theme.default_font_size)
-	theme.set_icon("unchecked", "CheckButton", switch_icon("4b5c75", 12))
-	theme.set_icon("checked", "CheckButton", switch_icon(Kit.GOLD.to_html(false), 32))
+	_look.set_stylebox("panel", "PopupMenu", popup)
+	_look.set_stylebox("hover", "PopupMenu", _box(Color("3a4d6c")))
+	_look.set_constant("item_start_padding", "PopupMenu", _px(10))
+	_look.set_constant("item_end_padding", "PopupMenu", _px(14))
+	_look.set_constant("v_separation", "PopupMenu", _px(8))
+	_look.set_font_size("font_size", "PopupMenu", _look.default_font_size)
+	_look.set_icon("unchecked", "CheckButton", switch_icon("4b5c75", 12))
+	_look.set_icon("checked", "CheckButton", switch_icon(Kit.GOLD.to_html(false), 32))
 	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
-		theme.set_stylebox(state, "CheckButton", StyleBoxEmpty.new())
-	theme.set_stylebox("focus", "CheckButton", focus)
+		_look.set_stylebox(state, "CheckButton", StyleBoxEmpty.new())
+	_look.set_stylebox("focus", "CheckButton", focus)
 	var track := _box(Color("35445c"), 0, 2)
 	var filled := _box(Kit.GOLD, 0, 2)
-	theme.set_stylebox("slider", "HSlider", track)
-	theme.set_stylebox("grabber_area", "HSlider", filled)
-	theme.set_stylebox("grabber_area_highlight", "HSlider", filled)
+	_look.set_stylebox("slider", "HSlider", track)
+	_look.set_stylebox("grabber_area", "HSlider", filled)
+	_look.set_stylebox("grabber_area_highlight", "HSlider", filled)
 	var knob := """<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18"><circle cx="9" cy="9" r="%s" fill="#fff4d6"/></svg>"""
-	theme.set_icon("grabber", "HSlider", _icon(knob % "7"))
-	theme.set_icon("grabber_highlight", "HSlider", _icon(knob % "9"))
+	_look.set_icon("grabber", "HSlider", _icon(knob % "7"))
+	_look.set_icon("grabber_highlight", "HSlider", _icon(knob % "9"))
 
 func _restyle_scrollbar() -> void:
-	theme.set_stylebox("scroll", "VScrollBar", _box(Color("1a263a"), 3, 0))
-	theme.set_stylebox("scroll_focus", "VScrollBar", _box(Color("1a263a"), 3, 0))
-	theme.set_stylebox("grabber", "VScrollBar", _box(Color("465a7a")))
-	theme.set_stylebox("grabber_highlight", "VScrollBar", _box(Color("6079a0")))
-	theme.set_stylebox("grabber_pressed", "VScrollBar", _box(Kit.GOLD))
+	_look.set_stylebox("scroll", "VScrollBar", _box(Color("1a263a"), 3, 0))
+	_look.set_stylebox("scroll_focus", "VScrollBar", _box(Color("1a263a"), 3, 0))
+	_look.set_stylebox("grabber", "VScrollBar", _box(Color("465a7a")))
+	_look.set_stylebox("grabber_highlight", "VScrollBar", _box(Color("6079a0")))
+	_look.set_stylebox("grabber_pressed", "VScrollBar", _box(Kit.GOLD))
 
 func _icon(svg: String) -> Texture2D:
 	var icon := Image.new()

@@ -20,7 +20,7 @@ Open **Settings** to adjust controls, camera, display, audio, or practice option
 
 The arena spans 224 m. Use the white grapple lights to cross the open center. Follow the bank to carry speed around the bowl or slide downhill from any direction. Each side has a pair of walls near the rim for alternating wall jumps.
 
-In the **Agent hunt**, three Agents wait in their own districts. Bring them down in any order.
+In the **Agent hunt**, each Space holds three Agents, each in its own district. Bring them down in any order. A run is two Spaces for now. Loitering stands in for the second until Trespass is built.
 
 | Agent | District | Fights with | Can learn |
 | --- | --- | --- | --- |
@@ -29,14 +29,24 @@ In the **Agent hunt**, three Agents wait in their own districts. Bring them down
 | **The Turnkey** | East, The Cells. Walls and low roofs. | A slam, a ring of bolts and mortars. Slams echo below half health. | A ring of fire, then a mortar barrage. |
 
 - Each kill teaches every survivor one new attack. The list at the upper left shows what each Agent carries and what it learns next.
-- An Agent joins the fight when you hurt it or come within 36 m. If none is fighting you for 45 seconds, the closest comes looking.
-- Each kill restores 40 HP and offers an upgrade. The third one wins the run. Regular machines keep arriving and never have to be cleared.
-- Gold beams mark crates on top of the climbs in the three districts. Opening one offers an upgrade and brings two larger machines. The white beam in the south marks a medical crate.
+- An Agent joins the fight when you hurt it or come within 36 m. If none is fighting you, the closest attacks after 6 seconds, so run towards the one you want.
+- Each kill restores 40 HP, gives you the salvage that Agent carried and brings a bigger crowd: 6 machines at once, then 9, then 12. The second Space adds four more, and its Agents have more health. They never have to be cleared.
+- The run opens with a choice of upgrade. Your first Agent kill evolves your gun. Clearing a Space offers one for your gun, then one for everything else. You enter the next Space at full health with your build, and its Agents already know one more attack.
+- A gold beam marks the upgrade crate on top of a climb. Its place changes between runs. Opening it offers an upgrade and brings two larger machines. In the second Space it only offers upgrades you already own, so it raises a level. The white beam in the south marks a medical crate.
 - Stand around for 4 seconds and a spotlight finds you, followed by Skitterers.
 
 **Ten waves** is the original run. Choose one of three upgrades at the start and after Waves 2, 4, 6 and 8. Enemies marked with a gold label carry salvage, a smaller boost you take as soon as you kill them. Clearing a wave restores up to 30 HP and refills hover. In Wave 10, bring down **The Constable**. The results show your time, rank and build. Each run type keeps its own records. Finished runs save your best time and rank unless a practice aid is on.
 
-There are 21 upgrades in five families: Speed, Tricks, Blasts, Shots and Shock. Most have up to three levels. Owning part of a family makes the rest of it more likely to appear. Effects can set each other off, so an exploding enemy can start a chain.
+There are 21 shared upgrades in five families: Speed, Tricks, Blasts, Shots and Shock. Each gun adds a family of its own. Most have up to three levels. The second level of a shared upgrade makes it stronger, and the third adds something new, such as shots that explode or a shield that bursts when it breaks. Each family has its own symbol and color. The rim around the symbol shows the rarity, and the marks at the bottom of a card show its level. Upgrades you own, and the rest of their families, are more likely to appear. Effects can set each other off, so an exploding enemy can start a chain.
+
+Your first Agent kill lets you evolve your gun. Pick one of two forms and keep it for the run. Three more upgrades for each gun turn up among the shared ones.
+
+| Gun | Evolutions | Upgrades |
+| --- | --- | --- |
+| Carbine | **Rail Order** pierces everything in line with slow, heavy shots. **Runaway Fire** doubles the fire rate as you shoot on the move. | **Paid in Full** returns rounds for core hits. **Return Address** bounces misses into an enemy. **Marked** sets off a blast after repeated hits. |
+| Shotgun | **Final Demand** fires one long-range slug. **Both Barrels** fires two shells and throws you backwards in the air. | **Personal Space** loads shells for close kills. **Heating Bill** sets enemies alight. **Air Rights** tightens the pattern in the air. |
+| Locator | **Swarm** gathers darts around you, then sends them together. **Party Line** links enemies so they share damage. | **Forwarding** sends a new dart after a kill. **Knock Knock** fires darts from wall kicks. **Late Fees** adds damage for each dart in an enemy. |
+| Blaster | **Sinkhole** drags enemies in before it bursts. **Break Clause** scatters four more blasts. | **Raise the Roof** launches you with your own bursts. **Afterglow** leaves burning plasma. **Growing Concern** strengthens orbs in flight. |
 
 **Momentum** raises your damage by up to 50%. Build it by moving faster than a sprint within 40 m of an enemy, landing tricks, hitting gold cores and killing at close range. It drains when you slow down for more than 0.7 seconds or stay far from the fight, and each hit costs some. Landing shots while you hover holds off the drain. Kills within 30 m restore health. Closer kills, larger enemies and more Momentum restore more.
 
@@ -117,7 +127,7 @@ The **Blaster** fires an orb every 0.62 seconds at 85 m/s. It bursts on contact 
 
 | Action | Default input |
 | --- | --- |
-| Move | WASD. Sprint forward automatically. Hold C to walk. |
+| Move | WASD. Sprint forward automatically. |
 | Fire | Left click |
 | Grapple | Hold the right mouse button. Steer with WASD to power the jets. |
 | Jump and mantle | Press Space to jump or wall jump. Hold it to mantle. |
@@ -212,6 +222,10 @@ See the [movement and animation notes](docs/movement-and-animation.md) for the r
 
 See the [grapple and momentum notes](docs/grapple-and-momentum.md) for cable tension, air steering, wall jumps, mantles and anchor selection.
 
+## Running the checks
+
+While you work, run `python tools/check.py changed`. It runs only the checks for files you edited since they last passed. Run `python tools/check.py` for every check before you finish, which takes about 35 seconds. Add words to pick checks by name, such as `python tools/check.py hunt hover`. When you run one check yourself, add `--fixed-fps 120` after `--headless`. Without it, Godot holds the simulation to real time.
+
 ## Ground movement checks
 
 Run `godot --headless --path godot --script res://tools/roll_check.gd` to test the ground dash with the default controls. The check measures the 21-tick dash from rest, verifies that it stays flat, respects the cooldown and carries its speed into a Ctrl slide, and checks that the pose never inverts.
@@ -245,7 +259,20 @@ Run `godot --headless --path godot --script res://tools/settings_check.gd` to ch
 
 Run `godot --headless --path godot --script res://tools/benchmark_check.gd` to check that the benchmark fields the Full Triad and repeats the same route on every lap. It does not measure frame rates.
 
+## Developer tools
+
+Debug builds add a **Dev** page to the pause menu during a Solo run. Set any upgrade to any level there, or use these actions. Start any other build with `-- --dev-tools` to include them. A run that uses these tools is never saved.
+
+| Key | Action |
+| --- | --- |
+| F1 | Offer an upgrade |
+| F2 | Refill health, hover and ammunition |
+| F4 | Defeat the Agent you are fighting, or the closest one |
+| F10 | Clear the Space |
+
 ## Weapon checks
+
+Run `godot --headless --fixed-fps 120 --path godot --script res://tools/gun_check.gd` to check every gun's evolutions and upgrades, including a live hunt with each evolution.
 
 Run `godot --headless --path godot --script res://tools/arsenal_check.gd` to check the Locator and the Blaster. It covers weapon selection, reloads, damage rates, dart steering, crowds, blast range, moving fliers, cover and rounds still in the air at a restart. Name tests after `--` to run only those.
 

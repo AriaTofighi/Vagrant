@@ -4,7 +4,7 @@ const Command = preload("res://player/command.gd")
 # Negative codes denote mouse buttons. Each input has a single owner.
 const DEFAULTS := {
 	"Forward": KEY_W, "Back": KEY_S, "Left": KEY_A, "Right": KEY_D,
-	"Jump": KEY_SPACE, "Walk": KEY_C, "Dodge": KEY_SHIFT, "Slide": KEY_CTRL,
+	"Jump": KEY_SPACE, "Dodge": KEY_SHIFT, "Slide": KEY_CTRL,
 	"Hook": -MOUSE_BUTTON_RIGHT, "Hover": KEY_F, "Fire": -MOUSE_BUTTON_LEFT, "Reload": KEY_R,
 	"Previous": KEY_Q, "Carbine": KEY_1, "Shotgun": KEY_2, "Locator": KEY_3, "Blaster": KEY_4,
 	"Cycle up": -MOUSE_BUTTON_WHEEL_UP, "Cycle down": -MOUSE_BUTTON_WHEEL_DOWN,
@@ -147,7 +147,6 @@ func snapshot() -> Command:
 	cmd.jump = edges.has("Jump")
 	cmd.jump_held = held.has("Jump")
 	cmd.auto_hop = auto_hop
-	cmd.walk = held.has("Walk")
 	cmd.dash_pressed = edges.has("Dodge")
 	cmd.slide_pressed = edges.has("Slide")
 	cmd.slide_held = held.has("Slide")
@@ -159,7 +158,7 @@ func snapshot() -> Command:
 	cmd.hook = _hook_on if toggle_hook else held.has("Hook") or cmd.hook_pressed
 	cmd.hover = _hover_on if toggle_hover else held.has("Hover")
 	cmd.hover_pressed = edges.has("Hover") and cmd.hover
-	cmd.sprint = not cmd.walk and cmd.move.y < 0 and -cmd.move.y >= absf(cmd.move.x)
+	cmd.sprint = cmd.move.y < 0 and -cmd.move.y >= absf(cmd.move.x)
 	cmd.fire_pressed = edges.has("Fire")
 	cmd.fire = held.has("Fire") or cmd.fire_pressed
 	cmd.reload_pressed = edges.has("Reload")
