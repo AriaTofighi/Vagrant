@@ -1,7 +1,7 @@
 extends SceneTree
 
 # Headless checks for the Locator and the Blaster: how darts choose and reach
-# targets, how a blast spreads, and how both compare with the carbine.
+# targets, how a blast spreads, how orbs catch fliers, and how the guns compare.
 const Practice = preload("res://practice.gd")
 const Pause = preload("res://ui/pause.gd")
 const Command = preload("res://player/command.gd")
@@ -12,7 +12,7 @@ const Barrier = preload("res://combat/barrier.gd")
 const DT := 1.0 / 120.0
 const STAND := Vector3(0, .02, 20)
 # Each test runs to completion, so a script error cannot look like a pass.
-const TESTS := ["selection", "model", "damage_rates", "seeking", "crowd", "blast", "cover", "flight", "kills"]
+const TESTS := ["selection", "model", "damage_rates", "seeking", "crowd", "blast", "flak", "cover", "flight", "kills"]
 
 var game: Practice
 var failures: Array[String] = []
@@ -160,9 +160,9 @@ func test_model() -> void:
 # Damage a second against the side of one large machine, magazines ignored.
 func test_damage_rates() -> void:
 	var rates := {}
-	for kind: Weapon.Kind in [Weapon.Kind.CARBINE, Weapon.Kind.LOCATOR, Weapon.Kind.BLASTER]:
+	for kind: Weapon.Kind in Weapon.Kind.values():
 		await arm(kind)
-		var target := pin("STRIDER", STAND + Vector3(0, 0, -20))
+		var target := pin("STRIDER", STAND + Vector3(0, 0, -8 if kind == Weapon.Kind.SHOTGUN else -20))
 		target.base_hp = 100000
 		target.apply_difficulty(game.active_difficulty)
 		target.hp = target.maximum
@@ -175,7 +175,8 @@ func test_damage_rates() -> void:
 		rates[kind] = (before - target.hp) / 3.0
 		game.menu.unlimited = false
 	print("  damage a second on one target: ", rates)
-	expect(rates[Weapon.Kind.LOCATOR] < rates[Weapon.Kind.CARBINE] * .8, "the Locator is weaker on one target")
+	expect(rates[Weapon.Kind.LOCATOR] < rates[Weapon.Kind.CARBINE] * .9, "the Locator is weaker on one target")
+	expect(rates[Weapon.Kind.SHOTGUN] > rates[Weapon.Kind.CARBINE] * 1.4, "the shotgun wins up close")
 	expect(rates[Weapon.Kind.LOCATOR] > rates[Weapon.Kind.CARBINE] * .5, "but still worth firing")
 	expect(rates[Weapon.Kind.BLASTER] < rates[Weapon.Kind.CARBINE] * 1.05, "the Blaster does not beat the carbine on one target")
 	finished += 1
@@ -194,11 +195,11 @@ func hits_at(offset: float, distance: float, kind := Weapon.Kind.LOCATOR) -> flo
 	return float(struck) / (game.weapon.shots - before)
 
 func test_seeking() -> void:
-	var near_line: float = await hits_at(10.0, 25.0)
-	var carbine: float = await hits_at(10.0, 25.0, Weapon.Kind.CARBINE)
-	var wide: float = await hits_at(38.0, 25.0)
+	var near_line: float = await hits_at(6.0, 25.0)
+	var carbine: float = await hits_at(6.0, 25.0, Weapon.Kind.CARBINE)
+	var wide: float = await hits_at(15.0, 25.0)
 	var close: float = await hits_at(38.0, 6.0)
-	print("  dart hits: %.0f%% at 10 degrees off, %.0f%% at 38 degrees, %.0f%% at 38 degrees up close" % [near_line * 100, wide * 100, close * 100])
+	print("  dart hits: %.0f%% at 6 degrees off, %.0f%% at 15 degrees, %.0f%% at 38 degrees up close" % [near_line * 100, wide * 100, close * 100])
 	expect(near_line > .85, "darts curve into a target near the sight")
 	expect(carbine == 0.0, "the same aim misses with the carbine")
 	expect(wide == 0.0 and close == 0.0, "aim still matters")
@@ -262,6 +263,33 @@ func test_blast() -> void:
 	await shoot(flier.position + Vector3(1.5, 0, 0), DT)
 	await wait(.8)
 	expect(flier.hp < 1000, "an orb bursts as it passes a machine")
+	finished += 1
+
+# Aim straight at a crossing Weaver with no lead, the way a player tracks one.
+func test_flak() -> void:
+	for distance: float in [15.0, 25.0, 38.0]:
+		await arm(Weapon.Kind.BLASTER)
+		var flier := pin("WEAVER", STAND + Vector3(-5, 9, -distance))
+		flier.hp = 100000
+		for i in roundi(1.6 / DT):
+			pinned[flier] += Vector3.RIGHT * 10.5 * DT * (1.0 if i % 144 < 72 else -1.0)
+			var cmd := Command.new()
+			cmd.fire = i < 150
+			cmd.fire_pressed = i == 0
+			await step(cmd, pinned[flier])
+		var struck := landed.filter(func(shot: Weapon.Shot) -> bool: return shot.hits.has(flier)).size()
+		print("  orbs that hurt a crossing Weaver at %d m: %d of %d, %d damage" % [distance, struck, game.weapon.shots, 100000 - flier.hp])
+		# A sharp turn can still dodge one from far away.
+		expect(game.weapon.shots == 3 and struck >= (3 if distance < 30.0 else 2), "orbs reach a moving flier at %d m" % distance)
+	# Something flying past must not set off an orb meant for the ground.
+	await arm(Weapon.Kind.BLASTER)
+	var target := pin("STRIDER", STAND + Vector3(0, 0, -30))
+	var bystander := pin("WEAVER", STAND + Vector3(3.2, 2, -15))
+	target.hp = 100000
+	bystander.hp = 100000
+	await shoot(game.rounds.center(target), DT)
+	await wait(.8)
+	expect(target.hp < 100000 and bystander.hp == 100000, "an orb aimed at the ground ignores a flier nearby")
 	finished += 1
 
 func test_cover() -> void:

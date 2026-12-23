@@ -1,8 +1,9 @@
 extends Node3D
 
 # Rounds that take time to arrive. The Locator's darts steer towards enemies.
-# The Blaster's orbs burst. Both keep the damage they left the barrel with, so
-# changing guns or slowing down in the meantime makes no difference.
+# The Blaster's orbs burst, and act like flak against anything in the air. Both
+# keep the damage they left the barrel with, so changing guns or slowing down in
+# the meantime makes no difference.
 const Kit = preload("res://art/kit.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Target = preload("res://combat/target.gd")
@@ -14,18 +15,23 @@ const DART_SPEED := 72.0
 const DART_LIFE := 1.0
 # Turning is limited, so a dart cannot reach a target far off the sight line
 # at close range. Aim still matters.
-const DART_TURN := deg_to_rad(230.0)
+const DART_TURN := deg_to_rad(150.0)
 const SEEK_RANGE := 48.0
-const SEEK_CONE := deg_to_rad(20.0)
+const SEEK_CONE := deg_to_rad(10.0)
 # Each dart already chasing a target makes it look this much further off line,
 # which shares a burst across a crowd.
 const CROWDING := deg_to_rad(5.0)
 const SEEK_EVERY := 4
 const DART_SPREAD := deg_to_rad(1.1)
-const ORB_SPEED := 58.0
-const ORB_LIFE := 2.2
+const ORB_SPEED := 85.0
+const ORB_LIFE := 1.6
 # An orb bursts this close to a machine, so a near miss still counts.
 const ORB_FUSE := 1.1
+# Flying machines have no floor beneath them to catch the blast. Orbs bend
+# towards them a little and burst from further out.
+const FLAK_FUSE := 3.0
+const FLAK_CONE := deg_to_rad(8.0)
+const FLAK_TURN := deg_to_rad(35.0)
 const BLAST_LIFE := .36
 const TRAIL := 12
 const DART_TINT := Color("35eaff")
@@ -43,6 +49,8 @@ class Round:
 	var age := 0
 	var aim: Target
 	var sighted := 0 # Instance ID of the target under the crosshair.
+	# An orb fired at a machine on the ground ignores anything flying past.
+	var flak := false
 	var trail: Array[Vector3] = []
 	var part: Node3D
 	var orb: bool:
@@ -178,6 +186,8 @@ func launch(shot: Weapon.Shot, forward: Vector3) -> void:
 		item.ttl = DART_LIFE
 	if start.aimed_at:
 		item.sighted = start.aimed_at.get_instance_id()
+	var aimed := start.aimed_at as Enemy
+	item.flak = item.orb and (aimed == null or aimed.flying)
 	item.trail.append(item.position)
 	item.part = _take(_orbs if item.orb else _darts, item.orb)
 	_place(item)
@@ -204,6 +214,9 @@ static func _alive(target: Target) -> bool:
 static func _seekable(target: Target) -> bool:
 	return _alive(target) and (target is Enemy or target is Plate)
 
+static func _airborne(target: Target) -> bool:
+	return target is Enemy and (target as Enemy).flying
+
 func seek(item: Round, targets: Array[Target], space: PhysicsDirectSpaceState3D) -> Target:
 	var heading := item.velocity.normalized()
 	var chasing: Dictionary[Target, int] = {}
@@ -218,9 +231,11 @@ func seek(item: Round, targets: Array[Target], space: PhysicsDirectSpaceState3D)
 		var sighted := target.get_instance_id() == item.sighted
 		if not sighted and target is Enemy and (target as Enemy).dormant:
 			continue
+		if item.orb and not _airborne(target):
+			continue
 		var offset := center(target) - item.position
 		var angle := heading.angle_to(offset)
-		if angle > SEEK_CONE or offset.length() > SEEK_RANGE:
+		if angle > (FLAK_CONE if item.orb else SEEK_CONE) or offset.length() > SEEK_RANGE:
 			continue
 		# What the player points at comes first, until enough darts are on it.
 		var rank := (0.0 if sighted else angle) + CROWDING * mini(chasing.get(target, 0), 6)
@@ -239,7 +254,7 @@ func _steer(item: Round, dt: float) -> void:
 		return
 	if angle > .0005:
 		var axis := heading.cross(wanted).normalized()
-		item.velocity = heading.rotated(axis, minf(angle, DART_TURN * dt)) * DART_SPEED
+		item.velocity = heading.rotated(axis, minf(angle, (FLAK_TURN if item.orb else DART_TURN) * dt)) * item.velocity.length()
 
 # --- Fixed step ----------------------------------------------------------
 
@@ -250,7 +265,7 @@ func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
 	for item in rounds:
 		if item.aim and not _alive(item.aim):
 			item.aim = null
-		if not item.orb:
+		if not item.orb or item.flak:
 			if not item.aim and item.age % SEEK_EVERY == 0:
 				item.aim = seek(item, targets, space)
 			if item.aim:
@@ -262,7 +277,7 @@ func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
 		var hit := Kit.ray(space, from, to, Weapon.MASK)
 		var fused := Vector3.INF
 		if item.orb and Weapon.target_of(hit) == null:
-			fused = _fuse(from, hit.get("position", to), item.shot.impacts[0].origin, targets, space)
+			fused = _fuse(item, from, hit.get("position", to), targets, space)
 		if fused != Vector3.INF:
 			to = fused
 			hit = {}
@@ -290,7 +305,8 @@ func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
 	_draw_trails(camera_position)
 
 # The point on this step's path where an orb passes close enough to go off.
-func _fuse(from: Vector3, to: Vector3, muzzle: Vector3, targets: Array[Target], space: PhysicsDirectSpaceState3D) -> Vector3:
+func _fuse(item: Round, from: Vector3, to: Vector3, targets: Array[Target], space: PhysicsDirectSpaceState3D) -> Vector3:
+	var muzzle := item.shot.impacts[0].origin
 	for target in targets:
 		if not _alive(target) or not target is Enemy:
 			continue
@@ -299,7 +315,9 @@ func _fuse(from: Vector3, to: Vector3, muzzle: Vector3, targets: Array[Target], 
 		if (middle - muzzle).dot(to - from) <= 0.0:
 			continue
 		var near := Geometry3D.get_closest_point_to_segment(middle, from, to)
-		var reach := ORB_FUSE + (target as Enemy).marker_height * .3
+		# A sleeping Agent gets only the short fuse, so a wide shot does not wake it.
+		var flak := item.flak and _airborne(target) and not (target as Enemy).dormant
+		var reach := (FLAK_FUSE if flak else ORB_FUSE) + (target as Enemy).marker_height * .3
 		# Wait for the closest point unless the orb is about to leave.
 		if near.distance_to(middle) <= reach and near.distance_squared_to(to) > .0001 \
 				and Kit.ray(space, near, middle, Weapon.COVER).is_empty():

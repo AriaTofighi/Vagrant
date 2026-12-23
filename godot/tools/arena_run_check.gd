@@ -277,10 +277,10 @@ func test_falloff() -> void:
 	await quiet_run()
 	clear_enemies()
 	spawn("WEAVER", Vector3(0, 10, 0))
-	expect(is_equal_approx(carbine_damage(30.0), 24.0), "full carbine damage inside 38 m")
-	expect(is_equal_approx(carbine_damage(90.0), 9.6), "40% carbine damage beyond 72 m")
+	expect(is_equal_approx(carbine_damage(30.0), 28.0), "full carbine damage inside 38 m")
+	expect(is_equal_approx(carbine_damage(90.0), 11.2), "40% carbine damage beyond 72 m")
 	game.weapon.carbine_falloff = false
-	expect(is_equal_approx(carbine_damage(90.0), 24.0), "no falloff outside Loitering")
+	expect(is_equal_approx(carbine_damage(90.0), 28.0), "no falloff outside Loitering")
 	clear_enemies()
 	finished += 1
 
@@ -292,7 +292,7 @@ func test_passives() -> void:
 	give("thick_coat")
 	expect(p.max_health == 140 and p.health == 140, "Thick Coat stacks and heals its share")
 	give("deep_pockets")
-	expect(str(game.weapon.capacities) == "[39, 8, 52, 10]", "Deep Pockets enlarges every magazine")
+	expect(str(game.weapon.capacities) == "[39, 10, 52, 10]", "Deep Pockets enlarges every magazine")
 	give("long_line")
 	expect(game.tune.swing_reach == 89.0, "Long Line extends the grapple")
 	give("spare_tank")

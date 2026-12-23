@@ -17,28 +17,30 @@ const BOLT_OPEN := .36
 const BOLT_CLOSED := .67
 const CYCLE := 0.72
 const SPREAD := tan(deg_to_rad(4.0))
-const PELLET_DAMAGE := 20
+const PELLET_DAMAGE := 26
 const FULL_RANGE := 15.0
 const FAR_RANGE := 32.0
 const FAR_SCALE := .20
+# The carbine rewards careful aim: its core hits gain this on top of the core multiplier.
+const CARBINE_PRECISION := 1.25
 # Loitering weakens carbine fire from beyond the shotgun's reach. Free Practice keeps it flat.
 const CARBINE_FULL_RANGE := 38.0
 const CARBINE_FAR_RANGE := 72.0
 const CARBINE_FAR_SCALE := .40
 # The Locator trades damage for darts that steer themselves. See combat/rounds.gd.
-const LOCATOR_DAMAGE := 13.0
+const LOCATOR_DAMAGE := 18.0
 const LOCATOR_RATE := 12.0
-const LOCATOR_FULL_RANGE := 30.0
-const LOCATOR_FAR_RANGE := 60.0
+const LOCATOR_FULL_RANGE := 40.0
+const LOCATOR_FAR_RANGE := 70.0
 const FAR_LOCATOR := .40
 # The Blaster hits everything near the burst, down to this share at the edge.
 const BLASTER_DAMAGE := 120.0
 const BLASTER_CYCLE := .62
 const BLAST_RADIUS := 5.5
 const BLAST_EDGE := .45
-const CAPACITY: Array[int] = [30, 6, 40, 8]
+const CAPACITY: Array[int] = [30, 8, 40, 8]
 const MAG_TIME := 1.25
-const SHELL_TIME := .42
+const SHELL_TIME := .36
 const TILT_TIME := .20
 const FINISH_TIME := .58
 const FIRE_BUFFER := .125
@@ -374,6 +376,8 @@ func record(shot: Shot, impact: Impact, eye: Vector3, tune: Setup) -> void:
 	match impact.zone:
 		Zone.CORE:
 			impact.damage *= tune.weak_multiplier
+			if kind == Kind.CARBINE:
+				impact.damage *= CARBINE_PRECISION
 		Zone.ARMOR:
 			impact.damage *= tune.front_multiplier
 	total.counts[impact.zone] += 1

@@ -99,19 +99,19 @@ Silver hit markers with flat tips indicate front armor. White indicates a body h
 
 | Hit location | Multiplier | Carbine | All 13 shotgun pellets at full damage |
 | --- | ---: | ---: | ---: |
-| Front armor | 0.55× | 13 | 143 |
-| Side or rear body | 1× | 24 | 260 |
-| Gold core | 2× | 48 | 520 |
+| Front armor | 0.55× | 15 | 186 |
+| Side or rear body | 1× | 28 | 338 |
+| Gold core | 2× (carbine 2.5×) | 70 | 676 |
 
-From Tier 3, armor drops to 0.40× and cores rise to 2.25×.
+From Tier 3, armor drops to 0.40× and cores rise to 2.25×. The carbine always gets another 25% on cores.
 
 The carbine fires 9 rounds per second with no random spread. Its 30-round magazine takes 1.25 seconds to reload. Recoil moves your aim after each shot. The carbine starts at 0.40° and increases to 0.60° per shot. The total rise stops at 2.4°. Release the trigger for 0.14 seconds to start the 0.28-second recovery. Pull down to compensate during a burst. The shotgun lifts your aim by 1.05° per shot. In Loitering, carbine damage starts to drop at 38 m and reaches 40% at 72 m. Free Practice has no carbine falloff.
 
-The six-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern about 0.98 m wide at 7 m and 1.96 m at 14 m. The sight ring shows the pattern at the center aim point. Each pellet deals 20 damage through 15 m, then gradually drops to 20% at 32 m and beyond. The carbine and shotgun trace up to 320 m.
+The eight-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern about 0.98 m wide at 7 m and 1.96 m at 14 m. The sight ring shows the pattern at the center aim point. Each pellet deals 26 damage through 15 m, then gradually drops to 20% at 32 m and beyond. The carbine and shotgun trace up to 320 m.
 
-The **Locator** fires 12 darts per second at 72 m/s. Each dart turns towards an enemy within 20° of its path and 48 m, as long as nothing blocks the way. The turn is limited, so a wide shot at close range still misses. Darts favor the enemy in your sights, then spill over to its neighbors. They leave sleeping Agents alone unless you aim at one. A dart deals 13 damage, which gives 156 damage per second on one body against the carbine's 216. Damage starts to drop after 30 m of flight and reaches 40% at 60 m. The magazine holds 40.
+The **Locator** fires 12 darts per second at 72 m/s. Each dart turns towards an enemy within 10° of its path and 48 m, as long as nothing blocks the way. The turn is limited, so a wide shot at close range still misses. Darts favor the enemy in your sights, then spill over to its neighbors. They leave sleeping Agents alone unless you aim at one. A dart deals 18 damage, which gives 216 damage per second on one body against the carbine's 252. Damage starts to drop after 40 m of flight and reaches 40% at 70 m. The magazine holds 40.
 
-The **Blaster** fires an orb every 0.62 seconds at 58 m/s. It bursts on contact or as it passes close to a machine. The blast deals 120 damage at the center and falls to 45% at its 5.5 m edge. It reaches around armor but not through walls, and it cannot hurt you. A direct hit on a gold core takes the core multiplier. The cell holds 8. Darts and orbs keep the damage bonuses you had when you fired.
+The **Blaster** fires an orb every 0.62 seconds at 85 m/s. It bursts on contact or as it passes close to a machine. Against flying machines it acts like flak: an orb bends slightly towards one within 8° of its path and bursts up to about 3 m away. Orbs aimed at a machine on the ground ignore anything flying past. The blast deals 120 damage at the center and falls to 45% at its 5.5 m edge. It reaches around armor but not through walls, and it cannot hurt you. A direct hit on a gold core takes the core multiplier. The cell holds 8. Darts and orbs keep the damage bonuses you had when you fired.
 
 ### Default controls
 
@@ -247,7 +247,7 @@ Run `godot --headless --path godot --script res://tools/benchmark_check.gd` to c
 
 ## Weapon checks
 
-Run `godot --headless --path godot --script res://tools/arsenal_check.gd` to check the Locator and the Blaster. It covers weapon selection, reloads, damage rates, dart steering, crowds, blast range, cover and rounds still in the air at a restart. Name tests after `--` to run only those.
+Run `godot --headless --path godot --script res://tools/arsenal_check.gd` to check the Locator and the Blaster. It covers weapon selection, reloads, damage rates, dart steering, crowds, blast range, moving fliers, cover and rounds still in the air at a restart. Name tests after `--` to run only those.
 
 Run `godot --headless --path godot --script res://tools/range_check.gd` to check recoil, manual compensation and recovery. The script also checks the shotgun pattern, sight ring, armor and mixed core hits against a stationary Warden at 7 m and 14 m. It compares damage rates at 26 m. It repeats the shooting checks at both ends of the camera distance slider.
 

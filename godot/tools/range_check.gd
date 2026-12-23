@@ -108,13 +108,13 @@ func _physics_process(_dt: float) -> bool:
 		return false
 	for boom: float in [2.5, 7.0]:
 		for distance: float in [7.0, 14.0]:
-			check(fire(Vector3.FORWARD, distance, boom, true) == 143, "round armor once")
-			check(fire(Vector3.BACK, distance, boom, true) == (520 if distance == 7 else 360), "rear")
-		check(fire(Vector3.RIGHT, 7, boom, true) == 260, "side")
-		check(fire(Vector3.RIGHT, 7, boom, false) == 24, "carbine body")
-		check(fire(Vector3.BACK, 7, boom, false) == 48, "carbine core")
+			check(fire(Vector3.FORWARD, distance, boom, true) == 186, "round armor once")
+			check(fire(Vector3.BACK, distance, boom, true) == (676 if distance == 7 else 468), "rear")
+		check(fire(Vector3.RIGHT, 7, boom, true) == 338, "side")
+		check(fire(Vector3.RIGHT, 7, boom, false) == 28, "carbine body")
+		check(fire(Vector3.BACK, 7, boom, false) == 70, "carbine core")
 		var carbine := fire(Vector3.FORWARD, 26, boom, false)
 		var shotgun := fire(Vector3.FORWARD, 26, boom, true)
-		check(carbine == 13 and carbine * tune.rate > shotgun / Weapon.CYCLE, "carbine at range")
+		check(carbine == 15 and carbine * tune.rate > shotgun / Weapon.CYCLE, "carbine at range")
 	quit(0 if valid else 1)
 	return false

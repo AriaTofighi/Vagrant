@@ -635,6 +635,7 @@ func draw_sight(c: Vector2) -> void:
 			var angle := PI / 2 + i * TAU / 3
 			draw_arc(c, radius_px, angle - .62, angle + .62, 16, SHADOW, 4 * _unit, true)
 			draw_arc(c, radius_px, angle - .62, angle + .62, 16, Kit.WHITE, 2 * _unit, true)
+		mark_locks()
 	var clearance := maxf(radius_px, 20.0 * _unit)
 	# Keep both bars below the spread ring.
 	var hook := player.hook
