@@ -28,6 +28,12 @@ const Hazards = preload("res://combat/hazards.gd")
 const EncounterDirector = preload("res://combat/director.gd")
 const DifficultyProfile = preload("res://tuning/difficulty.gd")
 const GroundedArena = preload("res://grounded_arena.gd")
+const Trespass = preload("res://trespass.gd")
+const Unlocks = preload("res://run/unlocks.gd")
+const RunSeed = preload("res://run/run_seed.gd")
+# The Spaces of a run, in order.
+const SPACES: Array[GDScript] = [GroundedArena, Trespass]
+const Watchtower = preload("res://combat/watchtower.gd")
 const WaveSpawner = preload("res://combat/wave_spawner.gd")
 const Hunt = preload("res://combat/hunt.gd")
 const ArenaRun = preload("res://run/arena_run.gd")
@@ -47,6 +53,11 @@ var hunting := false
 var screen := RunScreen.new()
 # Live runs draw a new seed. Tools set their own so a run can be repeated.
 var run_seed := 0
+# The unlocked options this run draws from, as bits.
+var run_pool := Unlocks.USUAL
+# A typed or repeated seed. Empty draws a new one for each run.
+var chosen_code := ""
+var unlocks := Unlocks.new()
 var starting_weapon := Weapon.Kind.CARBINE
 var _choice := 0
 var range_root := Node3D.new()
@@ -99,6 +110,11 @@ var _combat_active := false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if automated:
+		unlocks.path = ""
+		unlocks.earn_all()
+	else:
+		unlocks.load_data()
 	add_child(course)
 	course.process_mode = Node.PROCESS_MODE_PAUSABLE
 	register_player(player)
@@ -154,7 +170,10 @@ func _ready() -> void:
 	overlay.add_child(hud)
 	overlay.add_child(screen)
 	screen.picked.connect(func(index: int) -> void: _choice = index + 1)
-	screen.retry.connect(func() -> void: reset_requested = true)
+	screen.retry.connect(new_run)
+	screen.replay.connect(func() -> void:
+		chosen_code = run.code()
+		reset_requested = true)
 	screen.leave.connect(show_home)
 	overlay.add_child(menu)
 	menu.build(tune, motion, controls, load_saved_settings)
@@ -162,6 +181,8 @@ func _ready() -> void:
 	menu.dev_requested.connect(use_dev_tool)
 	menu.main_menu_requested.connect(close_settings.bind(true))
 	Input.use_accumulated_input = false
+	Input.joy_connection_changed.connect(_pad_changed)
+	_add_menu_buttons()
 	get_window().min_size = Vector2i(900, 580)
 	if automated:
 		reset()
@@ -191,7 +212,8 @@ func show_home() -> void:
 	hud.hide()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	home.preferred_mode = menu.practice_mode
-	home.configure_solo(menu)
+	home.seed_code.text = chosen_code
+	offer_solo()
 	home.show_main()
 	# Stage the launch deck without starting a trial or its clock.
 	close_trial()
@@ -223,11 +245,34 @@ func fade_in(seconds: float) -> void:
 	tween.tween_property(curtain, "modulate:a", 0.0, seconds).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 func _process(dt: float) -> void:
+	_look_with_stick(dt)
 	if at_home and stage and not menu.visible:
 		stage.close_up = home.choosing_mode
 		stage.advance(dt)
 
+# Fill in the Solo page with what this player has unlocked.
+func offer_solo() -> void:
+	home.unlocks = unlocks
+	home.tier_limits = [tier_limit(Pause.SoloFormat.HUNT), tier_limit(Pause.SoloFormat.WAVES)]
+	home.configure_solo(menu)
+
+# The highest tier open in each kind of run. They keep separate records.
+func tier_limit(format: Pause.SoloFormat) -> int:
+	if automated:
+		return Progression.MAX_TIER
+	var saved := Progression.new()
+	if format == Pause.SoloFormat.HUNT:
+		saved.path = ArenaRun.HUNT_SAVE
+	saved.load_data()
+	return saved.highest_unlocked_tier
+
+# Start over with a new seed.
+func new_run() -> void:
+	chosen_code = ""
+	reset_requested = true
+
 func apply_solo_choices() -> void:
+	chosen_code = home.seed_code.text if not RunSeed.read(home.seed_code.text).is_empty() else ""
 	menu.practice_tier = home.difficulty.selected
 	menu.tier_choice.select(menu.practice_tier)
 	menu.solo_format = home.format.selected as Pause.SoloFormat
@@ -253,6 +298,7 @@ func register_player(body: Walker) -> void:
 	body.entity_id = _next_entity_id
 	_next_entity_id += 1
 	body.hook.swing_points = course.swing_points
+	body.hook.prey = enemies
 	body.tree_entered.connect(_player_entered.bind(body))
 	body.tree_exiting.connect(_player_exiting.bind(body))
 	add_child(body)
@@ -295,6 +341,40 @@ func _release_arena() -> void:
 		arena = null
 	hud.wave_spawner = null
 
+func _build_arena(index: int) -> void:
+	arena = SPACES[index].new()
+	arena.hunt = hunting
+	arena.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(arena)
+
+# Point everything that uses the map at the one that is loaded.
+func _open_arena() -> void:
+	wave_spawner.ground_points = arena.ground_spawn_points
+	wave_spawner.air_points = arena.air_spawn_points
+	player.hook.swing_points = arena.swing_points
+	if not hunting:
+		return
+	var hunt := wave_spawner as Hunt
+	hunt.theme = arena.title
+	hunt.districts = arena.districts
+	hunt.watch = null
+	if arena is Trespass:
+		hunt.watch = Watchtower.new()
+		arena.add_child(hunt.watch)
+		hunt.watch.build((arena as Trespass).eye)
+
+# Swap the map under a run that carries on.
+func load_space(index: int) -> void:
+	if arena.get_script() == SPACES[index]:
+		return
+	wave_spawner.stop()
+	clear_enemies()
+	remove_child(arena)
+	arena.queue_free()
+	_build_arena(index)
+	_open_arena()
+	apply_settings()
+
 func _attach_world(use_arena: bool) -> void:
 	if use_arena:
 		if arena != null and arena.hunt != hunting:
@@ -306,14 +386,9 @@ func _attach_world(use_arena: bool) -> void:
 			remove_child(range_root)
 		clear_enemies()
 		if arena == null:
-			arena = GroundedArena.new()
-			arena.hunt = hunting
-			arena.process_mode = Node.PROCESS_MODE_PAUSABLE
-			add_child(arena)
+			_build_arena(0)
 		if wave_spawner == null:
 			wave_spawner = Hunt.new() if hunting else WaveSpawner.new()
-			if hunting:
-				(wave_spawner as Hunt).districts = arena.districts
 			wave_spawner.process_mode = Node.PROCESS_MODE_PAUSABLE
 			wave_spawner.spawn_callback = _spawn_wave_enemy
 			wave_spawner.prune_callback = remove_enemy
@@ -322,11 +397,9 @@ func _attach_world(use_arena: bool) -> void:
 			run = ArenaRun.new(self)
 			run.attach()
 			hud.run = run
-		wave_spawner.ground_points = arena.ground_spawn_points
-		wave_spawner.air_points = arena.air_spawn_points
+		_open_arena()
 		for i in pads.size():
 			pads[i].position = Vector3((i - 1.5) * 7.0, 0.02, 26.0)
-		player.hook.swing_points = arena.swing_points
 		hud.wave_spawner = wave_spawner
 		hud.enemies.assign(enemies)
 		encounter = -1
@@ -375,6 +448,9 @@ func remove_enemy(enemy: Enemy) -> void:
 	if enemy == weapon.focus:
 		weapon.focus = null
 	rounds.forget(enemy)
+	director.release_token(enemy)
+	if run:
+		run.forget(enemy)
 	if enemy.is_inside_tree():
 		remove_child(enemy)
 	enemy.queue_free()
@@ -479,11 +555,28 @@ func open_settings() -> void:
 	hud.hide()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	menu.show_dev(run.build if run and not at_home else null)
+	menu.show_unlocks(unlocks)
+	menu.solo_tier_limit = tier_limit(menu.solo_format)
 	menu.open(at_home)
 
 # Level changes show in the open menu. Everything else needs the fight running.
 func use_dev_tool(action: String, id := "", change := 0) -> void:
-	if not run or not Pause.developer_tools():
+	if not Pause.developer_tools():
+		return
+	if action == "unlock":
+		unlocks.earn_all()
+		for path: String in [Progression.SAVE, ArenaRun.HUNT_SAVE]:
+			if not automated:
+				var saved := Progression.new()
+				saved.path = path
+				saved.load_data()
+				saved.highest_unlocked_tier = Progression.MAX_TIER
+				saved.save_data()
+		if run:
+			run.progression.highest_unlocked_tier = Progression.MAX_TIER
+		menu.show_unlocks(unlocks)
+		return
+	if not run:
 		return
 	match action:
 		"level": run.dev_level(id, change)
@@ -506,7 +599,7 @@ func close_settings(to_main := false) -> void:
 		return
 	if at_home:
 		home.preferred_mode = menu.practice_mode
-		home.configure_solo(menu)
+		offer_solo()
 		home.show_main(true)
 		return
 	hud.show()
@@ -533,7 +626,7 @@ func configure_practice(restart := false) -> void:
 	weapon.unlimited = not trial and menu.unlimited
 	player.hover_unlimited = not trial and menu.unlimited_hover
 	if arena != null:
-		encounter_tier = menu.practice_tier
+		encounter_tier = mini(menu.practice_tier, tier_limit(menu.solo_format))
 		active_difficulty = DifficultyProfile.for_tier(encounter_tier)
 		director.difficulty = active_difficulty
 		tune.front_multiplier = active_difficulty.armor_multiplier
@@ -546,7 +639,9 @@ func configure_practice(restart := false) -> void:
 		if restart and run != null:
 			reset_targets()
 			if not automated:
-				run_seed = randi()
+				var chosen := RunSeed.read(chosen_code)
+				run_seed = randi() if chosen.is_empty() else chosen[0]
+				run_pool = unlocks.pool() if chosen.is_empty() else chosen[1]
 			run.begin()
 		run.landlord.enabled = menu.taunts
 		update_combat()
@@ -595,29 +690,114 @@ func reset_targets() -> void:
 		enemy.reset()
 		enemy.reset_physics_interpolation()
 
+# Menu buttons on a controller. Returns true once the event is spent. Moving
+# between rows and pressing them is Godot's own focus handling.
+func _menu_pad(event: InputEvent) -> bool:
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused is OptionButton and focused.get_popup().visible:
+		# The open list hears the controller itself. Keep it from the page below.
+		return true
+	if not event is InputEventJoypadButton or not event.pressed:
+		return menu.visible and menu.binding != ""
+	var button: int = event.button_index
+	if menu.visible:
+		if menu.binding != "":
+			if button in [JOY_BUTTON_B, JOY_BUTTON_START]:
+				menu.binding = ""
+				menu.refresh_keys()
+			return true
+		if button in [JOY_BUTTON_B, JOY_BUTTON_START]:
+			_go_back()
+			return true
+		if button in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER] and not menu.results_open():
+			menu.turn_page(-1 if button == JOY_BUTTON_LEFT_SHOULDER else 1)
+			return true
+	elif at_home:
+		if button == JOY_BUTTON_B:
+			_go_back()
+			return true
+	elif button == JOY_BUTTON_START:
+		_go_back()
+		return true
+	return false
+
+# Leave the page in front, or pause.
+func _go_back() -> void:
+	if menu.results_open():
+		menu.back_to_display()
+	elif menu.visible:
+		close_settings()
+	elif at_home:
+		if home.choosing_mode:
+			home.show_main()
+	else:
+		open_settings()
+
+# Godot's menu actions have the d-pad and left stick, but no confirm button.
+func _add_menu_buttons() -> void:
+	for pair: Array in [["ui_accept", JOY_BUTTON_A], ["ui_cancel", JOY_BUTTON_B]]:
+		var press := InputEventJoypadButton.new()
+		press.button_index = pair[1]
+		press.device = -1
+		if not InputMap.action_has_event(pair[0], press):
+			InputMap.action_add_event(pair[0], press)
+
+func _pad_changed(_device: int, connected: bool) -> void:
+	if connected or not controls.pad:
+		return
+	controls.release_sticks()
+	controls.clear()
+	if not at_home and not menu.visible:
+		open_settings()
+
+# Turn with the right stick every frame. It slows as the sight crosses an enemy.
+func _look_with_stick(dt: float) -> void:
+	var turn := controls.look(dt)
+	if turn == Vector2.ZERO or at_home or menu.visible or screen.is_open():
+		return
+	if controls.pad_assist:
+		turn *= stick_friction()
+	cam.look(turn / tune.sensitivity, tune)
+
+func stick_friction() -> float:
+	var ahead := -cam.aim.z
+	var slowest := 1.0
+	for enemy in enemies:
+		if enemy.hp <= 0:
+			continue
+		var offset := enemy.global_position + (Vector3.ZERO if enemy.flying else Vector3.UP * enemy.marker_height * 0.45) - cam.global_position
+		var distance := offset.length()
+		if distance < 2.0 or distance > 90.0 or offset.dot(ahead) <= 0.0:
+			continue
+		# About the width of the machine, and never less than a small cone.
+		var width := maxf(atan(enemy.marker_height * 0.5 / distance), deg_to_rad(1.6))
+		slowest = minf(slowest, lerpf(0.5, 1.0, smoothstep(width, width * 2.2, offset.angle_to(ahead))))
+	return slowest
+
 func _input(event: InputEvent) -> void:
+	controls.notice(event)
+	controls.track_sticks(event)
+	if (event is InputEventJoypadButton or event is InputEventJoypadMotion) and _menu_pad(event):
+		get_viewport().set_input_as_handled()
+		return
 	if menu.visible and menu.binding != "":
 		menu.rebind(event)
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed and not event.echo:
-		if menu.results_open():
-			menu.back_to_display()
-		elif menu.visible:
-			close_settings()
-		elif at_home:
-			if home.choosing_mode:
-				home.show_main()
-		else:
-			open_settings()
+		_go_back()
 		get_viewport().set_input_as_handled()
 		return
 	if at_home or menu.visible:
 		return
 	if screen.is_open():
+		if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+			screen.pad(event)
 		if event is InputEventKey:
 			screen.key(event)
 			if controls.event_code(event) == controls.bindings["Reset"] and event.pressed and not event.echo:
+				if run and run.state != run.State.CHOOSING:
+					new_run()
 				reset_requested = true
 		return
 	if event is InputEventMouseMotion:
@@ -652,6 +832,9 @@ func reset() -> void:
 	if use_arena:
 		close_trial()
 	_attach_world(use_arena)
+	if use_arena:
+		load_space(0)
+	projectiles.haste = 1.0
 	if menu.practice_mode == Pause.PracticeMode.TRAVERSAL:
 		if not trial:
 			trial = Trial.new()
@@ -693,7 +876,8 @@ func reset() -> void:
 	update_mouse()
 
 # Carry the same player, health and build into the next Space of a run.
-func enter_space() -> void:
+func enter_space(index := 0) -> void:
+	load_space(index)
 	player.reset()
 	player.position = arena.spawn_transform().origin
 	player.reset_physics_interpolation()
@@ -793,6 +977,8 @@ func step_local(cmd: Command, dt: float) -> void:
 		reset()
 		return
 	hud.track_tech(before, dt)
+	if player.hook.struck:
+		_hook_strike(player.hook.struck)
 	if run:
 		run.after_move(diving, dt)
 	_preview_delay = maxf(0.0, _preview_delay - dt)
@@ -802,7 +988,7 @@ func step_local(cmd: Command, dt: float) -> void:
 	if player.hook.launched:
 		fx.audio.play("hook")
 	var free_dash := player.dash_started and not player.dash_grounded and not player.hook.active
-	if free_dash or (player.mantling and cmd.hook) or player.hook.missed:
+	if free_dash or (player.mantling and cmd.hook) or player.hook.missed or player.hook.struck:
 		controls.cancel_hook()
 	# A toggled hover lasts for one flight.
 	if player.is_on_floor() or player.hook.active or player.diving \
@@ -871,6 +1057,8 @@ func step_local(cmd: Command, dt: float) -> void:
 			(enemy as Plate).fade(cam, player.chest())
 	if _combat_active:
 		hazards.tick(dt, players)
+	if hunting and wave_spawner is Hunt:
+		projectiles.haste = (wave_spawner as Hunt).bolts_haste
 	projectiles.tick(dt, players)
 	if run:
 		run.after_combat(dt)
@@ -881,6 +1069,18 @@ func step_local(cmd: Command, dt: float) -> void:
 		var along := offset.dot(bolt.velocity)
 		if along <= 0 and along > -dt * bolt.velocity.length_squared() and offset.length_squared() < 12:
 			fx.audio.crossfire(bolt.position)
+
+# The end of a grapple into an enemy.
+func _hook_strike(enemy: Enemy) -> void:
+	var push := player.velocity.slide(Vector3.UP).normalized()
+	fx.audio.spatial("blast", enemy.position, -12, &"Weapons", 1.35)
+	fx.burst(player.hook.middle(enemy), Vector3.UP, Kit.GOLD, 14, true)
+	cam.shake(0.25)
+	if run:
+		run.hook_struck(enemy, push)
+	else:
+		enemy.shove(push, tune.reel_damage)
+		enemy.present_hit(false, enemy.damage(roundi(tune.reel_damage)), fx)
 
 func present_movement(cmd: Command, dt: float) -> void:
 	if player.hook.released:

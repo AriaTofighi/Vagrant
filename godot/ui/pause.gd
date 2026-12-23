@@ -7,6 +7,7 @@ const Setup = preload("res://tuning/setup.gd")
 const Squads = preload("res://combat/squads.gd")
 const Build = preload("res://run/build.gd")
 const Weapon = preload("res://combat/weapon.gd")
+const Unlocks = preload("res://run/unlocks.gd")
 const DifficultyProfile = preload("res://tuning/difficulty.gd")
 const DISPLAY = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
 const TEXT = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
@@ -39,6 +40,8 @@ const HINTS := {
 	"shoulder": "Moves the camera left or right of center.",
 	"toggle_hook": "Press once to grapple and again to release.",
 	"toggle_hover": "Press once to hover and again to drop. Landing also ends it.",
+	"pad_speed": "How fast the right stick turns the camera.",
+	"pad_assist": "Turning with a stick slows near an enemy. It never moves your aim for you.",
 	"auto_hop": "Hold Jump to keep hopping as you land.",
 	"display_mode": "Applies when you close settings.",
 	"resolution": "Used in windowed mode. Applies when you close settings.",
@@ -145,6 +148,12 @@ var _dev_list := VBoxContainer.new()
 var _dev_rows := {}
 var _dev_heads := {}
 var _dev_levels := {}
+# The highest Clearance Tier a Solo run may use. Free Practice has them all.
+var solo_tier_limit := DifficultyProfile.MAX_TIER
+# What each unlock row says, by ID.
+var _unlock_states := {}
+# Off when saved settings were not loaded, so a check can never replace them.
+var _saves := true
 var _look: Theme
 # Everything measured in layout units, reapplied when the window changes size.
 var _sized: Array[Callable] = []
@@ -162,6 +171,7 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	tune = settings
 	motion = movement_settings
 	controls = keys
+	_saves = load_saved
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	color = Color(0.02, 0.036, 0.065, 0.94)
@@ -204,6 +214,7 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	_build_controls(page("Controls"))
 	_build_display(page("Display"))
 	_build_audio(page("Audio"))
+	_build_unlocks(page("Unlocks"))
 	if developer_tools():
 		_build_dev(page("Dev"))
 	_build_footer()
@@ -308,12 +319,21 @@ func _build_controls(keys: VBoxContainer) -> void:
 	check(keys, "Toggle grapple", controls, "toggle_hook")
 	check(keys, "Toggle hover", controls, "toggle_hover")
 	check(keys, "Automatic hopping", controls, "auto_hop")
+	section(keys, "Controller")
+	slider(keys, "Stick turn speed", controls, "pad_speed", 0.4, 2.0, 0.05, "%d%%", 100.0)
+	check(keys, "Slow down on targets", controls, "pad_assist")
+	for action: String in Controls.PAD_NAMES:
+		# Solo runs keep one gun, so the slots only matter in practice.
+		if action in Controls.SLOTS:
+			continue
+		var shown := label(row(keys, KEY_NAMES.get(action, action), "Controller buttons are fixed. The sticks move and look, and Start pauses."), Controls.PAD_NAMES[action])
+		shown.size_flags_horizontal = Control.SIZE_SHRINK_END
 	for group: String in KEY_GROUPS:
 		section(keys, group)
 		for action: String in KEY_GROUPS[group]:
 			var line := row(keys, KEY_NAMES.get(action, action), KEY_HINT)
 			var button := Button.new()
-			button.text = controls.label(action)
+			button.text = controls.key_label(action)
 			button.pressed.connect(begin_binding.bind(action))
 			_fit(func() -> void: button.custom_minimum_size = Vector2(_px(200), _px(34)))
 			key_buttons[action] = button
@@ -351,6 +371,24 @@ func _build_display(display: VBoxContainer) -> void:
 	run_button.text = "RUN BENCHMARK"
 	run_button.pressed.connect(func() -> void: benchmark_requested.emit())
 	line.add_child(run_button)
+
+# What can still be earned, and how.
+func _build_unlocks(list: VBoxContainer) -> void:
+	section(list, "Earned during Solo runs")
+	for id: String in Unlocks.LOCKED:
+		var line := row(list, Unlocks.LOCKED[id][0], Unlocks.LOCKED[id][1])
+		var shown := label(line, "")
+		shown.size_flags_horizontal = Control.SIZE_SHRINK_END
+		_unlock_states[id] = shown
+	if developer_tools():
+		var button := _dev_button(row(list, "Unlock everything", "Developer tool. Opens every unlock and Clearance Tier for good."), "UNLOCK", 200)
+		button.pressed.connect(func() -> void: dev_requested.emit("unlock", "", 0))
+
+func show_unlocks(unlocks: Unlocks) -> void:
+	for id: String in _unlock_states:
+		var open := unlocks.has(id)
+		_unlock_states[id].text = "Unlocked" if open else "Locked"
+		_unlock_states[id].add_theme_color_override("font_color", Kit.GOLD if open else MUTED)
 
 static func developer_tools() -> bool:
 	return OS.is_debug_build() or "--dev-tools" in OS.get_cmdline_user_args()
@@ -436,9 +474,15 @@ func select_mode(index: int) -> void:
 		squad_row.visible = is_free
 	if taunts_row:
 		taunts_row.visible = is_arena
+	_lock_tiers()
 	restart.text = "RESTART RUN" if is_arena else "RESET TARGETS"
 
+func _lock_tiers() -> void:
+	for tier in tier_choice.item_count:
+		tier_choice.set_item_disabled(tier, practice_mode == PracticeMode.ARENA and tier > solo_tier_limit)
+
 func open(from_home: bool) -> void:
+	_lock_tiers()
 	heading.text = "SETTINGS" if from_home else "PAUSED"
 	close_button.text = "BACK    ESC" if from_home else "RESUME    ESC"
 	main_button.visible = not from_home
@@ -480,6 +524,8 @@ func restore(object: Object, section: String, key: String) -> void:
 	object.set(key, config.get_value(section, key, object.get(key)))
 
 func save() -> void:
+	if not _saves:
+		return
 	controls.save_bindings(config)
 	config.set_value("motion", "steering", motion.steering)
 	config.set_value("options", "practice_mode", SAVED_MODE_IDS[practice_mode])
@@ -492,6 +538,10 @@ func save() -> void:
 	var error := config.save(PATH)
 	if error != OK:
 		push_warning("Could not save practice settings. " + error_string(error))
+
+func turn_page(step: int) -> void:
+	tabs.current_tab = wrapi(tabs.current_tab + step, 0, tabs.get_tab_count())
+	tabs.get_tab_bar().grab_focus()
 
 func change_option(index: int, key: String) -> void:
 	set(key, index)
@@ -517,7 +567,7 @@ func rebind(event: InputEvent) -> void:
 
 func refresh_keys() -> void:
 	for action: String in key_buttons:
-		key_buttons[action].text = controls.label(action)
+		key_buttons[action].text = controls.key_label(action)
 		key_buttons[action].theme_type_variation = ""
 
 func restore_defaults(index: int) -> void:
@@ -611,6 +661,12 @@ func _restyle_inputs(focus: StyleBox) -> void:
 		box.content_margin_right = _px(36)
 		_look.set_stylebox(state, "OptionButton", box)
 	_look.set_stylebox("focus", "OptionButton", focus)
+	_look.set_font("font", "LineEdit", TEXT)
+	_look.set_color("font_color", "LineEdit", Kit.WHITE)
+	_look.set_color("font_placeholder_color", "LineEdit", MUTED)
+	_look.set_color("caret_color", "LineEdit", Kit.GOLD)
+	_look.set_stylebox("normal", "LineEdit", _box(RAISED, 14, 6))
+	_look.set_stylebox("focus", "LineEdit", focus)
 	var popup := _box(RAISED, 4, 4)
 	popup.border_color = Color("465a7a")
 	popup.set_border_width_all(1)

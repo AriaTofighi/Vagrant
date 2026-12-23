@@ -22,35 +22,40 @@ const OWNED_PULL := 3.0
 # Clearing a Space offers one upgrade for the gun, then one for everything else.
 const GUN_FAMILY := "Shots"
 # OWNED only raises what you already have.
-enum Pool { ANY, GUN, BODY, OWNED }
+# RARE leaves out the common ones, for a hard contract.
+enum Pool { ANY, GUN, BODY, OWNED, RARE }
 # Title, family, rarity, then one description per level.
 const UPGRADES := {
 	"no_fixed_address": ["No Fixed Address", "Speed", "Common",
 		"The faster you move, the harder you hit. Up to 60% more damage.", "Up to 90% more damage.", "Above 30 m/s, you smash straight through smaller enemies."],
 	"slipstream": ["Slipstream", "Speed", "Common",
-		"A well-timed grapple release gives 30% fire rate for 2 seconds.", "45% fire rate.", "Shots use no ammo while it lasts."],
+		"A grapple strike or well-timed release gives 40% fire rate for 3 seconds.", "60% fire rate.", "Shots use no ammo while it lasts."],
 	"kinetic_plating": ["Kinetic Plating", "Speed", "Common",
-		"Start a slide at high speed for a 20-point shield.", "A 35-point shield.", "The shield explodes when it breaks."],
+		"Start a slide at speed for a 30-point shield.", "A 50-point shield.", "The shield explodes when it breaks."],
 	"adrenaline": ["Adrenaline", "Speed", "Rare",
 		"Momentum fades 40% slower and adds up to 15% more damage.", "Up to 30% more damage. At full Momentum, you heal while you fight."],
 	"sonic_boom": ["Sonic Boom", "Speed", "Rare",
-		"Break 34 m/s to send out a shockwave. Recharges in 3 seconds.", "A bigger, stronger shockwave.", "Stay that fast and it repeats every 1.5 seconds."],
+		"Break 32 m/s to send out a shockwave. Recharges in 2 seconds.", "A bigger, stronger shockwave.", "Stay that fast and it repeats every second."],
 	"second_wind": ["Second Wind", "Tricks", "Rare",
-		"Carry a second air dash.", "Carry a third air dash."],
+		"Carry a second air dash.", "Carry a third air dash.", "Air dashes load a fifth of the magazine."],
+	"right_of_entry": ["Right of Entry", "Tricks", "Common",
+		"Grapple strikes hit twice as hard and blast everything around the target.", "Three times as hard.", "Killing with one reloads your gun."],
+	"air_miles": ["Air Miles", "Tricks", "Common",
+		"Every second in the air adds 15% damage. Up to 45%.", "25% a second. Up to 75%.", "Kills in the air heal you."],
 	"clean_getaway": ["Clean Getaway", "Tricks", "Rare",
 		"Any kill gives back an air dash and some hover."],
 	"whiplash": ["Whiplash", "Shots", "Common",
-		"Your next shot after a well-timed grapple release does double damage.", "Triple damage.", "The shot explodes when it hits."],
+		"Your next shot after a grapple strike or well-timed release does double damage.", "Triple damage.", "The shot explodes when it hits."],
 	"trick_shot": ["Trick Shot", "Shots", "Common",
 		"Rounds loaded by a trick hit 35% harder.", "They hit 55% harder.", "Kills with them load more of them."],
 	"rebound": ["Rebound", "Tricks", "Common",
 		"A wall kick shocks the three nearest enemies.", "Half as strong again.", "Each shock jumps on to another enemy."],
 	"wall_tax": ["Wall Tax", "Tricks", "Rare",
-		"Each wall kick adds 20% damage until you land. Up to five kicks.", "30% per kick.", "Landing turns your kicks into a shockwave."],
+		"Each wall kick adds 25% damage until just after you land. Up to five kicks.", "40% per kick.", "Landing turns your kicks into a shockwave."],
 	"backdraft": ["Backdraft", "Blasts", "Common",
 		"Every air dash leaves an explosion behind you.", "A bigger, stronger explosion.", "Another goes off where the dash ends."],
 	"hard_landing": ["Hard Landing", "Blasts", "Common",
-		"Dive into the ground to send out a shockwave.", "A bigger, stronger shockwave.", "Two wider shockwaves follow it."],
+		"Dive into the ground from a height, or after an air dash, to send out a shockwave.", "A bigger, stronger shockwave.", "Two wider shockwaves follow it."],
 	"chain_reaction": ["Chain Reaction", "Blasts", "Rare",
 		"Enemies explode when they die. The explosions can set each other off.", "Bigger, stronger explosions.", "The dying drag others in before they explode."],
 	"aftershock": ["Aftershock", "Blasts", "Legendary",
@@ -139,6 +144,8 @@ const ARENA_PASSIVE_HOVER := 0.045
 
 # The run's gun. Upgrades for the other three are never offered.
 var gun := Weapon.Kind.CARBINE
+# Upgrades and salvage this run cannot offer, because they are not unlocked.
+var locked: Array[String] = []
 var upgrades: Array[String] = []
 var levels: Dictionary[String, int] = {}
 var salvage: Dictionary[String, int] = {}
@@ -229,7 +236,9 @@ func offer(rng: RandomNumberGenerator, pool := Pool.ANY) -> Array[String]:
 		families[family(id)] = families.get(family(id), 0) + 1
 	var weights: Dictionary[String, float] = {}
 	for id: String in UPGRADES:
-		if FORMS.has(id) or not fits(id):
+		if FORMS.has(id) or not fits(id) or locked.has(id):
+			continue
+		if pool == Pool.RARE and rarity(id) == "Common":
 			continue
 		if pool == Pool.OWNED and not has(id):
 			continue
@@ -252,6 +261,14 @@ func offer(rng: RandomNumberGenerator, pool := Pool.ANY) -> Array[String]:
 		picks.append(chosen)
 		weights.erase(chosen)
 	return picks
+
+# Every kind of salvage this run can hand out.
+func salvage_pool() -> Array[String]:
+	var found: Array[String] = []
+	for id: String in SALVAGE:
+		if not locked.has(id):
+			found.append(id)
+	return found
 
 static func draw(pool: Array[String], amount: int, rng: RandomNumberGenerator) -> Array[String]:
 	var picks: Array[String] = []
@@ -280,7 +297,7 @@ func apply(motion: Motion, tune: Setup, weapon: Weapon, player: Walker) -> void:
 	weapon.set_form(FORMS.get(evolution(), Weapon.Form.NONE))
 	weapon.growth = pick("growing_concern", [0.4, 0.6, 0.8]) if has("growing_concern") else 0.0
 	player.max_health = HEALTH + COAT * count("thick_coat")
-	player.extra_dashes = level("second_wind")
+	player.extra_dashes = mini(2, level("second_wind"))
 	player.spare_dashes = mini(player.spare_dashes, player.extra_dashes)
 
 # Put back everything apply() changes when the player leaves Wave Arena.

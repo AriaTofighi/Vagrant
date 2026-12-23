@@ -4,6 +4,9 @@ extends RefCounted
 # that affects play advances on the fixed step, and choices arrive through
 # Command, so a recorded run replays exactly.
 const Build = preload("res://run/build.gd")
+const Contract = preload("res://run/contract.gd")
+const Unlocks = preload("res://run/unlocks.gd")
+const RunSeed = preload("res://run/run_seed.gd")
 const Landlord = preload("res://run/landlord.gd")
 const Momentum = preload("res://run/momentum.gd")
 const Shock = preload("res://run/shock.gd")
@@ -32,13 +35,19 @@ const PAR_TIME := 720.0
 const HUNT_SAVE := "user://hunt-v2.dat"
 const HUNT_PAR := 480.0
 const HUNT_CHAINS := 25.0
-# Loitering stands in for the second Space until Trespass is built.
 const SPACES := 2
 const AGENT_HEAL := 40
 const CACHE_HEAL := 60
 const DAMAGE_LIMIT := 300.0
 const CHAIN_GOAL := 30.0
-const SHIELD: Array[int] = [20, 35]
+const SHIELD: Array[int] = [30, 50]
+# What the feats in unlocks.gd ask for.
+const FEAT_FULL := 8.0
+const FEAT_SPEED := 55.0
+const FEAT_KICKS := 4
+const FEAT_KILLS := 5
+const FEAT_KILL_TIME := 2.0
+const FEAT_CHAIN := 5
 # Third levels of the shared upgrades.
 const RAM_SPEED := 30.0
 const RAM_REACH := 2.6
@@ -46,14 +55,18 @@ const RAM_DAMAGE := 160.0
 const RAM_REST := 0.5
 const REGEN := 3.0
 const DASH_TIME := 0.18
-const KICK_BLAST := 45.0
+const KICK_BLAST := 60.0
+const KICK_HOLD := 1.5
+const AIR_HEAL := 4
+const AIR_SECONDS := 3.0
 const DEATH_PULL := 40.0
 const SHIELD_TIME := 3.0
-const SHIELD_COOLDOWN := 6.0
-const SLIPSTREAM_TIME := 2.0
-const BOOM_SPEED := 34.0
+const SHIELD_COOLDOWN := 4.0
+const SHIELD_SPEED := 16.0
+const SLIPSTREAM_TIME := 3.0
+const BOOM_SPEED := 32.0
 const WIRE_REACH := 5.0
-const WIRE_GAP := 0.4
+const WIRE_GAP := 0.3
 const CHARGE_TIME := 5.0
 const CHARGE_SHARE := 0.6
 const MAX_KICKS := 5
@@ -102,6 +115,16 @@ var shock := Shock.new()
 var _arrival := Arrival.new()
 var progression := Progression.new()
 var offer: Array[String] = []
+# On offer for the next Space, and the one that was signed.
+var contracts: Array = []
+var contract: Contract
+# Unlocked by this run, for the results.
+var earned: Array[String] = []
+var _full_time := 0.0
+var _feat_kicks := 0
+var _kill_times: Array[float] = []
+var _feat_clock := 0.0
+var _unhurt := true
 var elapsed := 0.0
 var damage_taken := 0
 var shots_hit := 0
@@ -127,6 +150,8 @@ var _shield_cooldown := 0.0
 # A timed release has doubled the next shot.
 var whip := false
 var kicks := 0
+var _kick_left := 0.0
+var air_time := 0.0
 var hot_rounds := 0
 var _hot_kind := 0
 var _boom_left := 0.0
@@ -191,18 +216,28 @@ func attach() -> void:
 		waves.agent_woke.connect(_agent_woke)
 		waves.cache_opened.connect(_cache_opened)
 		waves.caught.connect(landlord.say.bind("caught"))
+		waves.spotted.connect(landlord.say.bind("seen"))
 
 func release() -> void:
 	_arrival.clear()
 	_arrival.queue_free()
 	Build.restore(game.motion, game.tune, game.weapon, game.player)
 	game.screen.close()
+	game.fx.audio.danger = 0.0
 	shock.queue_free()
 
 func begin() -> void:
 	last_killer = killer
 	build = Build.new()
 	build.gun = game.weapon.kind
+	build.locked = Unlocks.missing(game.run_pool)
+	contracts.clear()
+	contract = null
+	earned.clear()
+	_full_time = 0.0
+	_kill_times.clear()
+	_feat_clock = 0.0
+	_unhurt = true
 	record = {}
 	elapsed = 0.0
 	damage_taken = 0
@@ -222,6 +257,8 @@ func begin() -> void:
 	_shield_cooldown = 0.0
 	whip = false
 	kicks = 0
+	_kick_left = 0.0
+	air_time = 0.0
 	hot_rounds = 0
 	_boom_left = 0.0
 	_was_fast = false
@@ -249,6 +286,7 @@ func begin() -> void:
 	game.wave_spawner.run_seed = game.run_seed
 	if game.hunting:
 		game.wave_spawner.space = 1
+		_brief()
 	game.wave_spawner.start(1, Arrival.COUNTDOWN_AT)
 	_arrival.prepare(game.model, game.player.global_position, game.cam, game.arena)
 	landlord.enabled = game.menu.taunts
@@ -269,6 +307,13 @@ func _clear_effects() -> void:
 	_fees.clear()
 	_pools.clear()
 
+# Called before an enemy is freed, so nothing here can outlive it.
+func forget(enemy: Enemy) -> void:
+	for tracked: Dictionary in [_rammed, _charged, _marks, _burning, _links, _fees]:
+		tracked.erase(enemy)
+	if boss == enemy:
+		boss = null
+
 func _apply() -> void:
 	build.apply(game.motion, game.tune, game.weapon, game.player)
 	momentum.fade = build.pick("adrenaline", [0.6, 0.4]) if build.has("adrenaline") else 1.0
@@ -280,6 +325,12 @@ func halted() -> bool:
 
 # The Landlord holds their tongue too, so an opening line lands in the fight.
 func advance_halted(cmd: Command) -> void:
+	if state == State.CHOOSING and not contracts.is_empty():
+		if cmd.choice > 0 and cmd.choice <= contracts.size():
+			contract = contracts[cmd.choice - 1]
+			contracts.clear()
+			_resume()
+		return
 	if state == State.CHOOSING and cmd.choice > 0 and cmd.choice <= offer.size():
 		take(offer[cmd.choice - 1])
 		offer.clear()
@@ -307,10 +358,37 @@ func _open_offer() -> void:
 	game.screen.choose(offer, build)
 	game.update_mouse()
 
-# After a choice, show the next one owed, enter the next Space or fight on.
+func _open_contracts() -> void:
+	# Drawn apart from everything else, so earlier choices do not change them.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([game.run_seed, 6151, space + 1])
+	contracts = Contract.draw(rng, build.salvage_pool())
+	state = State.CHOOSING
+	game.screen.choose_contract(contracts)
+	game.update_mouse()
+
+# Tell the hunt who to bring.
+func _brief() -> void:
+	var hunt = game.wave_spawner
+	var hard := contract != null and contract.hard
+	hunt.extra_health = Contract.HARD_HEALTH if hard else 1.0
+	hunt.extra_gains = Contract.HARD_GAINS if hard else 0
+	hunt.extra_crowd = Contract.HARD_CROWD if hard else 0
+	hunt.roster.clear()
+	if contract:
+		hunt.roster.assign(contract.agents)
+	elif Unlocks.in_pool(game.run_pool, "transfers"):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash([game.run_seed, 6151, space])
+		hunt.roster = Contract.trio(rng)
+
+# After a choice, show the next one owed, then the contracts, or fight on.
 func _resume() -> void:
 	if _between and not _owed.is_empty():
 		_open_offer()
+		return
+	if _between and contract == null:
+		_open_contracts()
 		return
 	state = State.FIGHTING
 	if _between:
@@ -322,14 +400,16 @@ func _next_space() -> void:
 	_between = false
 	space += 1
 	boss = null
+	_unhurt = true
 	_clear_effects()
 	shock.clear()
-	game.enter_space()
+	game.enter_space(space - 1)
 	game.player.health = game.player.max_health
 	game.wave_spawner.space = space
 	game.wave_spawner.run_seed = hash([game.run_seed, space])
+	_brief()
 	game.wave_spawner.start(1)
-	landlord.say("wave", true)
+	landlord.say("trespass", true)
 
 func take(id: String) -> void:
 	build.add(id)
@@ -401,10 +481,7 @@ func _wave_started(number: int) -> void:
 		landlord.say("boss", true)
 
 func _salvage(amount: int) -> Array[String]:
-	var pool: Array[String] = []
-	for id: String in Build.SALVAGE:
-		pool.append(id)
-	return Build.draw(pool, amount, _rng)
+	return Build.draw(build.salvage_pool(), amount, _rng)
 
 func _wave_cleared(number: int) -> void:
 	if number >= game.wave_spawner.FINAL_WAVE:
@@ -419,7 +496,7 @@ func _wave_cleared(number: int) -> void:
 func _enemy_spawned(enemy: Enemy) -> void:
 	if enemy.agent:
 		if game.hunting:
-			enemy.cargo = _salvage(1)[0]
+			enemy.cargo = contract.cargo[contract.agents.find(enemy.archetype)] if contract else _salvage(1)[0]
 		else:
 			boss = enemy
 		enemy.enraged_changed.connect(func() -> void: landlord.say("enraged"))
@@ -430,6 +507,7 @@ func _enemy_spawned(enemy: Enemy) -> void:
 
 func _enemy_defeated(enemy: Enemy) -> void:
 	kills += 1
+	_count_kill(enemy)
 	var p = game.player
 	var earned := momentum.kill(center(enemy).distance_to(p.chest()), not enemy.is_fodder)
 	if p.health > 0:
@@ -459,9 +537,13 @@ func _agent_down(_agent: Enemy) -> void:
 	p.hover_charge = 1.0
 	var left: Array[Enemy] = game.wave_spawner.agents
 	if left.is_empty():
+		if _unhurt:
+			earn("thick_coat")
+		earn("blaster")
 		_boss_down = true
 		if space < SPACES:
 			_between = true
+			contract = null
 			_owe_offer(OUTRO, Build.Pool.GUN)
 			_owe_offer(OUTRO, Build.Pool.BODY)
 			landlord.say("agent", true)
@@ -474,6 +556,8 @@ func _agent_down(_agent: Enemy) -> void:
 	# The first kill of a run evolves the gun, so the rest of it plays differently.
 	if build.evolution() == "" and not _owed.has(Build.Pool.GUN):
 		_owe_offer(OFFER_DELAY, Build.Pool.GUN)
+	if contract and contract.hard and game.wave_spawner.fallen == 1:
+		_owe_offer(OFFER_DELAY, Build.Pool.RARE)
 	landlord.say("last_agent" if left.size() == 1 else "agent", true)
 
 func _cache_opened(cache: Cache) -> void:
@@ -494,7 +578,7 @@ func _cache_opened(cache: Cache) -> void:
 # --- Fixed step ----------------------------------------------------------
 
 func before_move() -> void:
-	var haste: float = 1.0 + build.pick("slipstream", [0.3, 0.45]) if _slipstream > 0.0 else 1.0
+	var haste: float = 1.0 + build.pick("slipstream", [0.4, 0.6]) if _slipstream > 0.0 else 1.0
 	game.weapon.haste = haste * (1.0 + heat)
 	game.weapon.free = _slipstream > 0.0 and build.level("slipstream") > 2
 
@@ -528,47 +612,123 @@ func after_move(diving: bool, dt: float) -> void:
 	if p.shield_left == 0.0:
 		p.shield = 0
 	_check_trick()
+	_check_moves()
+	_check_feats(dt)
 	momentum.tick(dt, p.velocity.length(), _nearest_distance())
-	if build.has("slipstream") and p.hook.timed_release:
+	var slung: bool = p.hook.timed_release or p.hook.struck
+	air_time = 0.0 if p.is_on_floor() else air_time + dt
+	if build.has("slipstream") and slung:
 		_slipstream = SLIPSTREAM_TIME
 	_budget = STRIKES_PER_TICK
 	_run_blasts(dt)
 	_fade_charges(dt)
 	_run_gun_effects(dt)
+	if build.level("second_wind") > 2 and p.dash_started and not p.dash_grounded:
+		game.weapon.load_rounds(0.2)
 	if build.has("backdraft") and p.dash_started and not p.dash_grounded:
-		blast(p.chest() - p.dash_direction * 1.5, build.pick("backdraft", [7.0, 8.5]), build.pick("backdraft", [110, 165]))
+		blast(p.chest() - p.dash_direction * 1.5, build.pick("backdraft", [7.0, 8.5]), build.pick("backdraft", [150, 230]))
 		if build.level("backdraft") > 2:
 			_dash_left = DASH_TIME
 	elif _dash_left > 0.0:
 		_dash_left -= dt
 		if _dash_left <= 0.0:
-			blast(p.chest(), 8.5, 165.0)
-	if build.has("hard_landing") and diving and p.landing_speed > 9.0:
-		blast(p.position + Vector3.UP * 0.4, build.pick("hard_landing", [9.0, 10.5]), build.pick("hard_landing", [130, 195]))
+			blast(p.chest(), 8.5, 230.0)
+	if build.has("hard_landing") and diving and p.dive_landed and p.landing_speed > 9.0:
+		blast(p.position + Vector3.UP * 0.4, build.pick("hard_landing", [9.0, 10.5]), build.pick("hard_landing", [190, 290]))
 		if build.level("hard_landing") > 2:
-			_fuse(p.position + Vector3.UP * 0.4, 14.5, 100.0, 1, 0.16)
-			_fuse(p.position + Vector3.UP * 0.4, 19.0, 70.0, 1, 0.32)
+			_fuse(p.position + Vector3.UP * 0.4, 14.5, 150.0, 1, 0.16)
+			_fuse(p.position + Vector3.UP * 0.4, 19.0, 100.0, 1, 0.32)
 	_check_boom(dt)
-	_check_kicks()
+	_check_kicks(dt)
 	_check_wire(dt)
 	_check_ram(dt)
 	_heal_over_time(dt)
-	whip = build.has("whiplash") and (whip or p.hook.timed_release)
+	whip = build.has("whiplash") and (whip or slung)
 	if build.has("kinetic_plating") and p.slide_started and _shield_cooldown == 0.0 \
-			and p.velocity.slide(Vector3.UP).length() >= 20.0:
+			and p.velocity.slide(Vector3.UP).length() >= SHIELD_SPEED:
 		p.shield = int(build.pick("kinetic_plating", SHIELD))
 		p.shield_left = SHIELD_TIME
 		_shield_cooldown = SHIELD_COOLDOWN
 		game.fx.audio.play("anchor", -14, &"Movement", 0.8)
 	_shielded = p.shield > 0
 	shock.tick(dt)
+	game.fx.audio.danger = danger()
+
+# How tense the music should be: an Agent in the fight, a crowd close by, fewer
+# Agents left to share the blame, and low health.
+func danger() -> float:
+	var p = game.player
+	if p.health <= 0 or game.wave_spawner.preparation_left > 0.0:
+		return 0.0
+	var close := 0
+	for enemy: Enemy in game.enemies:
+		if enemy.hp > 0 and not enemy.dormant and enemy.position.distance_to(p.position) < 30.0:
+			close += 1
+	var level := minf(0.35, close * 0.045)
+	if boss and boss.hp > 0:
+		level += 0.35
+	if game.hunting:
+		level += 0.08 * game.wave_spawner.fallen
+	if p.health * 3 < p.max_health:
+		level += 0.25
+	return minf(1.0, level)
+
+# --- Feats ---------------------------------------------------------------
+
+# Practice aids, developer tools and typed seeds earn nothing.
+func earn(id: String) -> void:
+	if assisted() or not game.unlocks.earn(id):
+		return
+	earned.append(id)
+	notice = "Unlocked: " + Unlocks.LOCKED[id][0]
+	notice_detail = "Ready for your next run."
+	notice_left = 5.0
+	game.fx.audio.play("equip", -8, &"Weapons", 1.4)
+
+func _count_kill(enemy: Enemy) -> void:
+	if enemy.agent:
+		earn("locator")
+	_kill_times.append(_feat_clock)
+	if _kill_times.size() > FEAT_KILLS:
+		_kill_times.pop_front()
+	if _kill_times.size() == FEAT_KILLS and _feat_clock - _kill_times[0] <= FEAT_KILL_TIME:
+		earn("aftershock")
+
+func _check_feats(dt: float) -> void:
+	var p = game.player
+	_feat_clock += dt
+	_full_time = _full_time + dt if momentum.value >= 0.995 else 0.0
+	if _full_time >= FEAT_FULL:
+		earn("adrenaline")
+	if p.velocity.length() >= FEAT_SPEED:
+		earn("sonic_boom")
+	if p.is_on_floor():
+		_feat_kicks = 0
+	elif p.jump_number == Walker.Jump.WALL:
+		_feat_kicks += 1
+		if _feat_kicks >= FEAT_KICKS:
+			earn("wall_tax")
+	if chain >= FEAT_CHAIN:
+		earn("static_charge")
+	if p.health * 2 < p.max_health:
+		_unhurt = false
+
+# Only these keep Momentum up. Running, jumping and hovering do not.
+func _check_moves() -> void:
+	var p = game.player
+	if p.dash_started:
+		momentum.move(Momentum.GROUND_DASH_TIME if p.dash_grounded else Momentum.MOVE_TIME)
+	if p.hook.taut or p.hook.reeling or p.hook.struck or p.hook.timed_release or p.jump_number == Walker.Jump.WALL \
+			or p.skim_gain > 0.0 or p.slide_gain > 0.0 or (p.diving and p.dive_earned()) \
+			or (p.sliding and p.velocity.length() > game.motion.sprint_speed + 0.5):
+		momentum.move()
 
 # Slingshots, wall skims and dive slides load the gun in your hands.
 func _check_trick() -> void:
 	var p = game.player
 	if not p.tech_triggered():
 		return
-	var trick := "skim" if p.skim_gain > 0.0 else ("sling" if p.hook.timed_release else "dive")
+	var trick := "skim" if p.skim_gain > 0.0 else ("strike" if p.hook.struck else ("sling" if p.hook.timed_release else "dive"))
 	momentum.trick(trick != _trick)
 	# Repeating one trick still pays, but only a different one extends the chain.
 	if trick != _trick:
@@ -588,12 +748,27 @@ func _check_trick() -> void:
 		rounds_left = 1.4
 		game.fx.audio.play("magin", -13, &"Weapons", 1.25)
 
+# The player grappled into an enemy. It counts as a trick as well.
+func hook_struck(enemy: Enemy, push: Vector3) -> void:
+	_budget = STRIKES_PER_TICK
+	var amount: float = game.tune.reel_damage * (1.0 + momentum.damage_bonus())
+	if build.has("right_of_entry"):
+		amount *= build.pick("right_of_entry", [2, 3])
+	var at := center(enemy)
+	_deal(enemy, amount, push, 0, true)
+	if build.has("right_of_entry"):
+		_fuse(at, 8.0, build.pick("right_of_entry", [110, 170]), 1, 0.05)
+		if enemy.hp <= 0 and build.level("right_of_entry") > 2:
+			game.weapon.load_rounds(1.0)
+
 func before_shot() -> void:
 	var p = game.player
 	var amount := 1.0 + momentum.damage_bonus()
 	if build.has("no_fixed_address"):
 		amount += build.pick("no_fixed_address", [0.6, 0.9]) * smoothstep(12.0, 38.0, p.velocity.length())
-	amount += build.pick("wall_tax", [0.2, 0.3]) * kicks
+	amount += build.pick("wall_tax", [0.25, 0.4]) * kicks
+	if build.has("air_miles"):
+		amount += build.pick("air_miles", [0.15, 0.25]) * minf(air_time, AIR_SECONDS)
 	if build.has("dead_air") and p.hovering:
 		amount *= build.pick("dead_air", [1.5, 1.75])
 	if build.has("last_call") and game.weapon.ammo * 4 <= game.weapon.capacity:
@@ -640,6 +815,8 @@ func loaded() -> String:
 		parts.append("Fire rate ×%.1f" % (1.0 + heat))
 	if kicks > 0:
 		parts.append("Wall tax ×%d" % kicks)
+	if build.has("air_miles") and air_time > 0.5:
+		parts.append("Air Miles +%d%%" % roundi(100.0 * build.pick("air_miles", [0.15, 0.25]) * minf(air_time, AIR_SECONDS)))
 	return "   ".join(parts)
 
 func after_shot(shot: Weapon.Shot) -> void:
@@ -838,16 +1015,21 @@ func _check_boom(dt: float) -> void:
 	# Crossing the line sets it off, so cruising above it does not repeat it.
 	# At the top level it does, which is the reward for holding the speed.
 	if build.has("sonic_boom") and fast and _boom_left == 0.0 and (not _was_fast or build.level("sonic_boom") > 2):
-		_boom_left = build.pick("sonic_boom", [3.0, 3.0, 1.5])
-		blast(p.chest(), build.pick("sonic_boom", [9.0, 11.0]), build.pick("sonic_boom", [90, 150]))
+		_boom_left = build.pick("sonic_boom", [2.0, 2.0, 1.0])
+		blast(p.chest(), build.pick("sonic_boom", [9.0, 11.0]), build.pick("sonic_boom", [130, 210]))
 	_was_fast = fast
 
-func _check_kicks() -> void:
+func _check_kicks(dt: float) -> void:
 	var p = game.player
-	if p.is_on_floor():
-		if kicks > 0 and build.level("wall_tax") > 2:
+	if not p.is_on_floor():
+		_kick_left = KICK_HOLD
+	elif kicks > 0:
+		_kick_left -= dt
+		if build.level("wall_tax") > 2 and p.landing_speed > 0.0:
 			blast(p.position + Vector3.UP * 0.4, 7.0 + kicks, KICK_BLAST * kicks)
-		kicks = 0
+			_kick_left = 0.0
+		if _kick_left <= 0.0:
+			kicks = 0
 	if p.jump_number != Walker.Jump.WALL:
 		return
 	_knock()
@@ -858,17 +1040,17 @@ func _check_kicks() -> void:
 		var shocked := nearest(from, 18.0, 3, [])
 		var skip := shocked.duplicate()
 		for enemy in shocked:
-			strike(enemy, build.pick("rebound", [60, 90]), from)
+			strike(enemy, build.pick("rebound", [100, 160]), from)
 			if build.level("rebound") > 2:
 				for next in nearest(center(enemy), 18.0, 1, skip):
-					strike(next, 90, center(enemy))
+					strike(next, 160, center(enemy))
 					skip.append(next)
 
 func _check_wire(dt: float) -> void:
 	var hook = game.player.hook
 	_wire_left = maxf(0.0, _wire_left - dt)
 	if _wire_on and not hook.active and build.level("live_wire") > 2:
-		blast(_wire_point, 9.0, 120.0)
+		blast(_wire_point, 9.0, 170.0)
 	_wire_on = hook.active
 	if hook.active:
 		_wire_point = hook.point
@@ -881,7 +1063,7 @@ func _check_wire(dt: float) -> void:
 		var near := Geometry3D.get_closest_point_to_segment(center(enemy), from, hook.point)
 		if near.distance_to(center(enemy)) <= WIRE_REACH + enemy.marker_height * 0.3:
 			_wire_left = WIRE_GAP
-			strike(enemy, build.pick("live_wire", [30, 50]), near)
+			strike(enemy, build.pick("live_wire", [45, 75]), near)
 
 # At full tilt, anything small in the way comes apart.
 func _check_ram(dt: float) -> void:
@@ -927,6 +1109,8 @@ func _destroyed(enemy: Enemy, depth: int) -> void:
 	if build.has("clean_getaway"):
 		game.player.restore_dash()
 		game.player.add_hover_charge(0.08)
+	if build.level("air_miles") > 2 and air_time > 0.3 and game.player.health > 0:
+		game.player.health = mini(game.player.max_health, game.player.health + AIR_HEAL)
 	if build.level("dead_air") > 2 and game.player.hovering:
 		game.player.add_hover_charge(0.35)
 	if build.has("chain_reaction") and depth < MAX_DEPTH:
@@ -971,11 +1155,12 @@ func after_combat(dt: float) -> void:
 		landlord.say("low")
 	elif game.player.health > 60:
 		_low_said = false
-	if _offer_left > 0.0 and _outro < 0.0:
+	# Every upgrade owed is offered before the results, even after a quick clear.
+	if _offer_left > 0.0:
 		_offer_left -= dt
 		if _offer_left <= 0.0:
 			_open_offer()
-	if _outro > 0.0:
+	elif _outro > 0.0:
 		_outro -= dt
 		if _outro <= 0.0:
 			_finish(State.WON)
@@ -1051,18 +1236,25 @@ func on_hurt(amount: int, source: String) -> void:
 		landlord.say("death", true)
 		_finish(State.LOST)
 
+# The code that brings this run back.
+func code() -> String:
+	return RunSeed.code(game.run_seed, game.run_pool)
+
 # --- Results -------------------------------------------------------------
 
 func core_ratio() -> float:
 	return float(core_hits) / shots_hit if shots_hit else 0.0
 
-# Practice aids make a run easier, so they never count towards a record.
+# Practice aids make a run easier and a typed seed can be learned, so neither
+# counts towards a record.
 func assisted() -> bool:
-	return _tampered or game.menu.immortal or game.menu.unlimited or game.menu.unlimited_hover
+	return _tampered or game.chosen_code != "" or game.menu.immortal or game.menu.unlimited or game.menu.unlimited_hover
 
 func _finish(result: State) -> void:
 	state = result
 	if result == State.WON:
+		if game.hunting:
+			earn("transfers")
 		var tier: int = game.active_difficulty.tier
 		if game.automated or assisted():
 			record = {"rank": Progression.rank_for(elapsed, damage_taken, core_ratio(), chains,

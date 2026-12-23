@@ -2,11 +2,16 @@ extends "res://combat/wave_spawner.gd"
 
 # Three Agents, killed in any order. One is always after the player. Each death
 # teaches the survivors one new attack and brings a bigger crowd. Regular
-# machines only add pressure, so they never have to be cleared. Standing still is an offence.
+# machines only add pressure, so they never have to be cleared. In Loitering,
+# standing still is an offence. In Trespass, it is being seen.
 const Districts = preload("res://combat/districts.gd")
 const Cache = preload("res://combat/cache.gd")
 const Constable = preload("res://combat/enemies/constable.gd")
+const Watchtower = preload("res://combat/watchtower.gd")
 const AGENTS: Array[String] = ["CONSTABLE", "WITNESS", "TURNKEY"]
+const TRESPASS_AGENTS: Array[String] = ["RUNNER", "INFORMANT", "MAGISTRATE"]
+# The Agents each Space is known for.
+const LOCALS := {"Loitering": AGENTS, "Trespass": TRESPASS_AGENTS}
 # Regular machines at once, by how many Agents have fallen.
 const CROWD: Array[int] = [6, 9, 12, 12]
 # Larger machines at once, and the odds that the next arrival is one.
@@ -25,12 +30,24 @@ const PATIENCE := 6.0
 const LOITER_SPEED := 3.5
 const LOITER_TIME := 4.0
 const LOITER_REPEAT := 7.0
+# Bolts fly this much faster at a spotted player.
+const SPOTTED_HASTE := 1.25
+# A roof overhead shakes off attention this many times faster.
+const SHELTER_FADE := 4.0
 
 signal agent_woke(agent: Enemy)
 signal cache_opened(cache: Cache)
 signal caught
+signal spotted
 
 var districts: Districts
+# Only Trespass has one.
+var watch: Watchtower
+# Set by the run before start(). Empty brings the Space's own Agents.
+var roster: Array[String] = []
+var extra_health := 1.0
+var extra_gains := 0
+var extra_crowd := 0
 var agents: Array[Enemy] = []
 var fallen := 0
 # Set by the run before start(). Later Spaces begin with more attacks.
@@ -38,6 +55,8 @@ var space := 1
 # Seconds the player has stood around. Caught at LOITER_TIME.
 var idle := 0.0
 var exposed := false
+# How fast new bolts fly, for the game to pass on.
+var bolts_haste := 1.0
 var _calm := 0.0
 var _alarm := 0
 var _alarm_left := 0.0
@@ -76,18 +95,24 @@ func _ready() -> void:
 
 func start(_initial_wave := 1, overview_seconds := 0.0) -> void:
 	super(1, overview_seconds)
-	theme = "Loitering"
 	districts.reset(run_seed)
-	for id in AGENTS:
-		var agent: Enemy = spawn_callback.call(id, districts.posts[id])
+	if watch:
+		watch.reset()
+	var ids: Array[String] = roster
+	if ids.is_empty():
+		ids = LOCALS[theme]
+	for i in ids.size():
+		var agent: Enemy = spawn_callback.call(ids[i], districts.post(i, Catalog.is_flying(ids[i])))
 		agent.dormant = true
-		agent.gains = space - 1
-		agent.maximum = roundi(agent.maximum * AGENT_HEALTH[mini(space, AGENT_HEALTH.size()) - 1])
+		agent.gains = space - 1 + extra_gains
+		agent.maximum = roundi(agent.maximum * AGENT_HEALTH[mini(space, AGENT_HEALTH.size()) - 1] * extra_health)
 		agent.hp = agent.maximum
 		agent.facing = (-agent.position).slide(Vector3.UP).normalized()
 		agent.rotation.y = atan2(-agent.facing.x, -agent.facing.z)
 		if agent is Constable:
 			(agent as Constable).breakables = districts.barriers
+		if agent.has_signal("called"):
+			agent.connect("called", func(kind: String, amount: int) -> void: _send([kind], amount))
 		agents.append(agent)
 		live_enemies.append(agent)
 		enemy_spawned.emit(agent)
@@ -98,6 +123,7 @@ func stop() -> void:
 	_awake.clear()
 	fallen = 0
 	idle = 0.0
+	bolts_haste = 1.0
 	_calm = 0.0
 	_alarm = 0
 	_alarm_left = 0.0
@@ -122,7 +148,7 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 	# An empty queue would end the wave, so keep one machine waiting.
 	if _queue.is_empty():
 		_queue.append(_next_machine())
-	max_alive = agents.size() + CROWD[fallen] + SPACE_CROWD * (space - 1) + _alarm
+	max_alive = agents.size() + CROWD[fallen] + SPACE_CROWD * (space - 1) + extra_crowd + _alarm
 	super(dt, players, fx, yaw)
 	if not active or preparation_left > 0.0:
 		return
@@ -135,7 +161,7 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 	if not walker:
 		return
 	_watch_agents(dt, walker)
-	_watch_loitering(dt, walker, fx)
+	_watch_player(dt, walker, fx)
 	for cache in districts.caches:
 		if cache.reached(walker):
 			cache.open()
@@ -181,6 +207,18 @@ func _watch_agents(dt: float, walker: Walker) -> void:
 		if not agent.dormant and not _awake.has(agent):
 			_awake[agent] = true
 			agent_woke.emit(agent)
+
+func _watch_player(dt: float, walker: Walker, fx: Effects) -> void:
+	if walker.spotted > 0.0:
+		var roofed := Watchtower.roofed(walker.get_world_3d().direct_space_state, walker.chest())
+		walker.spotted = maxf(0.0, walker.spotted - dt * (SHELTER_FADE if roofed else 1.0))
+	if not watch:
+		_watch_loitering(dt, walker, fx)
+	elif watch.tick(dt, walker):
+		if fx:
+			fx.audio.play("lock", -10, &"Enemies", 0.6)
+		spotted.emit()
+	bolts_haste = SPOTTED_HASTE if walker.spotted > 0.0 else 1.0
 
 func _watch_loitering(dt: float, walker: Walker, fx: Effects) -> void:
 	if walker.velocity.length() > LOITER_SPEED:

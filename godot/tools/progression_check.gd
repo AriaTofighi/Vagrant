@@ -54,6 +54,14 @@ func _initialize() -> void:
 	expect(q.tier_stats[0].clears == 3 and is_equal_approx(q.tier_stats[0].best_time, 70.0),
 		"round trip tier 0 values")
 
+	# Saves from when every tier was open.
+	DirAccess.remove_absolute(PATH)
+	var old := fresh()
+	old.record_run_clear(3, 60.0, 0, 1.0, 8)
+	var kept := fresh()
+	kept.load_data()
+	expect(kept.highest_unlocked_tier == 4, "an old clear of a higher tier still counts")
+
 	var bad := FileAccess.open_compressed(PATH, FileAccess.WRITE)
 	bad.store_var(["junk"])
 	bad.close()

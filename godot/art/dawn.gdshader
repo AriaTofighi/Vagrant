@@ -1,6 +1,7 @@
 shader_type sky;
 
 uniform float danger = 0.0;
+uniform vec3 wash = vec3(1.0);
 
 // Keep the solar disc out of the radiance cube: the directional light
 // already supplies its specular highlight. Use a cool lower hemisphere
@@ -30,5 +31,5 @@ void sky() {
 		result += vec3(2.2,1.04,.46) * exp(-angle * 23.0);
 		result += vec3(4.3,3.73,2.32) * (1.0 - smoothstep(.031,.0325,angle));
 	}
-	COLOR = result;
+	COLOR = result * wash;
 }

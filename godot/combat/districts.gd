@@ -9,10 +9,11 @@ extends RefCounted
 const Kit = preload("res://art/kit.gd")
 const Barrier = preload("res://combat/barrier.gd")
 const Cache = preload("res://combat/cache.gd")
-const NAMES := {"CONSTABLE": "The Beat", "WITNESS": "The Overlook", "TURNKEY": "The Cells"}
+# Flying Agents wait this far above their post.
+const AIR := 15.0
 
-# Where each Agent waits.
-var posts: Dictionary[String, Vector3] = {}
+# Where the three Agents wait, on the ground.
+var slots: Array[Vector3] = []
 var barriers: Array[Barrier] = []
 var caches: Array[Cache] = []
 var _arena
@@ -22,6 +23,10 @@ func build(arena) -> void:
 	_beat(Basis.IDENTITY)
 	_overlook(Basis(Vector3.UP, PI * 0.5))
 	_cells(Basis(Vector3.UP, PI * 1.5))
+	_crates()
+
+func _crates() -> void:
+	var arena = _arena
 	for i in arena.climb_lanes.size():
 		var lane: Transform3D = arena.climb_lanes[i]
 		var cache := Cache.new()
@@ -32,6 +37,9 @@ func build(arena) -> void:
 		caches.append(cache)
 	# Nothing drops in on top of the new walls.
 	arena.ground_spawn_points.assign(arena.ground_spawn_points.filter(_clear))
+
+func post(slot: int, flying: bool) -> Vector3:
+	return slots[slot] + Vector3.UP * (AIR if flying else 0.0)
 
 # One upgrade crate for each visit, on a different climb each time.
 func reset(variation := 0) -> void:
@@ -52,7 +60,7 @@ func _ground(frame: Basis, x: float, z: float, y := 0.0) -> Vector3:
 	return frame * Vector3(x, _arena.TERRACE_Y + y, z)
 
 func _beat(frame: Basis) -> void:
-	posts["CONSTABLE"] = _ground(frame, 4, -86, 0.02)
+	slots.append(_ground(frame, 4, -86, 0.02))
 	for spot: Vector3 in [Vector3(-10, -72, 0), Vector3(12, -72, 0), Vector3(24, -78, 90), Vector3(-15, -86, 90),
 			Vector3(25, -93, 90), Vector3(-7, -99, 0), Vector3(11, -100, 0)]:
 		var block := Barrier.new()
@@ -72,7 +80,7 @@ func _beat(frame: Basis) -> void:
 		Kit.box(_arena, _ground(frame, x, -106.4, 18.8), Vector3(2.6, 1.0, 1.4), Kit.CORAL, 2.4)
 
 func _overlook(frame: Basis) -> void:
-	posts["WITNESS"] = _ground(frame, 7, -84, 15.0)
+	slots.append(_ground(frame, 7, -84, 0.02))
 	# Each roof is one good jump or a short swing above the last.
 	for tower: Vector3 in [Vector3(-9, 7, -80), Vector3(8, 12, -101), Vector3(24, 17, -82)]:
 		_block(frame, Vector3(tower.x, tower.y * 0.5, tower.z), Vector3(3.4, tower.y, 3.4))
@@ -84,7 +92,7 @@ func _overlook(frame: Basis) -> void:
 	Kit.box(_arena, _ground(frame, 8, -108, 30.7), Vector3.ONE * 2.2, Kit.CORAL, 2.6)
 
 func _cells(frame: Basis) -> void:
-	posts["TURNKEY"] = _ground(frame, 6, -87, 0.02)
+	slots.append(_ground(frame, 6, -87, 0.02))
 	# Four roofed cells that open onto a yard, and a wall down either side.
 	for cell: Vector3 in [Vector3(-5, 1, -71), Vector3(17, 1, -71), Vector3(-5, -1, -104), Vector3(17, -1, -104)]:
 		var back := cell.y * 2.4

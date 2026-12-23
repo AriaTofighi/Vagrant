@@ -4,6 +4,8 @@ const Finishes = preload("res://art/finishes.gd")
 const STRIDER = preload("res://art/strider.glb")
 const KESTREL = preload("res://art/kestrel.glb")
 const WARDEN = preload("res://art/warden.glb")
+const SKITTERER = preload("res://art/skitterer.glb")
+const WEAVER = preload("res://art/weaver.glb")
 
 var root: Node3D
 var skeleton: Skeleton3D
@@ -25,6 +27,22 @@ func _init(scene: PackedScene, parent: Node3D) -> void:
 			edges.append(part)
 		elif part.name == "Core" or core == null:
 			core = part
+
+# Swap the modelled edge for several copies that move on their own and share
+# one glow.
+func copy_edges(amount: int, parent: Node3D, glow: StandardMaterial3D) -> Array[MeshInstance3D]:
+	var copies: Array[MeshInstance3D] = []
+	for i in amount:
+		var copy := MeshInstance3D.new()
+		copy.mesh = edges[0].mesh
+		copy.material_override = glow
+		parent.add_child(copy)
+		copies.append(copy)
+	for edge in edges:
+		edge.get_parent().remove_child(edge)
+		edge.queue_free()
+	edges.clear()
+	return copies
 
 func bone(bone_name: String) -> int:
 	return skeleton.find_bone(bone_name) if skeleton else -1

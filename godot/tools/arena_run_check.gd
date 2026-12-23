@@ -13,7 +13,7 @@ const Target = preload("res://combat/target.gd")
 const Constable = preload("res://combat/enemies/constable.gd")
 const DT := 1.0 / 120.0
 # Each test runs to completion, so a script error cannot look like a pass.
-const TESTS := ["offers", "seeds", "air_attacks", "tricks", "momentum", "falloff", "weapon_lock", "passives", "triggers", "shots", "levels", "top_levels", "combos", "salvage",
+const TESTS := ["offers", "seeds", "air_attacks", "tricks", "momentum", "falloff", "weapon_lock", "passives", "triggers", "shots", "levels", "top_levels", "dives", "grapple", "removed", "combos", "salvage",
 	"constable", "win", "loss", "cleanup"]
 
 var game: Practice
@@ -107,6 +107,140 @@ func test_offers() -> void:
 	expect(run.build.offer(rng).is_empty(), "no cards left once everything is at the top")
 	finished += 1
 
+# Aim at an enemy, hold the grapple and report the step of the strike, or -1.
+func grapple_into(enemy: Enemy, limit := 150) -> int:
+	var p := game.player
+	for i in limit:
+		var look: Vector3 = (p.hook.middle(enemy) - game.cam.global_position).normalized()
+		game.cam.yaw = atan2(-look.x, -look.z)
+		game.cam.pitch = asin(look.y)
+		game.cam.place()
+		var cmd := Command.new()
+		cmd.hook = i > 1
+		cmd.hook_pressed = i == 2
+		await step(cmd)
+		if p.hook.struck:
+			return i
+	return -1
+
+# Jumping straight into a dive earns nothing. A height or an air dash does.
+func test_dives() -> void:
+	var p := game.player
+	for kind: String in ["jump", "dash", "drop"]:
+		await quiet_run()
+		clear_enemies()
+		hold(Vector3(0, 0.02 if kind != "drop" else 6.0, 0))
+		await step()
+		await step()
+		p.velocity = Vector3(0, 0, -19)
+		var earned := false
+		var landed := false
+		for i in 200:
+			var cmd := Command.new()
+			cmd.move = Vector2(0, -1)
+			cmd.sprint = true
+			cmd.jump = i == 2 and kind != "drop"
+			cmd.dash_pressed = i == 20 and kind == "dash"
+			cmd.slide_pressed = i == 46
+			cmd.slide_held = i >= 46
+			await step(cmd)
+			earned = earned or p.slide_gain > 0.0
+			if i > 46 and p.is_on_floor():
+				landed = true
+				break
+		expect(landed and earned == (kind != "jump"), "a dive after a %s %s a dive slide" % [kind, "earns" if kind != "jump" else "does not earn"])
+	finished += 1
+
+func test_grapple() -> void:
+	var p := game.player
+	for kind: String in ["WEAVER", "WARDEN"]:
+		await quiet_run()
+		clear_enemies()
+		game.run.momentum.reset()
+		var enemy := spawn(kind, Vector3(0, 14 if kind == "WEAVER" else 0.02, -4))
+		enemy.dormant = true
+		hold(Vector3(0, 12, 26))
+		p.dash_ready = false
+		game._combat_active = false
+		var at := await grapple_into(enemy)
+		expect(at > 0 and at * DT < 1.0, "a grapple reaches a %s quickly (%d steps)" % [kind, at])
+		expect(enemy.hp < enemy.maximum and p.dash_ready and p.velocity.y > 5.0, "and strikes it, gives back a dash and throws you up")
+		expect(p.hook._spent == enemy and not p.hook.deployed, "and lets go")
+		expect(await grapple_into(enemy, 60) == -1, "the same one cannot be struck again at once")
+	# Right of Entry, and the gun coming back from a kill.
+	await quiet_run()
+	clear_enemies()
+	give_top("right_of_entry")
+	give("whiplash")
+	hold(Vector3(0, 12, 26))
+	var small := spawn("WEAVER", Vector3(0, 14, -4))
+	var beside := spawn("WEAVER", Vector3(4, 14, -4))
+	game.weapon.ammo = 1
+	expect(await grapple_into(small) > 0 and small.hp <= 0, "Right of Entry kills a Weaver")
+	expect(game.weapon.ammo > 20 and game.run.whip, "reloads the gun and readies Whiplash")
+	for i in 20:
+		await step()
+	expect(beside.hp < beside.maximum, "and blasts whatever is beside it")
+	# The target dying on the way in, or being taken away, lets the player go.
+	for gone in [false, true]:
+		await quiet_run()
+		clear_enemies()
+		hold(Vector3(0, 12, 26))
+		var target := spawn("KESTREL", Vector3(0, 14, -14))
+		await grapple_into(target, 18)
+		expect(p.hook.reeling, "reeling in")
+		if gone:
+			game.remove_enemy(target)
+			await process_frame
+			await process_frame
+		else:
+			target.damage(9999)
+		var held := Command.new()
+		held.hook = true
+		await step(held)
+		expect(not p.hook.deployed and p.velocity.length() > 25.0, "a lost target leaves the speed")
+	# Air Miles.
+	await quiet_run()
+	clear_enemies()
+	game.run.momentum.reset()
+	give("air_miles")
+	game.run.air_time = 2.0
+	expect(is_equal_approx(scale_now(), 1.3), "Air Miles builds with time in the air")
+	game.run.air_time = 9.0
+	expect(is_equal_approx(scale_now(), 1.45), "up to its limit")
+	finished += 1
+
+# An enemy can leave in the middle of an attack. Nothing may keep hold of it.
+func test_removed() -> void:
+	await quiet_run()
+	clear_enemies()
+	var run := game.run
+	for i in 3:
+		var enemy := spawn("STRIDER", Vector3(6 * i, 0.02, 0))
+		game.director._active[enemy] = "TEST"
+		for tracked: Dictionary in [run._rammed, run._charged, run._burning, run._links]:
+			tracked[enemy] = 5.0
+		run._marks[enemy] = 1
+		run._fees[enemy] = Vector2.ONE
+		run.boss = enemy
+		game.player.hook.marked = enemy
+		game.weapon.focus = enemy
+		game.remove_enemy(enemy)
+		await process_frame
+		await process_frame
+		expect(not is_instance_valid(enemy) and game.director.telegraphing() == 0 and run.boss == null, "a removed enemy is let go of")
+		for step_number in 3:
+			await step()
+	# Even one that slips through must not stop the director.
+	var stray := spawn("STRIDER", Vector3.ZERO)
+	game.remove_enemy(stray)
+	game.director._active[stray] = "TEST"
+	await process_frame
+	await process_frame
+	game.director.tick(DT)
+	expect(game.director.telegraphing() == 0, "the director drops a freed enemy")
+	finished += 1
+
 func test_seeds() -> void:
 	var seen: Array = []
 	for value in [11, 11, 12, 13]:
@@ -183,8 +317,13 @@ func test_momentum() -> void:
 	var m := Momentum.new()
 	for i in 240:
 		m.tick(DT, 30.0, 20.0)
+	expect(m.value == 0.0, "running builds nothing at any speed")
+	for i in 240:
+		if i % 120 == 0:
+			m.move()
+		m.tick(DT, 30.0, 20.0)
 	var fast := m.value
-	expect(fast > 0.1, "speed near enemies builds Momentum (%.2f)" % fast)
+	expect(fast > 0.1, "movement near enemies builds Momentum (%.2f)" % fast)
 	for i in 240:
 		m.tick(DT, 0.0, INF)
 	expect(m.value == fast, "it holds while there is nothing to fight")
@@ -199,6 +338,28 @@ func test_momentum() -> void:
 	expect(m.kill(5.0, true) == 9 and m.kill(60.0, true) == 0, "only close kills heal")
 	m.reset()
 	expect(m.kill(5.0, true) == 0 and m.value > 0.0, "no healing without Momentum, but the kill builds it")
+
+	# A sprint, with jumps, drains a full meter. Dashes in the air hold it.
+	for dashing in [false, true]:
+		await quiet_run()
+		clear_enemies()
+		var nearby := spawn("WARDEN", Vector3(0, 0.02, -20))
+		game.run.momentum.value = 0.6
+		for i in 360:
+			game.player.protection = 1.0
+			game.player.position.x = clampf(game.player.position.x, -20, 20)
+			game.player.position.z = clampf(game.player.position.z, -10, 10)
+			nearby.dormant = true
+			var go := Command.new()
+			go.move = Vector2(0, -1)
+			go.sprint = true
+			go.jump = i % 90 == 0
+			go.dash_pressed = dashing and i % 90 == 30
+			await step(go)
+		if dashing:
+			expect(game.run.momentum.value > 0.6, "air dashes hold Momentum up (%.2f)" % game.run.momentum.value)
+		else:
+			expect(game.run.momentum.value < 0.35, "sprinting and jumping let it drain (%.2f)" % game.run.momentum.value)
 
 	await quiet_run()
 	clear_enemies()
@@ -351,9 +512,9 @@ func test_triggers() -> void:
 	cmd.slide_pressed = true
 	cmd.slide_held = true
 	await step(cmd)
-	expect(p.shield == 20, "Kinetic Plating shields a fast slide (%d)" % p.shield)
+	expect(p.shield == 30, "Kinetic Plating shields a fast slide (%d)" % p.shield)
 	p.protection = 0.0
-	p.take_damage(25)
+	p.take_damage(35)
 	expect(p.health == 95 and p.shield == 0, "the shield absorbs damage first (%d)" % p.health)
 	give("slipstream")
 	p.hook.timed_release = true
@@ -579,7 +740,7 @@ func test_top_levels() -> void:
 		line.append(spawn("WEAVER", Vector3(12 + i * 4.0, 20, 34)))
 	await physics_frame
 	p.jump_number = p.Jump.WALL
-	run._check_kicks()
+	run._check_kicks(DT)
 	p.jump_number = p.Jump.NONE
 	expect(line.all(func(each: Enemy) -> bool: return lost(each) > 0), "Rebound jumps past the first three %s, budget %d" % [line.map(lost), run._budget])
 
@@ -594,9 +755,9 @@ func test_top_levels() -> void:
 	target = spawn("WARDEN", p.position + Vector3(4, 0, 0))
 	await physics_frame
 	run.kicks = 4
-	run._check_kicks()
+	run._check_kicks(DT)
 	before = lost(target)
-	run._check_kicks()
+	run._check_kicks(DT)
 	expect(before > 0 and run.kicks == 0 and lost(target) == before, "Wall Tax pays out once on landing (%d, floor %s, kicks %d, budget %d)" % [before, p.is_on_floor(), run.kicks, run._budget])
 
 	await bare()
@@ -724,8 +885,8 @@ func test_combos() -> void:
 	near.position = Vector3(12, 20, 34)
 	p.jump_number = p.Jump.WALL
 	for i in 7:
-		run._check_kicks()
-	expect(run.kicks == run.MAX_KICKS and is_equal_approx(scale_now(), 2.0), "Wall Tax stacks to five")
+		run._check_kicks(DT)
+	expect(run.kicks == run.MAX_KICKS and is_equal_approx(scale_now(), 2.25), "Wall Tax stacks to five")
 	expect(near.hp < near.maximum, "Rebound shocks nearby enemies")
 	p.jump_number = p.Jump.NONE
 	clear_enemies()

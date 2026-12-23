@@ -7,6 +7,9 @@ const Grapple = preload("res://player/grapple.gd")
 const Kit = preload("res://art/kit.gd")
 const START := Vector3(0, 4.02, 8)
 const HEIGHT := 1.85
+const STRIKE_COVER := 0.4
+# Drop that earns a dive slide. A plain jump peaks at 2.6 m.
+const DIVE_DROP := 3.4
 const LOW_HEIGHT := 1.10
 const LOW_SPEED := 6.0
 const MANTLE_REACH := 1.65
@@ -24,6 +27,8 @@ var max_health := 100
 var protection := 0.0
 # Temporary health from a run build. It absorbs damage before health does.
 var shield := 0
+# Seconds left of being spotted. Enemies aim better until it runs out.
+var spotted := 0.0
 var shield_left := 0.0
 var hook := Grapple.new()
 var sprinting := false
@@ -66,6 +71,11 @@ var eye_height: float:
 var _dash_excess := 0.0
 var jump_number := Jump.NONE
 var landing_speed := 0.0
+# The highest point of this flight, and whether it spent an air dash.
+var _peak := 0.0
+var _air_dashed := false
+# This landing ended a dive that earned its reward.
+var dive_landed := false
 var _grace := 0.0
 var _wall_grace := 0.0
 var _wall_normal := Vector3.ZERO
@@ -113,6 +123,9 @@ func take_damage(amount: int, protection_duration := 0.45) -> bool:
 	protection = protection_duration
 	return true
 
+func spot(seconds: float) -> void:
+	spotted = maxf(spotted, seconds)
+
 func spend_dash() -> void:
 	if spare_dashes > 0:
 		spare_dashes -= 1
@@ -151,6 +164,7 @@ func reset() -> void:
 	dash_ready = true
 	spare_dashes = extra_dashes
 	shield = 0
+	spotted = 0.0
 	shield_left = 0.0
 	dash_started = false
 	sprinting = false
@@ -160,6 +174,9 @@ func reset() -> void:
 	dash_grounded = false
 	jump_number = Jump.NONE
 	landing_speed = 0.0
+	_peak = position.y
+	_air_dashed = false
+	dive_landed = false
 	hover_charge = 1.0
 	hover_started = false
 	hover_ended = false
@@ -187,8 +204,13 @@ func movement_label() -> String:
 		return "Sprint" if sprinting else "Ground"
 	return "Air"
 
+# A dive counts from a real height, or after spending an air dash. Jumping
+# straight into one does not.
+func dive_earned() -> bool:
+	return _air_dashed or _peak - position.y >= DIVE_DROP
+
 func tech_triggered() -> bool:
-	return skim_gain > 0.0 or hook.timed_release or slide_gain > 0.0
+	return skim_gain > 0.0 or hook.timed_release or slide_gain > 0.0 or hook.struck != null
 
 func add_hover_charge(amount: float) -> void:
 	if amount <= 0.0 or hover_charge >= 1.0:
@@ -305,7 +327,7 @@ func _apply_dive(mount: Vector3, motion: Motion, dt: float) -> void:
 			down = down.slide(inward)
 	velocity += down * motion.dive_acceleration * dt
 
-func _land_slide(approach: Vector3, wish: Vector3, motion: Motion) -> void:
+func _land_slide(approach: Vector3, wish: Vector3, motion: Motion, earned: bool) -> void:
 	_start_slide()
 	# Only convert descent into the surface. Skimming down a slope is not a drop.
 	var impact := minf(-approach.y, -approach.dot(get_floor_normal()))
@@ -323,6 +345,8 @@ func _land_slide(approach: Vector3, wish: Vector3, motion: Motion) -> void:
 		direction = _turn_heading(direction, wish, deg_to_rad(motion.dive_turn_degrees) * steering)
 	# Limit the added speed, never the momentum carried in from a swing.
 	var room := maxf(0.0, motion.dash_speed - carried)
+	if not earned:
+		room = 0.0
 	slide_gain = minf(room, minf(motion.dive_bonus_limit, (impact - 6.0) * motion.dive_transfer))
 	velocity = direction * (carried + slide_gain) + Vector3.UP * velocity.y
 
@@ -539,6 +563,11 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	dash_started = false
 	jump_number = Jump.NONE
 	landing_speed = 0.0
+	dive_landed = false
+	if grounded:
+		_peak = position.y
+		_air_dashed = false
+	_peak = maxf(_peak, position.y)
 	_grace = motion.grace if grounded else maxf(0, _grace - dt)
 	_wall_grace = maxf(0.0, _wall_grace - dt)
 	_jump_buffer = motion.buffer if cmd.jump else maxf(0, _jump_buffer - dt)
@@ -555,7 +584,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	var request_dash := request_air_dash or request_ground_dash
 	if request_air_dash and hook.deployed:
 		_jump_buffer = 0.0
-	var swing_dash := request_air_dash and hook.active and cmd.hook and not cmd.hook_pressed
+	var swing_dash := request_air_dash and hook.active and not hook.reeling and cmd.hook and not cmd.hook_pressed
 	hook.update(self, mount, cmd, tune, dt, not mantling and (not request_air_dash or swing_dash))
 	# Keep the approach eligible if the player lets go just before contact.
 	if hook.active:
@@ -609,6 +638,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		else:
 			hook.disarm()
 			spend_dash()
+			_air_dashed = true
 			if not diving:
 				mode = Mode.DASH
 	elif takeoff:
@@ -733,6 +763,10 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		var axis := cable_mount().direction_to(hook.point)
 		if not axis.is_zero_approx():
 			pump_strength = smoothstep(0.0, 18.0, -velocity.slide(axis).y)
+	if hook.struck:
+		restore_dash()
+		# Time to turn around before anything beside it hits back.
+		protection = maxf(protection, STRIKE_COVER)
 	if not is_on_floor() and hook.take_dash_charge():
 		restore_dash()
 	if hook.active or mantling:
@@ -743,10 +777,12 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	update_wall_contact(motion, dt)
 	if not grounded and is_on_floor():
 		var slide_on_landing := diving and cmd.slide_held
+		var earned := dive_earned()
+		dive_landed = diving and earned
 		land()
 		landing_speed = maxf(0, downward)
 		if slide_on_landing:
-			_land_slide(approach, wish, motion)
+			_land_slide(approach, wish, motion, earned)
 	_finish_hover(was_hovering, motion, dt)
 
 func _finish_hover(was_hovering: bool, motion: Motion, dt: float) -> void:

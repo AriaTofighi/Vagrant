@@ -111,5 +111,9 @@ func load_data() -> void:
 		loaded[tier] = {"clears": row[0], "best_time": row[1], "best_rank": row[2],
 			"lowest_damage_taken": row[3]}
 	highest_unlocked_tier = clampi(data[0], 0, MAX_TIER)
+	# Tiers used to be open from the start, so a clear counts wherever it was.
+	for tier in MAX_TIER:
+		if loaded[tier].clears > 0:
+			highest_unlocked_tier = maxi(highest_unlocked_tier, tier + 1)
 	selected_tier = clampi(data[1], 0, highest_unlocked_tier)
 	tier_stats = loaded

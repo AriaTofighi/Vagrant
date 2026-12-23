@@ -23,6 +23,8 @@ const REPOSITION_LIMIT := 2.2
 const LOCK_TIME := 1.15
 const LOCK_MIN := 0.85
 const FREEZE := 0.15
+# How much faster the beam follows a spotted player.
+const SPOTTED_TURN := 1.3
 const DRIFT := 2.5
 const COVER_ABORT := 0.45
 const RANGE := 120.0
@@ -233,6 +235,8 @@ func _follow_up(dt: float, victim: Walker, fx: Effects) -> void:
 
 # Turn the beam toward the victim's chest at no more than turn_deg per second.
 func _track(dt: float, victim: Walker, turn_deg: float) -> void:
+	if victim.spotted > 0.0:
+		turn_deg *= SPOTTED_TURN
 	beam_dir = _turned(beam_dir, muzzle().direction_to(victim.chest()), turn_deg * dt)
 
 func _turned(from: Vector3, desired: Vector3, degrees: float) -> Vector3:

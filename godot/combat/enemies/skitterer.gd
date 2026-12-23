@@ -3,6 +3,7 @@ extends "res://combat/enemy.gd"
 # Fast, low-HP "popcorn" swarmer. Runs freely in packs without taking
 # director elite tokens, spreads out on approach with a deterministic flank
 # offset, telegraphs a brief mandible flare, and hops into a quick pounce.
+const EnemyRig = preload("res://art/enemy_rig.gd")
 enum State { SWARM, WINDUP, POUNCE, RECOVER }
 
 const RUN_SPEED := 16.0
@@ -35,7 +36,8 @@ var leaping := false
 var _flank_angle := 0.0
 var _scuttle := 0.0
 var _rng := RandomNumberGenerator.new()
-var _legs: Array[MeshInstance3D] = []
+var _rig: EnemyRig
+var _legs: Array[int] = []
 var _mandibles: Array[MeshInstance3D] = []
 var _mandible_mat: StandardMaterial3D
 
@@ -53,31 +55,19 @@ func _build() -> void:
 	core.position = Vector3(0, 0.85, 0)
 	Kit.hull(core, Vector3.ZERO, Vector3(0.76, 0.62, 0.88))
 
-	# Procedural carapace silhouette (-Z is forward).
-	var body := Kit.box(shell, Vector3(0, 0.56, 0.05), Vector3(1.02, 0.44, 1.18), Kit.INK)
-	var back_plate := Kit.box(shell, Vector3(0, 0.78, 0.28), Vector3(0.88, 0.22, 0.72), Kit.STEEL)
-	var spine := Kit.box(shell, Vector3(0, 0.90, 0.06), Vector3(0.56, 0.24, 0.78), Kit.GOLD, 1.7)
-	var head := Kit.box(shell, Vector3(0, 0.56, -0.58), Vector3(0.74, 0.34, 0.38), Kit.STEEL)
-	var eye := Kit.box(shell, Vector3(0, 0.62, -0.78), Vector3(0.46, 0.14, 0.08), Kit.CORAL, 2.2)
-	_flash_parts.append_array([body, back_plate, head])
-	_core_parts.append(spine)
-
-	# Four splayed animated legs.
-	for side: float in [-1.0, 1.0]:
-		for row: float in [-1.0, 1.0]:
-			var leg := Kit.box(shell, Vector3(side * 0.64, 0.34, row * 0.34), Vector3(0.52, 0.14, 0.16), Kit.STEEL)
-			leg.rotation.z = side * -0.45
-			_legs.append(leg)
-			_flash_parts.append(leg)
+	_rig = EnemyRig.new(EnemyRig.SKITTERER, shell)
+	_flash_parts.append(_rig.armor)
+	_core_parts.append(_rig.core)
+	for leg: String in ["LegFL", "LegBL", "LegFR", "LegBR"]:
+		_legs.append(_rig.bone(leg))
 
 	# Two Coral front mandibles that flare during pounce windup.
 	_mandible_mat = Kit.material(Kit.CORAL, 1.4).duplicate() as StandardMaterial3D
-	for side: float in [-1.0, 1.0]:
-		var mandible := Kit.box(shell, Vector3(side * 0.30, 0.44, -0.82), Vector3(0.14, 0.12, 0.44), Kit.CORAL, 1.4)
-		mandible.material_override = _mandible_mat
-		mandible.rotation.y = side * 0.26
-		_mandibles.append(mandible)
-	_flash_parts.append(eye)
+	_mandibles = _rig.copy_edges(2, shell, _mandible_mat)
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		_mandibles[i].position = Vector3(side * 0.30, 0.42, -0.88)
+		_mandibles[i].rotation.y = side * 0.26
 
 func _reset_state() -> void:
 	_rng.seed = hash([home, entity_id, 131])
@@ -239,5 +229,5 @@ func _animate(dt: float, speed: float) -> void:
 	for i in _legs.size():
 		var phase := _scuttle + (PI if (i == 1 or i == 2) else 0.0)
 		var side := -1.0 if i < 2 else 1.0
-		_legs[i].rotation.y = sin(phase) * (0.42 if speed > 0.5 else 0.08)
-		_legs[i].rotation.z = side * (-0.45 + cos(phase) * 0.12)
+		_rig.rotate_bone(_legs[i], Quaternion.from_euler(Vector3(0,
+			sin(phase) * (0.42 if speed > 0.5 else 0.08), side * maxf(0.0, cos(phase)) * (0.30 if speed > 0.5 else 0.0))))

@@ -8,8 +8,14 @@ const HEADING = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf
 const BODY = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
 const Build = preload("res://run/build.gd")
 const Symbol = preload("res://ui/upgrade_symbol.gd")
+const AgentSymbol = preload("res://ui/agent_symbol.gd")
+const Contract = preload("res://run/contract.gd")
+const Catalog = preload("res://combat/enemy_catalog.gd")
+const DANGER := Color("ff6f5e")
+const CALM := Color("8fb4e8")
 const MUTED := Color("bdc3cc")
 const CARD := Vector2(310, 430)
+const CONTRACT := Vector2(400, 460)
 # Cards rise into place one after another, and the selected one stands proud.
 const DEAL_GAP := 0.07
 const DEAL_TIME := 0.24
@@ -43,6 +49,7 @@ class Pips extends Control:
 
 signal picked(index: int)
 signal retry
+signal replay
 signal leave
 
 var choosing := false
@@ -50,11 +57,14 @@ var _guard := 0.0
 var _selected := 0
 var _cards: Array[Button] = []
 var _families: Array[String] = []
+var _tints: Array[Color] = []
 var _lifts: Array[float] = []
 var _owned: Dictionary[String, Control] = {}
 var _age := 0.0
 var _rebuild: Callable
 var _unit := 1.0
+# Which way the left stick leans, so one push moves one card.
+var _tilt := 0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -97,6 +107,15 @@ func choose(offer: Array[String], build: Build) -> void:
 	show()
 	_rebuild.call()
 
+func choose_contract(contracts: Array) -> void:
+	choosing = true
+	_guard = GUARD
+	_selected = 0
+	_age = 0.0
+	_rebuild = _build_contracts.bind(contracts.duplicate())
+	show()
+	_rebuild.call()
+
 func results(run) -> void:
 	choosing = false
 	_guard = GUARD
@@ -115,6 +134,25 @@ func key(event: InputEventKey) -> void:
 		KEY_RIGHT, KEY_D: _select(wrapi(_selected + 1, 0, _cards.size()))
 		KEY_ENTER, KEY_KP_ENTER: _pick(_selected)
 
+# Cards take the d-pad or left stick and A. Results have a button for each action.
+func pad(event: InputEvent) -> void:
+	if event is InputEventJoypadMotion and event.axis == JOY_AXIS_LEFT_X:
+		var side := int(signf(event.axis_value)) if absf(event.axis_value) > 0.6 else 0
+		if side != _tilt and not (side == 0 and absf(event.axis_value) > 0.35):
+			_tilt = side
+			if side and choosing and _guard <= 0.0:
+				_select(wrapi(_selected + side, 0, _cards.size()))
+		return
+	if not event is InputEventJoypadButton or not event.pressed or _guard > 0.0:
+		return
+	match event.button_index:
+		JOY_BUTTON_DPAD_LEFT when choosing: _select(wrapi(_selected - 1, 0, _cards.size()))
+		JOY_BUTTON_DPAD_RIGHT when choosing: _select(wrapi(_selected + 1, 0, _cards.size()))
+		JOY_BUTTON_A when choosing: _pick(_selected)
+		JOY_BUTTON_A: retry.emit()
+		JOY_BUTTON_Y when not choosing: replay.emit()
+		JOY_BUTTON_B when not choosing: leave.emit()
+
 func _pick(index: int) -> void:
 	if choosing and _guard <= 0.0 and index < _cards.size():
 		picked.emit(index)
@@ -124,7 +162,9 @@ func _select(index: int) -> void:
 	for i in _cards.size():
 		var on := i == index
 		for state in ["normal", "hover", "pressed"]:
-			_cards[i].add_theme_stylebox_override(state, _panel(on, Symbol.tint(_families[i])))
+			_cards[i].add_theme_stylebox_override(state, _panel(on, _tints[i]))
+	if _families.is_empty():
+		return
 	# Light up what the build already has of this type.
 	for family in _owned:
 		_owned[family].modulate.a = 1.0 if family == _families[index] else 0.4
@@ -159,6 +199,7 @@ func _column(width: float) -> VBoxContainer:
 		child.queue_free()
 	_cards.clear()
 	_families.clear()
+	_tints.clear()
 	_lifts.clear()
 	_owned.clear()
 	_unit = maxf(0.7, minf(size.x / 1440.0, size.y / 810.0))
@@ -180,32 +221,80 @@ func _gap(parent: Control, points: float) -> void:
 # rarity, marks for the level.
 func _build_choice(offer: Array[String], build: Build) -> void:
 	var column := _column(0)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", _px(26))
-	column.add_child(row)
+	var row := _card_row(column)
 	for i in offer.size():
 		_families.append(Build.family(offer[i]))
-		_lifts.append(0.0)
-		# The row lays out the slot. The card moves freely inside it.
-		var slot := Control.new()
-		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		slot.custom_minimum_size = (CARD * _unit).round()
-		row.add_child(slot)
-		var card := Button.new()
-		card.focus_mode = Control.FOCUS_NONE
-		card.size = slot.custom_minimum_size
-		slot.add_child(card)
-		_fill_card(card, i, offer[i], build.level(offer[i]))
-		card.pressed.connect(_pick.bind(i))
-		card.mouse_entered.connect(_select.bind(i))
-		_cards.append(card)
+		var card := _add_card(row, i, CARD, Symbol.tint(_families[i]))
+		_fill_card(_card_body(card), i, offer[i], build.level(offer[i]))
 	_gap(column, 14)
 	_build_families(column, build)
 	_select(mini(_selected, _cards.size() - 1))
 	_place_cards(0.0)
 
-func _fill_card(card: Button, index: int, id: String, owned: int) -> void:
+func _card_row(column: Control) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", _px(26))
+	column.add_child(row)
+	return row
+
+func _add_card(row: HBoxContainer, index: int, footprint: Vector2, tint: Color) -> Button:
+	_tints.append(tint)
+	_lifts.append(0.0)
+	# The row lays out the slot. The card moves freely inside it.
+	var slot := Control.new()
+	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slot.custom_minimum_size = (footprint * _unit).round()
+	row.add_child(slot)
+	var card := Button.new()
+	card.focus_mode = Control.FOCUS_NONE
+	card.size = slot.custom_minimum_size
+	slot.add_child(card)
+	card.pressed.connect(_pick.bind(index))
+	card.mouse_entered.connect(_select.bind(index))
+	_cards.append(card)
+	return card
+
+# Two routes into the next Space: who is there, what each one carries and what
+# the harder one pays.
+func _build_contracts(contracts: Array) -> void:
+	var column := _column(0)
+	var row := _card_row(column)
+	for i in contracts.size():
+		var contract: Contract = contracts[i]
+		var tint := DANGER if contract.hard else CALM
+		var body := _card_body(_add_card(row, i, CONTRACT, tint))
+		_centered(_text(body, "Hard contract" if contract.hard else "Contract", 28, tint, true))
+		_gap(body, 2)
+		for at in contract.agents.size():
+			var line := HBoxContainer.new()
+			line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			line.add_theme_constant_override("separation", _px(16))
+			body.add_child(line)
+			var symbol := AgentSymbol.new(contract.agents[at], tint)
+			symbol.custom_minimum_size = Vector2.ONE * _px(50)
+			symbol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			line.add_child(symbol)
+			var words := VBoxContainer.new()
+			words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			words.add_theme_constant_override("separation", 0)
+			line.add_child(words)
+			_text(words, Catalog.title(contract.agents[at]), 23, Kit.WHITE, true)
+			_text(words, Build.title(contract.cargo[at]), 18, Kit.GOLD)
+		var space := Control.new()
+		space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		space.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		body.add_child(space)
+		if contract.hard:
+			_centered(_text(body, "Tougher Agents that know one more attack, and a bigger crowd.", 18, Color("d5dbe5")))
+			_centered(_text(body, "First kill: choose a Rare upgrade", 20, Kit.GOLD))
+		else:
+			_centered(_text(body, "No extra danger and no extra reward.", 18, Color("d5dbe5")))
+		_key_cap(body, i)
+	_select(mini(_selected, _cards.size() - 1))
+	_place_cards(0.0)
+
+func _card_body(card: Button) -> VBoxContainer:
 	var margin := MarginContainer.new()
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -216,6 +305,9 @@ func _fill_card(card: Button, index: int, id: String, owned: int) -> void:
 	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_theme_constant_override("separation", _px(10))
 	margin.add_child(body)
+	return body
+
+func _fill_card(body: VBoxContainer, index: int, id: String, owned: int) -> void:
 	var symbol := Symbol.new(Build.family(id), Build.rarity(id))
 	symbol.custom_minimum_size.y = _px(142)
 	body.add_child(symbol)
@@ -232,6 +324,9 @@ func _fill_card(card: Button, index: int, id: String, owned: int) -> void:
 	pips.tint = Symbol.tint(Build.family(id))
 	pips.custom_minimum_size.y = _px(8)
 	body.add_child(pips)
+	_key_cap(body, index)
+
+func _key_cap(body: Control, index: int) -> void:
 	var key := _text(body, str(index + 1), 19, MUTED, true)
 	key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	key.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -335,20 +430,28 @@ func _build_results(run) -> void:
 	for stat: Array in stats:
 		_text(grid, stat[1], 30, Kit.WHITE, true)
 	if won and run.assisted():
-		_text(column, "Practice aids or dev tools were used, so this run was not saved.", 18, MUTED)
+		_text(column, "Runs with a chosen seed, practice aids or dev tools are not saved.", 18, MUTED)
 	elif won and run.record.has("stats"):
 		var best: Dictionary = run.record.stats
 		var note := "New best time." if run.record.new_best_time else "Best time %s." % _clock(best.best_time)
 		_text(column, "%s Best rank %s. Clears %d.%s" % [note, best.best_rank, best.clears,
 			" The result could not be saved." if run.progression.save_failed else ""], 18, MUTED)
+	if not run.earned.is_empty():
+		var names: Array[String] = []
+		for id: String in run.earned:
+			names.append(run.Unlocks.LOCKED[id][0])
+		_text(column, "Unlocked   " + "  ·  ".join(names), 21, Kit.GOLD)
 	_gap(column, 8)
 	_build_list(column, run.build)
+	_wrapped(column, "Seed", run.code(), Color("d5dbe5"))
 	_gap(column, 14)
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", _px(16))
 	column.add_child(actions)
-	_action(actions, "Run again    " + run.game.controls.label("Reset"), true, retry)
-	_action(actions, "Main Menu", false, leave)
+	var on_pad: bool = run.game.controls.pad
+	_action(actions, "Run again    " + ("A" if on_pad else run.game.controls.label("Reset")), true, retry)
+	_action(actions, "Same seed" + ("    Y" if on_pad else ""), false, replay)
+	_action(actions, "Main Menu" + ("    B" if on_pad else ""), false, leave)
 
 func _action(parent: Control, caption: String, primary: bool, event: Signal) -> void:
 	var button := Button.new()

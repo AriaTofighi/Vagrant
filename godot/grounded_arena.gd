@@ -35,6 +35,8 @@ var swing_points: Dictionary[Vector3, int] = {}
 var chase_obstacles: Array[AABB] = []
 var ground_spawn_points: Array[Vector3] = []
 var air_spawn_points: Array[Vector3] = []
+# The Space's name.
+var title := "Loitering"
 # Set before entering the tree to add the Agents' districts.
 var hunt := false
 var districts: Districts
@@ -62,7 +64,7 @@ func _ready() -> void:
 	_build_grapple_canopy()
 	_build_spawn_points()
 	if hunt:
-		districts = Districts.new()
+		districts = _make_districts()
 		districts.build(self)
 
 	architecture.finish(self)
@@ -78,6 +80,9 @@ func _ready() -> void:
 	paving.set_shader_parameter("occlusion_map", ImageTexture.create_from_image(occlusion))
 	occlusion = null
 	_drifting_dust()
+
+func _make_districts() -> Districts:
+	return Districts.new()
 
 func set_projection(material: ShaderMaterial) -> void:
 	for part in _projection_surfaces:
@@ -226,6 +231,10 @@ func _build_bowl() -> void:
 				indices.append_array(PackedInt32Array([0, a, b]))
 			else:
 				indices.append_array(PackedInt32Array([a - SIDES, a, b, a - SIDES, b, b - SIDES]))
+	_floor(points, normals, indices)
+
+# Draw and collide with the same mesh.
+func _floor(points: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array) -> void:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = points
@@ -307,19 +316,22 @@ func _build_grapple_canopy() -> void:
 
 	for i in 4:
 		var frame := Basis(Vector3.UP, i * PI * 0.5)
-		# Repeat the same bearing on the deck and skyline. A player coming
-		# out of a long swing can find their original bearing at either height.
-		_bearing(i, frame * Vector3(0, TERRACE_Y + 0.04, -70), true)
-		for side: float in [-1.0, 1.0]:
-			var foot := frame * Vector3(side * 61, TERRACE_Y, -115)
-			var size := Vector3(3.6, 48, 3.6)
-			var center := foot + Vector3.UP * size.y * 0.5
-			# Scenery past the rim does not need collision or pathfinding.
-			architecture.cover_at(Transform3D(Basis.IDENTITY, center), size)
-			_bearing(i, foot + frame * Vector3(0, 42, 1.86), false)
+		_build_bearings(i, frame)
 		for socket: Vector3 in [Vector3(0, 31, -38), Vector3(0, 48, -64),
 				Vector3(37, 35, -41), Vector3(-31, 39, -72), Vector3(60, 43, -72)]:
 			_anchor(frame * socket)
+
+# Repeat the same bearing on the deck and skyline. A player coming
+# out of a long swing can find their original bearing at either height.
+func _build_bearings(sector: int, frame: Basis) -> void:
+	_bearing(sector, frame * Vector3(0, TERRACE_Y + 0.04, -70), true)
+	for side: float in [-1.0, 1.0]:
+		var foot := frame * Vector3(side * 61, TERRACE_Y, -115)
+		var size := Vector3(3.6, 48, 3.6)
+		var center := foot + Vector3.UP * size.y * 0.5
+		# Scenery past the rim does not need collision or pathfinding.
+		architecture.cover_at(Transform3D(Basis.IDENTITY, center), size)
+		_bearing(sector, foot + frame * Vector3(0, 42, 1.86), false)
 
 func _bearing(sector: int, at: Vector3, on_deck: bool) -> void:
 	var letter := Label3D.new()

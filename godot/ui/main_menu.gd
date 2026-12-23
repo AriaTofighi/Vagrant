@@ -5,6 +5,8 @@ extends Control
 const Kit = preload("res://art/kit.gd")
 const Pause = preload("res://ui/pause.gd")
 const Weapon = preload("res://combat/weapon.gd")
+const Unlocks = preload("res://run/unlocks.gd")
+const RunSeed = preload("res://run/run_seed.gd")
 const Wordmark = preload("res://ui/wordmark.gd")
 const HEADING = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
 const BODY = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
@@ -34,8 +36,13 @@ var _solo := VBoxContainer.new()
 var format := OptionButton.new()
 var difficulty := OptionButton.new()
 var starting_weapon := OptionButton.new()
+var seed_code := LineEdit.new()
+var unlocks: Unlocks
+# The highest open tier for each kind of run.
+var tier_limits: Array[int] = [5, 5]
 var _start := Button.new()
 var _aids := Label.new()
+var _aided := false
 # Best solo result from the highest cleared tier.
 var record := ""
 var _main: Array[Button] = []
@@ -152,6 +159,14 @@ func _build_solo() -> void:
 	_solo_field("Run", format)
 	_solo_field("Enemy difficulty", difficulty)
 	_solo_field("Starting weapon", starting_weapon)
+	# A long name in the list must not widen the button.
+	for picker: OptionButton in [difficulty, starting_weapon]:
+		picker.fit_to_longest_item = false
+	format.item_selected.connect(func(_index: int) -> void: _lock_choices())
+	seed_code.placeholder_text = "Random"
+	seed_code.max_length = 9
+	seed_code.text_changed.connect(func(_text: String) -> void: _note())
+	_solo_field("Seed", seed_code)
 	var actions := HBoxContainer.new()
 	_solo.add_child(actions)
 	_start.text = "START RUN"
@@ -165,12 +180,11 @@ func _build_solo() -> void:
 	back.text = "BACK    ESC"
 	back.pressed.connect(show_main)
 	actions.add_child(back)
-	_aids.text = "Practice aids on. This run will not be saved."
 	_aids.add_theme_color_override("font_color", Kit.GOLD)
 	_aids.hide()
 	_solo.add_child(_aids)
 
-func _solo_field(caption: String, picker: OptionButton) -> void:
+func _solo_field(caption: String, picker: Control) -> void:
 	var row := HBoxContainer.new()
 	_solo.add_child(row)
 	var label := Label.new()
@@ -178,14 +192,43 @@ func _solo_field(caption: String, picker: OptionButton) -> void:
 	label.size_flags_horizontal = SIZE_EXPAND_FILL
 	row.add_child(label)
 	row.add_child(picker)
-	picker.item_selected.connect(func(_index: int) -> void: moved.emit())
+	if picker is OptionButton:
+		picker.item_selected.connect(func(_index: int) -> void: moved.emit())
 
 func configure_solo(settings: Pause) -> void:
 	# Share the native-size dropdown, popup and focus styles with Settings.
 	_solo.theme = settings.theme
 	format.select(settings.solo_format)
 	difficulty.select(settings.practice_tier)
-	_aids.visible = settings.immortal or settings.unlimited or settings.unlimited_hover
+	_aided = settings.immortal or settings.unlimited or settings.unlimited_hover
+	_lock_choices()
+	_note()
+
+# Locked choices stay in the lists, with what opens them.
+func _lock_choices() -> void:
+	var limit := tier_limits[maxi(0, format.selected)]
+	for tier in difficulty.item_count:
+		difficulty.set_item_disabled(tier, tier > limit)
+		difficulty.set_item_text(tier, Pause.DifficultyProfile.label(tier) + ("  (clear Tier %d)" % (tier - 1) if tier > limit else ""))
+	if difficulty.selected > limit:
+		difficulty.select(limit)
+	for i in starting_weapon.item_count:
+		var title: String = Weapon.NAMES[i]
+		var open := unlocks == null or unlocks.has_gun(title)
+		starting_weapon.set_item_disabled(i, not open)
+		starting_weapon.set_item_text(i, title if open else "%s  (%s)" % [title, Unlocks.LOCKED[Unlocks.GUNS[title]][1].trim_suffix(".").to_lower()])
+		if not open and starting_weapon.selected == i:
+			starting_weapon.select(0)
+
+func _note() -> void:
+	var typed := seed_code.text.strip_edges() != ""
+	if typed and RunSeed.read(seed_code.text).is_empty():
+		_aids.text = "That is not a full seed, so the run will use a random one."
+	elif typed:
+		_aids.text = "Chosen seed. This run will not be saved."
+	else:
+		_aids.text = "Practice aids on. This run will not be saved."
+	_aids.visible = typed or _aided
 
 func _show_solo() -> void:
 	_open()
@@ -219,7 +262,7 @@ func _layout() -> void:
 	for row in _solo.get_children():
 		if row is HBoxContainer:
 			row.add_theme_constant_override("separation", _px(16))
-	for picker in [format, difficulty, starting_weapon]:
+	for picker: Control in [format, difficulty, starting_weapon, seed_code]:
 		picker.custom_minimum_size = Vector2(_px(310), _px(50))
 	_start.custom_minimum_size.y = _px(54)
 	_solo.size = Vector2(_px(530), 0)

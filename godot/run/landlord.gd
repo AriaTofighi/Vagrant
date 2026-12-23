@@ -50,6 +50,15 @@ const LINES := {
 		"Move along, or be moved along.",
 		"Is this your spot now? Is that what this is?",
 	],
+	"trespass": [
+		"Private property. It says so on the tower.",
+		"You've gone from loitering to trespassing. That's a career.",
+	],
+	"seen": [
+		"There you are. Everyone, there they are.",
+		"Smile. That light's connected to something.",
+		"I see you. I see everything. It's in the lease.",
+	],
 	"enraged": [
 		"They haven't had to run in years. Look what you've done.",
 		"Now you've made it personal. And expensive.",
@@ -74,6 +83,9 @@ const KILLED_BY := {
 	"CONSTABLE": "Back already? The Constable kept your shoes.",
 	"WITNESS": "Back already? There was a witness, you know.",
 	"TURNKEY": "Back already? The Turnkey has a room ready.",
+	"RUNNER": "Back already? The Runner beat you to it.",
+	"INFORMANT": "Back already? Someone mentioned you'd be round.",
+	"MAGISTRATE": "Back already? The sentence stands.",
 }
 const HAS_BUILD := {
 	"dead_air": "You float a lot for someone with nowhere to go.",

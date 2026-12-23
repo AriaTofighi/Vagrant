@@ -77,6 +77,7 @@ func _init(arena: Practice) -> void:
 	game.tune.hook_speed = game.tune.swing_reach * Engine.physics_ticks_per_second
 	game.tune.initial_pull = 0.0
 	game.tune.catch_fraction = 0.0
+	game.tune.reel_speed = 0.0
 	game.tune.release_bonus = 0.0
 	game.tune.swing_acceleration = 0.0
 	game.tune.swing_drag_threshold = 60.0

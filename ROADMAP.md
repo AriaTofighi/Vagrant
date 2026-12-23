@@ -4,18 +4,13 @@ This is the only plan for the game. Anything marked **working name** or **propos
 
 ## Where we are
 
-**Loitering is playable from start to finish.** You pick a gun and an upgrade, evolve the gun at your first Agent kill, clear the Space, choose two more upgrades, then hunt three again. Loitering stands in for the second Space until Trespass exists.
+**A two-Space run is playable from start to finish.** You pick a gun and an upgrade, evolve the gun at your first Agent kill, clear Loitering, choose two more upgrades, sign one of two contracts, then hunt three different Agents in Trespass. Runs earn new options, and each Clearance Tier opens the next.
 
 | | Step | Why |
 | --- | --- | --- |
-| **Now** | Playtest the hunt, the gun upgrades and the reworked shared ones | Everything below builds on this being fun |
-| **Next 1** | Grapple onto flying enemies | It gives the hook a role in combat |
-| **Next 2** | Build Trespass | A real second Space, with its own three Agents |
-| **Then** | Contracts, unlocks and Clearance Tiers | Reasons to start another run |
-| **Later** | Breaking In, Resisting, Eviction and the Landlord | The full run |
+| **Now** | Playtest Trespass, its Agents, contracts and the faster grapple | All of it is built, and none of its numbers have been tuned by play |
+| **Next** | Breaking In, Resisting, Eviction and the Landlord | The full run |
 | **Last** | Online co-op | It needs a finished game to share |
-
-New models for the Skitterer and Weaver, music that follows the fight, and controller support can fit in between.
 
 ### Settled
 
@@ -70,11 +65,11 @@ The first six Agents, two for each enemy type:
 | Agent (working name) | Based on | Starts with | Can gain |
 | --- | --- | --- | --- |
 | **The Constable** | Strider | A long, marked charge, a stomp and a fan of bolts. A second charge below half health | A shockwave after each charge, then a burst in every direction |
-| **The Runner** | Strider | Leaps between islands to cut you off | A shockwave on landing |
+| **The Runner** | Strider | Leaps to where you are heading and throws bolts from the top of the jump | A shockwave on landing, then a second leap straight after |
 | **The Witness** | Kestrel | A sniper beam that locks, then fires, with bolts and mortars between | A second beam from a decoy, then beams that burn the ground |
-| **The Informant** | Kestrel | Marks you so other enemies aim better | Calls in Weavers |
+| **The Informant** | Kestrel | A weak beam that marks you so other enemies aim better, then volleys | Calls in Weavers, then marks last twice as long |
 | **The Turnkey** | Warden | Ground waves, bolt rings and mortars from behind a shield | A ring of fire that closes off the floor, then a mortar barrage |
-| **The Magistrate** | Warden | Mortars that predict where you will land | A barrage that follows your path |
+| **The Magistrate** | Warden | Mortars that predict where you will land. A roof stops them | A barrage that follows your path, then fires where shells land |
 
 ### Upgrades
 
@@ -92,13 +87,15 @@ Neither kind gives a flat damage bonus such as "+10% damage".
 
 [build.gd](godot/run/build.gd) holds every upgrade and piece of salvage. The [README](README.md) lists what each gun can get.
 
-- **21 shared upgrades** in five families: Speed, Tricks, Blasts, Shots and Shock. Most have three levels, and many set each other off.
+- **23 shared upgrades** in five families: Speed, Tricks, Blasts, Shots and Shock. Most have three levels, and many set each other off.
 - **5 for each gun:** two evolutions, of which you keep one, and three upgrades that mix with the shared ones.
 - **8 kinds of salvage,** which stack.
 
 ### Contracts
 
 After the upgrade, choose between two contracts for the next Space. Both lead to the same place with different Agents. One is harder and promises a better upgrade offer. You see the Agents, their salvage and the reward before you choose.
+
+The two never share an Agent. The harder one gives Agents 25% more health, one more attack and a bigger crowd. Its first kill pays a choice of Rare or better upgrades.
 
 This gives each run a route without the cost of building extra levels.
 
@@ -125,8 +122,9 @@ They react to what you do:
 
 Death ends the run. You keep new **options**, never permanent power:
 
-- New upgrades, salvage, weapons and Agents join the pool. Some come from feats, such as holding full Momentum (proposal).
-- Clearing a run unlocks the next Clearance Tier. Tiers 0–5 exist, but every tier can be picked from the start for now.
+- New upgrades, salvage, weapons and Agents join the pool. Each comes from a feat, such as holding full Momentum. [unlocks.gd](godot/run/unlocks.gd) lists them.
+- Clearing a run unlocks the next Clearance Tier.
+- Every run has a seed. Enter it to play the same run again.
 - Best times and ranks are saved.
 
 ## Milestones
@@ -175,23 +173,25 @@ Its lessons now live in the hunt, so it gets no more tuning.
 - [x] Simplify the loop. Bigger crowds after each kill, one crate, and choices between Spaces. Loitering stands in for the second Space.
 - [x] Give each gun its own upgrades: two evolutions, offered at the first Agent kill, and three more in the pool.
 - [x] Rework the weaker shared upgrades, so their top level changes how you play.
-- [ ] Let the grapple pull you to flying enemies. Decide from playtests whether staggered Agents count too.
-- [ ] Give the Skitterer and Weaver sculpted models like the larger machines.
-- [ ] Add music that builds with speed and danger, without burying attack warnings.
-- [ ] Playtest it with people who have not seen it. Tune Agent health, the crowd and the upgrade odds. Do not start Trespass until they replay it unprompted.
+- [x] Let the grapple pull you to enemies, and make every swing faster. Agents count too for now. Decide from playtests whether they should.
+- [x] Raise the movement upgrades to match the weapon ones, and make Momentum and dive slides need real movement.
+- [x] Give the Skitterer and Weaver sculpted models like the larger machines.
+- [x] Add music that builds with speed and danger, without burying attack warnings.
+- [ ] Playtest it with people who have not seen it. Tune Agent health, the crowd and the upgrade odds.
 
 **Done when** all six kill orders work and players choose different first targets for a reason they can explain.
 
-### 4 · Short run
+### 4 · Short run — playtest now
 
 **Does a run hold together?** Loitering, then Trespass.
 
 - [x] Add the upgrade choices between Spaces, and carry the build across them.
-- [ ] Build Trespass, with The Runner, The Informant and The Magistrate.
-- [ ] Add contracts between Spaces.
-- [ ] Unlock new options between runs, and lock each Clearance Tier until you clear the one below it.
-- [ ] Use a run seed so the same run can be replayed.
-- [ ] Support controllers.
+- [x] Build Trespass, with The Runner, The Informant and The Magistrate.
+- [x] Add contracts between Spaces.
+- [x] Unlock new options between runs, and lock each Clearance Tier until you clear the one below it.
+- [x] Use a run seed so the same run can be replayed.
+- [x] Support controllers.
+- [ ] Playtest it. Tune the searchlight, the three new Agents, the harder contract and the stick.
 
 **Done when** two runs in a row feel different.
 

@@ -15,7 +15,8 @@ var _active: Dictionary = {}
 
 func tick(dt: float) -> void:
 	time += dt
-	for enemy: Object in _active.keys():
+	# Untyped, because assigning a freed enemy to a typed variable is an error.
+	for enemy in _active.keys():
 		if not is_instance_valid(enemy) or enemy.hp <= 0:
 			_active.erase(enemy)
 
@@ -50,7 +51,7 @@ func pick_target(enemy: Object, players: Array[Walker]) -> Walker:
 		if candidate.health <= 0:
 			continue
 		var attackers := 0
-		for other: Object in enemies:
+		for other in enemies:
 			if other != enemy and is_instance_valid(other) and other.hp > 0 and other.current_target == candidate:
 				attackers += 1
 		var value: float = enemy.position.distance_to(candidate.chest()) + ATTACKER_PENALTY * attackers

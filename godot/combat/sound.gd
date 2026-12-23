@@ -4,6 +4,11 @@ const BANK := "res://audio/"
 const VARIANTS := {"shot": 6, "blast": 6, "action": 3, "echo": 3, "step": 4, "land": 3,
 	"hit": 6, "core": 4, "kill": 3, "dart": 4, "orb": 3, "burst": 3}
 const BEDS := {"wind": -26.0, "air": -29.0, "strain": -23.0, "slide": -25.0}
+# Extra parts of the score, in step with the main loop. One builds with speed
+# and one with danger. Both step back whenever an attack warning sounds.
+const LAYERS: Array[String] = ["slipstream_speed", "slipstream_danger"]
+const LAYER_DB: Array[float] = [1.0, 3.0]
+const WARNING_DUCK := 12.0
 const ARRIVAL_DB := {"descent": -21.5, "assemble": -19.5, "materialize": -12.5}
 var _arrival: Dictionary[String, AudioStreamPlayer] = {}
 var _arrival_fade: Tween
@@ -16,6 +21,13 @@ var beds: Dictionary[String, AudioStreamPlayer] = {}
 var markers: Dictionary[String, AudioStreamPlayer] = {}
 var warnings: Array[AudioStreamPlayer3D] = []
 var music := AudioStreamPlayer.new()
+# How much trouble the player is in, from 0 to 1. A run keeps this up to date.
+var danger := 0.0
+# Current level of each music layer, from 0 to 1.
+var layers: Array[float] = [0.0, 0.0]
+var _score := AudioStreamSynchronized.new()
+var _speed := 0.0
+var _warned := 0.0
 var breeze := AudioStreamPlayer.new()
 var machine := AudioStreamPlayer3D.new()
 var _combat := 0.0
@@ -71,9 +83,13 @@ func loop_clip(id: String) -> AudioStreamWAV:
 
 # Only the live practice session owns a score. Keep it running through quick resets.
 func start_background() -> void:
-	var track: AudioStreamOggVorbis = load(BANK + "slipstream.ogg")
-	track.loop = true
-	music.stream = track
+	_score.stream_count = 1 + LAYERS.size()
+	for i in 1 + LAYERS.size():
+		var track: AudioStreamOggVorbis = load(BANK + ("slipstream" if i == 0 else LAYERS[i - 1]) + ".ogg")
+		track.loop = true
+		_score.set_sync_stream(i, track)
+		_score.set_sync_stream_volume(i, 0.0 if i == 0 else -80.0)
+	music.stream = _score
 	music.bus = &"Music"
 	music.volume_db = -17
 	music.play()
@@ -87,6 +103,25 @@ func start_background() -> void:
 	machine.volume_db = -22
 	machine.bus = &"Ambience"
 	machine.play()
+
+# Runs while the world stands still too, so the layers settle during a choice.
+func _process(dt: float) -> void:
+	_warned = maxf(0.0, _warned - dt)
+	if music.playing:
+		blend_score(dt)
+
+func blend_score(dt: float) -> void:
+	var goals: Array[float] = [smoothstep(14.0, 34.0, _speed), clampf(danger, 0.0, 1.0)]
+	for i in layers.size():
+		# Quick to build, slow to let go, so a landing does not cut it off.
+		var rate := 1.1 if goals[i] > layers[i] else 0.35
+		layers[i] = lerpf(layers[i], goals[i], 1.0 - exp(-dt * rate))
+		_score.set_sync_stream_volume(i + 1, layer_db(i))
+
+func layer_db(index: int) -> float:
+	if layers[index] < 0.01:
+		return -80.0
+	return LAYER_DB[index] + linear_to_db(layers[index]) - (WARNING_DUCK * minf(1.0, _warned * 3.0))
 
 func sample(id: String) -> AudioStreamWAV:
 	if not VARIANTS.has(id):
@@ -128,6 +163,7 @@ func spatial(id: String, point: Vector3, db: float, bus: StringName = &"Enemies"
 	var pool := warnings if attack else world
 	if attack:
 		_combat = 1.2
+		_warned = 0.9
 	var source: AudioStreamPlayer3D = pool.pop_front()
 	pool.append(source)
 	source.bus = bus
@@ -202,6 +238,7 @@ func motion(speed: float, taut: bool, thrust: float, pump: float, diving: bool, 
 	blend("air", 0.45 * smoothstep(27, 56, speed) + 0.85 * maxf(thrust, hover_thrust), dt)
 	var strain := .22 + .78 * smoothstep(5, 41, speed) + .42 * pump
 	blend("strain", strain if taut else 0.0, dt)
+	_speed = speed
 	_flyby_delay -= dt
 	_combat -= dt
 	if music.playing:
@@ -217,6 +254,8 @@ func motion(speed: float, taut: bool, thrust: float, pump: float, diving: bool, 
 # Settle the movement loops while the world stands still. Music keeps playing.
 func rest() -> void:
 	stop_warnings()
+	_speed = 0.0
+	danger = 0.0
 	if _arrival_fade:
 		_arrival_fade.kill()
 		_arrival_fade = null

@@ -66,6 +66,29 @@ func navigation() -> void:
 		home.format.select(choice)
 		game.apply_solo_choices()
 		expect(game.hunting == (choice == 0) and game.menu.solo_format == choice, "Solo starts the chosen run")
+	# Locked choices are listed but cannot be picked.
+	home.unlocks = MainMenu.Unlocks.new()
+	home.tier_limits = [1, 3]
+	game.menu.practice_tier = 4
+	home.starting_weapon.select(3)
+	home.format.select(0)
+	home.configure_solo(game.menu)
+	home.format.select(0)
+	home._lock_choices()
+	expect(home.difficulty.selected == 1 and home.difficulty.is_item_disabled(2) and not home.difficulty.is_item_disabled(1), "locked tiers cannot be picked")
+	expect(home.starting_weapon.selected == 0 and home.starting_weapon.is_item_disabled(3), "nor can locked guns")
+	home.seed_code.text = "ABCD-EFGH"
+	home._note()
+	game.apply_solo_choices()
+	expect(home._aids.visible and game.chosen_code == "ABCD-EFGH", "a typed seed is used and labelled")
+	home.seed_code.text = ""
+	home._note()
+	home.unlocks = null
+	home.tier_limits = [5, 5]
+	game.menu.practice_tier = 0
+	home.configure_solo(game.menu)
+	game.apply_solo_choices()
+	expect(game.chosen_code == "", "an empty one is not")
 	home.show_main(true)
 	expect(home._selected == home._main[2], "closing settings returns to Settings")
 	await process_frame

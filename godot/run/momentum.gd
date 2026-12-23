@@ -1,7 +1,9 @@
 extends RefCounted
 
-# Momentum rewards fast, close fighting. Speed near enemies, tricks and close
-# kills build it. Slowing down, keeping your distance or getting hit loses it.
+# Momentum rewards fast, close fighting. Dashes, grapples, wall kicks, slides and
+# dives near enemies build it, and so do close kills. Running and sprinting never
+# do, however fast. Without a move for a moment it drains, as it does far from
+# enemies or after a hit.
 # It raises damage, and kills near the player restore health in proportion.
 const MAX_DAMAGE := 0.50
 # Enemies within this distance keep speed worth something.
@@ -12,6 +14,11 @@ const FULL_SPEED := 40.0
 const GAIN_FAST := 0.05
 const GAIN_FULL := 0.13
 const DRAIN_SLOW := 0.18
+# On foot, or coasting on an old move.
+const DRAIN_IDLE := 0.12
+# How long one move counts for.
+const MOVE_TIME := 1.2
+const GROUND_DASH_TIME := 0.5
 const DRAIN_AWAY := 0.08
 # Landing or turning around costs nothing unless the player stays slow.
 const GRACE := 0.7
@@ -39,6 +46,7 @@ var extra_damage := 0.0
 var healed := 0
 var healed_left := 0.0
 var _slow_time := 0.0
+var _move_left := 0.0
 var _hold := 0.0
 var _owed := 0.0
 
@@ -47,6 +55,7 @@ func reset() -> void:
 	healed = 0
 	healed_left = 0.0
 	_slow_time = 0.0
+	_move_left = 0.0
 	_hold = 0.0
 	_owed = 0.0
 
@@ -56,20 +65,28 @@ func damage_bonus() -> float:
 func add(amount: float) -> void:
 	value = clampf(value + amount, 0.0, 1.0)
 
+# The player used a movement mechanic.
+func move(seconds := MOVE_TIME) -> void:
+	_move_left = maxf(_move_left, seconds)
+
 # nearest is the distance to the closest living enemy, or INF between waves.
 func tick(dt: float, speed: float, nearest: float) -> void:
 	healed_left = maxf(0.0, healed_left - dt)
 	_hold = maxf(0.0, _hold - dt)
+	_move_left = maxf(0.0, _move_left - dt)
 	_slow_time = _slow_time + dt if speed < SLOW else 0.0
 	# Nothing to fight, so hold the meter until the next machine lands.
 	if nearest == INF:
 		return
-	if _hold > 0.0 and (_slow_time > GRACE or nearest > ENGAGED):
+	var idle := _move_left <= 0.0
+	if _hold > 0.0 and (_slow_time > GRACE or nearest > ENGAGED or idle):
 		return
 	if _slow_time > GRACE:
 		add(-DRAIN_SLOW * fade * dt)
 	elif nearest > ENGAGED:
 		add(-DRAIN_AWAY * fade * dt)
+	elif idle:
+		add(-DRAIN_IDLE * fade * dt)
 	elif speed >= FAST:
 		add(lerpf(GAIN_FAST, GAIN_FULL, smoothstep(FAST, FULL_SPEED, speed)) * dt)
 

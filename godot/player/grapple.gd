@@ -10,7 +10,12 @@ const ARCH_AIM_PRIORITY := deg_to_rad(18.0)
 const DIRECT_WALL_REACH := 30.0
 const USED_ARCH_PENALTY := 0.20
 const FULL_RELEASE_ANGLE := deg_to_rad(40.0)
-enum Phase { ARMED, FLYING, SLACK, TAUT, DISARMED }
+# An enemy only counts as the target when the player is plainly aiming at it.
+const PREY_REACH := 0.62 # Share of the grapple's reach.
+const PREY_CONE := deg_to_rad(5.0)
+const PREY_REST := 1.2
+const REEL_PUSH := 520.0
+enum Phase { ARMED, FLYING, SLACK, TAUT, DISARMED, REEL }
 
 # A socket and a direct hit on its arch have the same identity. Flat surfaces
 # use a small patch on the hit plane so adjacent walls stay distinct.
@@ -33,7 +38,10 @@ class Anchor:
 var swing_points: Dictionary[Vector3, int] = {}
 var phase := Phase.ARMED
 var active: bool:
-	get: return phase == Phase.SLACK or phase == Phase.TAUT
+	get: return phase == Phase.SLACK or phase == Phase.TAUT or reeling
+# Being hauled into an enemy, which ends in a strike.
+var reeling: bool:
+	get: return phase == Phase.REEL
 var flying: bool:
 	get: return phase == Phase.FLYING
 var deployed: bool:
@@ -48,20 +56,32 @@ var released := false
 var timed_release := false
 var snapped_taut := false
 var preview_acquired := false
+# The enemy hit at the end of a reel, for one step.
+var struck: Node3D
+# Enemies the hook may catch. The game shares its own list here.
+var prey: Array = []
+var quarry: Node3D
+var marked: Node3D
+var _reel_left := 0.0
+var _spent: Node3D
+var _rest := 0.0
 var tip: Vector3:
 	get: return _tip if flying else point
 var normal: Vector3:
-	get: return _anchor.normal if active else Vector3.ZERO
+	get: return _anchor.normal if active and _anchor else Vector3.ZERO
 var has_candidate: bool:
-	get: return _next != null
+	get: return _next != null or is_instance_valid(marked)
 var candidate: Vector3:
-	get: return _next.at if _next else Vector3.ZERO
+	get: return middle(marked) if is_instance_valid(marked) else (_next.at if _next else Vector3.ZERO)
 var point: Vector3:
-	get: return _anchor.at if deployed else candidate
+	get:
+		if not deployed:
+			return candidate
+		return _anchor.at if _anchor else _tip
 var found: bool:
 	get: return deployed or has_candidate
 var candidate_fresh: bool:
-	get: return has_candidate and not used(_next)
+	get: return is_instance_valid(marked) or (_next != null and not used(_next))
 var _anchor: Anchor
 var _tip := Vector3.ZERO
 var _flight_speed := 0.0
@@ -119,6 +139,11 @@ class State:
 	var fresh_catch: bool
 	var release_quality: float
 	var release_strength: float
+	var quarry: Node3D
+	var marked: Node3D
+	var reel_left: float
+	var spent: Node3D
+	var rest: float
 
 func capture(body: CharacterBody3D) -> State:
 	var state := State.new()
@@ -150,6 +175,11 @@ func capture(body: CharacterBody3D) -> State:
 	state.fresh_catch = fresh_catch
 	state.release_quality = release_quality
 	state.release_strength = release_strength
+	state.quarry = quarry
+	state.marked = marked
+	state.reel_left = _reel_left
+	state.spent = _spent
+	state.rest = _rest
 	return state
 
 func restore(body: CharacterBody3D, state: State) -> void:
@@ -182,6 +212,13 @@ func restore(body: CharacterBody3D, state: State) -> void:
 	fresh_catch = state.fresh_catch
 	release_quality = state.release_quality
 	release_strength = state.release_strength
+	quarry = state.quarry if is_instance_valid(state.quarry) else null
+	marked = state.marked if is_instance_valid(state.marked) else null
+	_reel_left = state.reel_left
+	_spent = state.spent if is_instance_valid(state.spent) else null
+	_rest = state.rest
+	if not quarry and not _anchor and deployed:
+		phase = Phase.DISARMED
 
 func clear_events() -> void:
 	launched = false
@@ -191,6 +228,7 @@ func clear_events() -> void:
 	timed_release = false
 	snapped_taut = false
 	preview_acquired = false
+	struck = null
 
 func reset() -> void:
 	clear_events()
@@ -199,6 +237,11 @@ func reset() -> void:
 	_tip = Vector3.ZERO
 	_flight_speed = 0.0
 	_next = null
+	quarry = null
+	marked = null
+	_spent = null
+	_rest = 0.0
+	_reel_left = 0.0
 	_previous = null
 	_scan_timer = 0.0
 	_grace = 0.0
@@ -217,7 +260,7 @@ func land() -> void:
 
 func move_mount(before: Vector3, after: Vector3) -> void:
 	# A change in posture must preserve slack on an attached cable.
-	if active:
+	if active and not reeling:
 		length = maxf(0.0, length + (point.distance_to(after) - point.distance_to(before)))
 
 func clear_pull() -> void:
@@ -247,7 +290,7 @@ func visible_from(space: PhysicsDirectSpaceState3D, origin: Vector3, end: Vector
 	return Kit.ray(space, origin, end - delta.normalized() * 0.24, 1).is_empty()
 
 func excluded(at: Vector3, arch: int, face := Vector3.ZERO) -> bool:
-	if active and _anchor.matches(at, arch, face):
+	if active and _anchor and _anchor.matches(at, arch, face):
 		return true
 	return _ignore_time > 0.0 and _previous != null and _previous.matches(at, arch, face)
 
@@ -255,6 +298,34 @@ func select_anchor(anchor: Anchor) -> void:
 	if not _next or not _next.matches(anchor.at, anchor.arch, anchor.normal):
 		_hold = SELECTION_HOLD
 	_next = anchor
+
+static func middle(enemy: Node3D) -> Vector3:
+	return enemy.position + (Vector3.ZERO if enemy.flying else Vector3.UP * enemy.marker_height * 0.42)
+
+func catchable(enemy: Variant) -> bool:
+	return is_instance_valid(enemy) and not enemy.is_queued_for_deletion() and enemy.hp > 0
+
+# The enemy closest to the crosshair, if one is clearly being aimed at.
+func prey_candidate(space: PhysicsDirectSpaceState3D, view: Transform3D, origin: Vector3, tune: Setup) -> Node3D:
+	if tune.reel_speed <= 0.0:
+		return null
+	var best := INF
+	var chosen: Node3D
+	for enemy: Node3D in prey:
+		if not catchable(enemy) or (enemy == _spent and _rest > 0.0):
+			continue
+		var at := middle(enemy)
+		var distance := origin.distance_to(at)
+		if distance > tune.swing_reach * PREY_REACH or distance < 5.0:
+			continue
+		# A large or close machine fills more of the view, so allow for its size.
+		var error := (-view.basis.z).angle_to(at - view.origin) - atan(enemy.marker_height * 0.4 / distance)
+		if enemy == marked:
+			error -= deg_to_rad(1.5)
+		if error < minf(best, PREY_CONE) and visible_from(space, origin, at) and visible_from(space, view.origin, at):
+			best = error
+			chosen = enemy
+	return chosen
 
 func arch_candidate(space: PhysicsDirectSpaceState3D, view: Transform3D, origin: Vector3,
 		reach: float, lead: Vector3) -> Anchor:
@@ -284,7 +355,7 @@ func arch_candidate(space: PhysicsDirectSpaceState3D, view: Transform3D, origin:
 		if _next and _next.arch == swing_points[socket]:
 			# A deliberate turn can still select another arch immediately.
 			score -= 0.09 * _hold / SELECTION_HOLD
-			if candidate == socket:
+			if _next.at == socket:
 				score -= 0.045
 		if score < best and visible_from(space, origin, socket) and visible_from(space, view.origin, socket):
 			best = score
@@ -335,19 +406,19 @@ func acquire(space: PhysicsDirectSpaceState3D, view: Transform3D, origin: Vector
 		return
 	var cone := deg_to_rad(tune.cone + 5.0 * lead.length())
 	var best := cone + 0.001
-	var distance := origin.distance_to(candidate)
+	var distance := origin.distance_to(_next.at) if _next else 0.0
 	# Revalidate walkable surfaces with a fresh center ray, even during aim grace.
-	if has_candidate and _next.normal.y < 0.7071 and distance >= 2.0 and distance <= reach \
-			and not excluded(candidate, _next.arch, _next.normal):
-		var error := forward.angle_to(view.origin.direction_to(candidate))
+	if _next and _next.normal.y < 0.7071 and distance >= 2.0 and distance <= reach \
+			and not excluded(_next.at, _next.arch, _next.normal):
+		var error := forward.angle_to(view.origin.direction_to(_next.at))
 		var close := error < cone * 1.25
 		# Grace can forgive aim drift, never lost sight or insufficient reach.
 		var within_grace := _grace > 0.0 and error < cone * 2.5
 		if _next.arch != 0 and _grace > 0.0:
-			var local := view.inverse() * candidate
+			var local := view.inverse() * _next.at
 			within_grace = within_grace or (local.y > 0.0 and absf(atan2(local.x, -local.z)) < deg_to_rad(25.0))
-		if not (close or within_grace) or not visible_from(space, origin, candidate) \
-				or not visible_from(space, view.origin, candidate):
+		if not (close or within_grace) or not visible_from(space, origin, _next.at) \
+				or not visible_from(space, view.origin, _next.at):
 			_next = null
 		elif close:
 			best = error - cone * 0.26
@@ -384,6 +455,9 @@ func update(body: CharacterBody3D, origin: Vector3, cmd: Command, tune: Setup, d
 	_hold = maxf(0.0, _hold - dt)
 	_ignore_time = maxf(0.0, _ignore_time - dt)
 	_scan_timer -= dt
+	_rest = maxf(0.0, _rest - dt)
+	if not catchable(marked):
+		marked = null
 	# A release and a new press can both occur between physics ticks.
 	if phase != Phase.ARMED and (not cmd.hook or cmd.hook_pressed):
 		detach(body, true)
@@ -393,31 +467,47 @@ func update(body: CharacterBody3D, origin: Vector3, cmd: Command, tune: Setup, d
 	var latch := can_catch and phase == Phase.ARMED and cmd.hook
 	if _scan_timer <= 0 or latch:
 		var had_candidate := has_candidate
-		acquire(body.get_world_3d().direct_space_state, cmd.view, origin, body.velocity, tune)
+		var space := body.get_world_3d().direct_space_state
+		acquire(space, cmd.view, origin, body.velocity, tune)
+		marked = prey_candidate(space, cmd.view, origin, tune) if not prey.is_empty() else null
 		_scan_timer = 1.0 / 40.0
 		preview_acquired = not had_candidate and candidate_fresh
 	if not latch or not has_candidate or tune.hook_speed <= 0.0:
 		return
-	_anchor = _next
+	var from := candidate
+	quarry = marked
+	_anchor = null if quarry else _next
+	marked = null
 	_next = null
 	phase = Phase.FLYING
 	launched = true
 	preview_acquired = false
 	_tip = origin
-	_flight_speed = minf(tune.hook_speed, origin.distance_to(point) / maxf(tune.minimum_flight, 0.001))
+	_flight_speed = minf(tune.hook_speed, origin.distance_to(from) / maxf(tune.minimum_flight, 0.001))
 	advance_flight(body, origin, tune, dt)
 
 func advance_flight(body: CharacterBody3D, origin: Vector3, tune: Setup, dt: float) -> void:
 	# The shot follows the world-space line chosen at launch. Turning the camera
 	# cannot redirect it. Only a successful impact starts the pull and history.
+	if not _anchor:
+		if not catchable(quarry):
+			_miss()
+			return
+		var at := middle(quarry)
+		_tip = _tip.move_toward(at, _flight_speed * dt)
+		if _tip.is_equal_approx(at):
+			phase = Phase.REEL
+			attached = true
+			_scan_timer = 0.0
+			length = origin.distance_to(at)
+			_reel_left = length / tune.reel_speed + 0.4
+		return
 	_tip = _tip.move_toward(point, _flight_speed * dt)
 	if not _tip.is_equal_approx(point):
 		return
 	var distance := origin.distance_to(point)
 	if distance < 2.0 or distance > tune.swing_reach or not visible_from(body.get_world_3d().direct_space_state, origin, point):
-		_anchor = null
-		phase = Phase.DISARMED
-		missed = true
+		_miss()
 		return
 	phase = Phase.SLACK
 	attached = true
@@ -430,6 +520,34 @@ func advance_flight(body: CharacterBody3D, origin: Vector3, tune: Setup, dt: flo
 		_dash_pending = true
 		pull_on_catch(body, origin, tune)
 
+func _miss() -> void:
+	_anchor = null
+	quarry = null
+	phase = Phase.DISARMED
+	missed = true
+
+# Haul the player straight into the enemy. Letting go early keeps the speed, and
+# arriving strikes it and throws the player up and over.
+func reel(body: CharacterBody3D, origin: Vector3, tune: Setup, dt: float) -> Vector3:
+	_reel_left -= dt
+	if not catchable(quarry) or _reel_left <= 0.0:
+		detach(body)
+		return body.velocity
+	_tip = middle(quarry)
+	var offset := _tip - origin
+	length = offset.length()
+	var heading := offset / maxf(length, 0.001)
+	if length <= quarry.marker_height * 0.3 + 2.4 + tune.reel_speed * dt:
+		struck = quarry
+		_spent = quarry
+		_rest = PREY_REST
+		var away := heading.slide(Vector3.UP)
+		body.velocity = away * tune.reel_exit + Vector3.UP * tune.reel_lift
+		detach(body)
+		return body.velocity
+	body.velocity = body.velocity.move_toward(heading * tune.reel_speed, REEL_PUSH * dt)
+	return body.velocity
+
 func pull_on_catch(body: CharacterBody3D, origin: Vector3, tune: Setup) -> void:
 	var inward := origin.direction_to(point)
 	var across := body.velocity.slide(inward).length()
@@ -438,7 +556,7 @@ func pull_on_catch(body: CharacterBody3D, origin: Vector3, tune: Setup) -> void:
 	launch_ready = false
 	# At high speed the existing pass supplies the swing. Never rescale velocity
 	# across the cable, even when it points downwards.
-	pull_target = tune.initial_pull * strength * reach * (1.0 - smoothstep(15.0, 42.0, across))
+	pull_target = tune.initial_pull * strength * reach * (1.0 - smoothstep(tune.pull_fade_start, tune.pull_fade_end, across))
 	pull_left = tune.pull_duration
 	_hold_length = not body.is_on_floor() and body.velocity.length() >= FAST_CATCH
 	var deficit := maxf(0.0, pull_target - body.velocity.dot(inward))
@@ -470,7 +588,7 @@ func detach(body: CharacterBody3D, manual := false) -> void:
 		snapped_taut = false
 		speed_before = body.velocity.length()
 		_ignore_time = 0.18
-		_previous = _anchor
+		_previous = _anchor if _anchor else _previous
 		if manual and fresh_catch and taut and not body.is_on_floor():
 			# Save the timing result before clear_pull resets the live gauges.
 			timed_release = release_quality >= 0.90
@@ -480,6 +598,7 @@ func detach(body: CharacterBody3D, manual := false) -> void:
 		clear_pull()
 		length = 0.0
 	_anchor = null
+	quarry = null
 	phase = Phase.ARMED if manual else Phase.DISARMED
 
 # A tight turn around a vertical face can load the cable as much as a pass
@@ -552,6 +671,8 @@ func constrain(body: CharacterBody3D, origin: Vector3, cmd: Command, tune: Setup
 	release_strength = 0.0
 	if not active:
 		return body.velocity
+	if reeling:
+		return reel(body, origin, tune, dt)
 	var offset := origin - point
 	var dist := offset.length()
 	if dist < 0.001:
@@ -615,12 +736,12 @@ func constrain(body: CharacterBody3D, origin: Vector3, cmd: Command, tune: Setup
 	# The cue rewards timing. The gold bars show the speed still available.
 	release_quality = loaded * timing
 	var ceiling := 1.0 - smoothstep(42.0, tune.swing_drag_threshold, exit_velocity.length())
-	release_strength = loaded * ceiling * lerpf(0.25, 1.0, timing)
+	release_strength = loaded * ceiling * lerpf(0.45, 1.0, timing)
 	launch_gain = tune.release_bonus * release_strength
 	return exit_velocity
 
 func correct(body: CharacterBody3D, origin: Vector3) -> void:
-	if not active:
+	if not active or reeling:
 		return
 	var offset := point - origin
 	var excess := offset.length() - length

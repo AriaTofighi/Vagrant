@@ -27,6 +27,12 @@ const ENEMIES := {
 		"hunt_hp": 3600, "title": "The Witness", "gains": ["Decoy beam", "Burning beam"]},
 	"TURNKEY": {"script": preload("res://combat/enemies/turnkey.gd"), "drop_time": 2.6, "heavy": true, "agent": true,
 		"hunt_hp": 4800, "title": "The Turnkey", "gains": ["Ring of fire", "Mortar barrage"]},
+	"RUNNER": {"script": preload("res://combat/enemies/runner.gd"), "drop_time": 2.6, "agent": true, "hunt_hp": 4600,
+		"title": "The Runner", "gains": ["Landing shockwave", "Double vault"]},
+	"INFORMANT": {"script": preload("res://combat/enemies/informant.gd"), "drop_time": 2.6, "flying": true, "agent": true,
+		"hunt_hp": 3200, "title": "The Informant", "gains": ["Weaver call-in", "Long memory"]},
+	"MAGISTRATE": {"script": preload("res://combat/enemies/magistrate.gd"), "drop_time": 2.6, "heavy": true, "agent": true,
+		"hunt_hp": 4600, "title": "The Magistrate", "gains": ["Walking barrage", "Scorched earth"]},
 }
 
 static func create(id: String) -> Enemy:

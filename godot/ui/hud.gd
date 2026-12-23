@@ -130,6 +130,8 @@ func track_tech(before: float, dt: float) -> void:
 	var previous := _last_tech
 	if player.skim_gain > 0.0:
 		_last_tech = "WALL SKIM"
+	elif player.hook.struck:
+		_last_tech = "GRAPPLE STRIKE"
 	elif player.hook.timed_release:
 		_last_tech = "SLINGSHOT"
 	elif player.slide_gain > 0.0:
@@ -367,6 +369,19 @@ func draw_hunt() -> void:
 			words(Vector2(GUTTER + label_width(piece, LABEL) + 12, y + 24), "Learns " + gain, LABEL, MUTED)
 		y += 62.0
 
+# An open eye over the sight, with the time left under it.
+func draw_spotted(area: Vector2) -> void:
+	var at := Vector2(area.x * .5, area.y * .30)
+	var lid := PackedVector2Array()
+	for i in 25:
+		var angle := TAU * i / 24.0
+		lid.append((at + Vector2(cos(angle) * 19.0, sin(angle) * 9.0 * absf(sin(angle)))) * _unit)
+	draw_polyline(lid, SHADOW, 5.0 * _unit, true)
+	draw_polyline(lid, DANGER, 2.4 * _unit, true)
+	draw_circle(at * _unit, 4.6 * _unit, DANGER, true, -1.0, true)
+	words(at + Vector2(0, 34), "SPOTTED", LABEL, DANGER, HORIZONTAL_ALIGNMENT_CENTER)
+	meter(Rect2((at + Vector2(-36, 42)) * _unit, Vector2(72, 4) * _unit), clampf(player.spotted / 7.0, 0.0, 1.0), DANGER, 1.0)
+
 func draw_wave() -> void:
 	if wave_spawner.preparation_left > 0.0:
 		words(Vector2(GUTTER, 50), wave_spawner.theme, TITLE, Kit.WHITE)
@@ -523,6 +538,8 @@ func _draw() -> void:
 	if _tech_left > 0.0 and not (trial and trial.finished):
 		draw_tech(bottom)
 	draw_vitals(bottom)
+	if player.spotted > 0.0:
+		draw_spotted(area)
 	if run:
 		draw_momentum(area.x * .5, bottom)
 	draw_equipment(area.x - GUTTER, bottom)
@@ -540,7 +557,13 @@ func _draw() -> void:
 				var corner := Vector2.UP.rotated(i * PI / 2) * 11.0
 				stroke(preview + corner, preview + corner * 0.6 + corner.orthogonal() * 0.4, tint, 1.5)
 				stroke(preview + corner, preview + corner * 0.6 - corner.orthogonal() * 0.4, tint, 1.5)
-			if hook.candidate_fresh:
+			if is_instance_valid(hook.marked):
+				# A second bracket marks an enemy, to tell it from a wall behind it.
+				for i in range(4):
+					var out := Vector2.ONE.rotated(i * PI / 2) * 13.0
+					stroke(preview + out, preview + out - Vector2(out.x * .5, 0), tint, 2.0)
+					stroke(preview + out, preview + out - Vector2(0, out.y * .5), tint, 2.0)
+			elif hook.candidate_fresh:
 				var dot := preview + Vector2.UP * 7.0
 				draw_circle(dot, 4.0, SHADOW)
 				draw_circle(dot, 3.0 if hook.launch_ready else 1.7, tint)

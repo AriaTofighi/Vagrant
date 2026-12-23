@@ -1,4 +1,6 @@
-"""blender -b -t 0 -P art/build_enemies.py -- [--preview]"""
+"""blender -b -t 0 -P art/build_enemies.py -- [name ...] [--preview]
+
+Names, such as skitterer weaver, build only those machines."""
 from math import pi
 from pathlib import Path
 import sys
@@ -480,6 +482,93 @@ def warden():
                                  (.328,.295,.225)],heart,False)
 
 
+def skitterer():
+    # A pack animal, seen in dozens. Few segments, one strong outline: a low
+    # split carapace with the cell showing between the halves.
+    group('Hull')
+    loft([(.31,.25,.35),(.42,.4,.51,.01),(.56,.45,.56,.03),(.63,.4,.5,.05)],rubber,.7,16)
+    loft([(.47,.44,.55,.04),(.55,.51,.62,.05),(.68,.5,.6,.08),
+          (.77,.39,.49,.12),(.8,.3,.4,.13)],ink,.66,20)
+    loft([(.38,.15,.13,-.6),(.5,.3,.22,-.6),(.63,.33,.23,-.58),
+          (.73,.23,.19,-.53),(.77,.11,.11,-.47)],slate,.66,18)
+    visor(.6,-.85,.24,.045,.085,.034,warning)
+    for s,_ in sides:
+        # Each half flares outward and ends in a raised tail point.
+        rings([[(s*(x+w*a),y+h*b,z) for a,b in
+                [(-1,-.35),(-.5,-.9),(.6,-1),(1,-.45),(.55,.35),(-.35,1),(-.9,.55)]]
+               for x,y,z,w,h in [(.25,.7,-.42,.06,.05),(.33,.78,-.26,.14,.12),(.36,.83,.06,.17,.15),
+                                (.35,.87,.4,.15,.13),(.31,.94,.68,.08,.07),(.28,1.02,.86,.015,.012)]],ivory)
+        panel([(s*x,y,z) for x,y,z in [(.505,.55,-.32),(.545,.67,-.2),(.545,.69,.3),(.5,.56,.42)]],shell,.05,.015)
+        pipe([(s*.17,.5,-.76),(s*.29,.43,-.79),(s*.31,.42,-.86)],(.06,.055,.05),plate,8)
+        for i in range(2):
+            pipe([(s*.12,.62+.07*i,.62-.05*i),(s*.27,.61+.07*i,.6-.05*i)],.017,rim,6)
+    for s,_ in sides:
+        for d,row in [(-1,'F'),(1,'B')]:
+            hip = (s*.42,.52,d*.34)
+            knee = (s*.82,.76,d*.5)
+            foot = (s*1.03,.03,d*.64)
+            group('Leg'+row+('L' if s < 0 else 'R'),hip)
+            lathe(hip,(s,.1,d*.3),[(-.05,.11),(.07,.12),(.1,.08)],plate,12)
+            pipe([hip,((hip[0]+knee[0])/2,.7,d*.43),knee],(.075,.085,.06),slate,8)
+            pipe([knee,(s*.96,.42,d*.58),foot],(.075,.055,.014),ink,8)
+            lathe(knee,(0,0,1),[(-.075,.05),(-.06,.075),(.06,.075),(.075,.05)],gold,10)
+            panel([(s*.5,.68,d*.29),(s*.8,.86,d*.42),(s*.83,.84,d*.57),(s*.52,.68,d*.47)],ivory,.05,.014)
+
+    # One mandible about its root. The game places a pair.
+    group('Edges')
+    pipe([(0,0,.18),(0,.03,.02),(0,.01,-.15),(0,-.05,-.31)],(.045,.075,.055,.006),warning,8)
+
+    group('Core')
+    loft([(.7,.15,.36,.1),(.88,.2,.42,.1),(.97,.17,.36,.12),(1.03,.08,.22,.14)],amber,.7,14)
+    for i in range(3):
+        z = -.12+.2*i
+        lathe((0,.99-.005*i,z+.02),(0,1,0),[(-.05,.085),(.045,.085),(.075,.05)],heart,12)
+
+
+def weaver():
+    # An open square frame around a floating cell. The game hangs it on a corner.
+    def turn(k, p):
+        x,y,z = p
+        for _ in range(k):
+            x,y = -y,x
+        return (x,y,z)
+
+    def bar(k, sections, mat):
+        # (along, distance from the middle, half height, half depth)
+        rings([[turn(k,(x,y+h*a,d*b)) for a,b in
+                [(-1,-.5),(-1,.5),(-.4,1),(.55,.8),(1,.3),(1,-.3),(.55,-.8),(-.4,-1)]]
+               for x,y,h,d in sections],mat)
+
+    group('Hull')
+    for k in range(4):
+        bar(k,[(-.86,.9,.07,.13),(-.6,.9,.1,.19),(.6,.9,.1,.19),(.86,.9,.07,.13)],ink)
+        bar(k,[(-.62,.99,.03,.12),(-.44,1.0,.1,.24),(0,1.03,.12,.27),(.44,1.0,.1,.24),(.62,.99,.03,.12)],
+            ivory if k%2 == 0 else slate)
+        for d in (-1,1):
+            pipe([turn(k,(x,.83,d*.17)) for x in (-.5,0,.5)],.02,cyan,6)
+        # Thin struts carry the cell and leave the opening clear.
+        pipe([turn(k,(0,.84,0)),turn(k,(0,.62,.05)),turn(k,(0,.46,0))],(.05,.028,.045),rim,8)
+        corner = turn(k,(.9,.9,0))
+        for d in (-1,1):
+            axis = (0,0,d)
+            lathe(corner,axis,[(0,.2),(.17,.2),(.23,.15),(.23,.1)],plate,14)
+            lathe(corner,axis,[(.2,.09),(.26,.08),(.28,.05)],gold,10)
+        # Swept vanes give each corner a point.
+        rings([[turn(k,(r*.7071-w*a*.7071,r*.7071+w*a*.7071,z+t*b)) for a,b in [(1,0),(0,1),(-1,0),(0,-1)]]
+               for r,w,t,z in [(1.3,.17,.09,.02),(1.52,.12,.06,.1),(1.78,.03,.015,.26)]],shell)
+
+    # One emitter prong about its middle. The game spins three.
+    group('Edges')
+    pipe([(0,0,.3),(0,0,.12),(0,0,-.08),(0,0,-.4)],(.04,.11,.1,.008),warning,8)
+
+    group('Core')
+    for s in (-1,1):
+        axis = (0,0,s)
+        lathe((0,0,0),axis,[(.06,.44),(.18,.43),(.33,.31),(.43,.17),(.46,.06)],heart,16)
+        lathe((0,0,0),axis,[(.27,.35),(.31,.37),(.38,.29),(.35,.25)],amber,16,True)
+    lathe((0,0,0),(0,0,1),[(-.07,.44),(-.045,.49),(.045,.49),(.07,.44)],amber,16)
+
+
 def export(make):
     groups.clear()
     pivots.clear()
@@ -580,6 +669,10 @@ def preview(models):
     bpy.ops.render.render(write_still=True)
 
 
-models = [export(make) for make in (strider,kestrel,warden)]
-if '--preview' in sys.argv:
-    preview(models)
+asked = sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
+machines = (strider,kestrel,warden,skitterer,weaver)
+named = [make for make in machines if make.__name__ in asked]
+models = [export(make) for make in named or machines]
+# The contact sheet shows the three large machines.
+if '--preview' in sys.argv and not named:
+    preview(models[:3])

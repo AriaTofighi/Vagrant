@@ -18,6 +18,8 @@ class Bolt:
 	var ttl := 0.0
 	var max_ttl := 4.5
 
+# Raised while the player is spotted.
+var haste := 1.0
 var bolts: Array[Bolt] = []
 var _cursor := 0
 var _orb_mesh: SphereMesh
@@ -55,7 +57,7 @@ func _claim() -> Bolt:
 func fire_bolt(origin: Vector3, velocity: Vector3, damage := 10, radius := 0.42, ttl := 4.5) -> void:
 	var bolt := _claim()
 	bolt.position = origin
-	bolt.velocity = velocity
+	bolt.velocity = velocity * haste
 	bolt.damage = damage
 	bolt.radius = radius
 	bolt.max_ttl = maxf(ttl, 0.05)

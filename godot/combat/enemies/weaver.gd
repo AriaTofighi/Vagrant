@@ -3,6 +3,7 @@ extends "res://combat/enemy.gd"
 # Hovering projectile-pattern caster. Orbits 16-32 m out at mid-altitude and
 # fires bright, readable Coral orb patterns (5-orb fans, 3-orb streams, and
 # 6-orb rings) into the shared Volley pool without consuming elite tokens.
+const EnemyRig = preload("res://art/enemy_rig.gd")
 enum State { DRIFT, CHARGE, FIRE, COOLDOWN }
 
 const LOW_ALTITUDE := 5.0
@@ -50,25 +51,19 @@ func _build() -> void:
 	Kit.hull(self, Vector3(0, -0.88, 0), Vector3(1.35, 0.40, 1.35))
 	Kit.hull(core, Vector3.ZERO, Vector3(0.95, 0.95, 0.95))
 
-	# Procedural diamond gimbal silhouette.
+	# A square frame hung on one corner, so it reads as a diamond.
 	shell.add_child(_ring_node)
-	var frame_top := Kit.box(_ring_node, Vector3(0, 0.92, 0), Vector3(1.48, 0.28, 0.42), Kit.INK)
-	var frame_bot := Kit.box(_ring_node, Vector3(0, -0.92, 0), Vector3(1.48, 0.28, 0.42), Kit.INK)
-	var frame_l := Kit.box(_ring_node, Vector3(-0.92, 0, 0), Vector3(0.28, 1.48, 0.42), Kit.STEEL)
-	var frame_r := Kit.box(_ring_node, Vector3(0.92, 0, 0), Vector3(0.28, 1.48, 0.42), Kit.STEEL)
 	_ring_node.rotation.z = PI * 0.25
-	var orb := Kit.box(shell, Vector3.ZERO, Vector3(0.76, 0.76, 0.76), Kit.GOLD, 2.1)
-	orb.rotation = Vector3(PI * 0.25, PI * 0.25, 0.0)
-	_flash_parts.append_array([frame_top, frame_bot, frame_l, frame_r])
-	_core_parts.append(orb)
+	var rig := EnemyRig.new(EnemyRig.WEAVER, _ring_node)
+	_flash_parts.append(rig.armor)
+	_core_parts.append(rig.core)
 
 	# Three glowing Coral emitter prongs spinning on the front face.
 	_prong_mat = Kit.material(Kit.CORAL, 1.6).duplicate() as StandardMaterial3D
-	for i in range(3):
+	_prongs = rig.copy_edges(3, shell, _prong_mat)
+	for i in 3:
 		var angle := TAU * float(i) / 3.0
-		var prong := Kit.box(shell, Vector3(cos(angle) * 1.15, sin(angle) * 1.15, -0.35), Vector3(0.20, 0.20, 0.62), Kit.CORAL, 1.6)
-		prong.material_override = _prong_mat
-		_prongs.append(prong)
+		_prongs[i].position = Vector3(cos(angle) * 1.15, sin(angle) * 1.15, -0.35)
 
 	for dir in [Vector3.FORWARD, Vector3.FORWARD.rotated(Vector3.UP, 0.8),
 			Vector3.FORWARD.rotated(Vector3.UP, -0.8), Vector3.LEFT, Vector3.RIGHT,

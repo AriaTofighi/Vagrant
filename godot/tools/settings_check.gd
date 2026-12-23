@@ -31,6 +31,13 @@ func begin() -> void:
 	game.set_physics_process(false)
 	game.set_process_input(false)
 	menu = game.menu
+	# Closing settings in a check must never write over the player's own file.
+	var stamp := FileAccess.get_modified_time(Pause.PATH)
+	var before := FileAccess.get_file_as_string(Pause.PATH)
+	menu.tune.fov = 71.0
+	menu.save()
+	menu.tune.fov = 85.0
+	expect(FileAccess.get_modified_time(Pause.PATH) == stamp and FileAccess.get_file_as_string(Pause.PATH) == before, "checks leave saved settings alone")
 	await layout()
 	await dev_page()
 	shared_theme()
@@ -111,7 +118,7 @@ func values() -> void:
 		menu.restore_defaults(tab)
 	var sliders := menu.find_children("*", "HSlider", true, false)
 	var toggles := menu.find_children("*", "CheckButton", true, false)
-	expect(sliders.size() == 17 and toggles.size() == 14, "every setting has a row (%d sliders, %d switches)" % [sliders.size(), toggles.size()])
+	expect(sliders.size() == 18 and toggles.size() == 15, "every setting has a row (%d sliders, %d switches)" % [sliders.size(), toggles.size()])
 	var before := [menu.tune.fov, menu.tune.sensitivity, menu.master, menu.render_scale, menu.motion.steering, menu.vsync, menu.controls.auto_hop, menu.tune.invert]
 	for track: HSlider in sliders:
 		expect(not track.scrollable, "the wheel cannot change a slider")
