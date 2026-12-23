@@ -1062,9 +1062,6 @@ func step_local(cmd: Command, dt: float) -> void:
 	hud.track_tech(before, dt)
 	if player.hook.struck:
 		_hook_strike(player.hook.struck)
-	if player.kicked:
-		_kick_off(player.kicked)
-		_ready_strike()
 	if player.hook.attached and player.hook.arch != 0 and wave_spawner:
 		if player.hook.gold.has(player.hook.arch):
 			_ready_strike()
@@ -1183,17 +1180,6 @@ func _hook_strike(enemy: Enemy) -> void:
 		enemy.shove(push, tune.reel_damage)
 		enemy.present_hit(false, enemy.damage(roundi(tune.reel_damage)), fx)
 
-# The player pushed off a machine.
-func _kick_off(enemy: Enemy) -> void:
-	fx.audio.spatial("stomp", enemy.position, -9, &"Weapons", 1.5)
-	fx.burst(player.position, Vector3.UP, Kit.GOLD, 10, true)
-	cam.shake(0.18)
-	if run:
-		run.kicked_off(enemy)
-	else:
-		enemy.shove(-player.push_normal, ArenaRun.KICK_DAMAGE)
-		enemy.present_hit(false, enemy.damage(roundi(ArenaRun.KICK_DAMAGE)), fx)
-
 func present_movement(cmd: Command, dt: float) -> void:
 	if player.hook.released:
 		var gain := player.hook.speed_after - player.hook.speed_before
@@ -1229,16 +1215,6 @@ func present_movement(cmd: Command, dt: float) -> void:
 		fx.audio.play("boost", -15.0, &"Movement", 1.0 + 0.16 * player.dash_climb)
 		var exhaust := (-player.dash_direction + Vector3.DOWN * (0.65 * player.dash_climb)).normalized()
 		fx.burst(player.chest(), exhaust, Color("70edf6"), 12)
-	elif player.jump_number == Walker.Jump.WALL:
-		var pitch := 1.0
-		if player.skim_gain > 0.0:
-			pitch = 1.14 + .09 * smoothstep(0.0, 2.0, player.skim_gain)
-		fx.audio.play("walljump", -15, &"Movement", pitch)
-		if player.skim_gain > 0.0:
-			var start := player.global_position - player.get_position_delta() + Vector3.UP * .45
-			var hit := Kit.ray(player.get_world_3d().direct_space_state, start, start - player.push_normal * .75, 1)
-			if not hit.is_empty() and player.push_normal.dot(hit.normal) > .95:
-				fx.dust.scuff(hit.position, hit.normal, player.velocity, 6)
 	elif player.jump_number != Walker.Jump.NONE:
 		fx.audio.play("jump", -15)
 	if player.hover_started:
@@ -1258,9 +1234,14 @@ func present_movement(cmd: Command, dt: float) -> void:
 		fx.audio.play("step", -18 if player.sprinting else -23)
 	var contact := model.sole_center(foot) if step else player.global_position
 	fx.dust.contact(player, contact, player.sliding, step, dt)
-	var descent := -player.get_position_delta().y if player.wall_distance > 0.0 else 0.0
+	var descent := -player.get_position_delta().y if player.wall_distance > 0.0 and not player.climbing else 0.0
 	if descent > 0.0:
-		fx.dust.scrape(model.wall_sole(), player.kick_normal, descent)
+		fx.dust.scrape(model.wall_sole(), player.wall_normal, descent)
+	# A boot lands about seven times a second on the way up.
+	if player.climbing and floori(player.climb_left * 7.2) != floori((player.climb_left + dt) * 7.2):
+		fx.audio.play("step", -16)
+		if player.wall_distance > 0.0:
+			fx.dust.scuff(model.wall_sole(), player.wall_normal, player.velocity, 3)
 
 func pose_local(dt: float, firing: bool) -> void:
 	model.fade_near_camera(cam.position.distance_to(player.chest()))

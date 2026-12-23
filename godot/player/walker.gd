@@ -17,7 +17,7 @@ const MIN_MANTLE_SPEED := 10.0
 const MAX_MANTLE_LIFT := 18.0
 const DASH_PITCH_START := deg_to_rad(6.0)
 const DASH_PITCH_FULL := deg_to_rad(45.0)
-enum Jump { NONE, GROUND, AIR, WALL }
+enum Jump { NONE, GROUND, AIR }
 enum Mode { GROUND, AIR, SLIDE, DASH, DIVE, MANTLE, HOVER }
 
 var mode := Mode.AIR
@@ -38,14 +38,6 @@ var dash_ready := true
 var extra_dashes := 0
 var spare_dashes := 0
 var _dash_rest := 0.0
-# A machine this player kicked off on this step, and the last one.
-var kicked: Node3D
-var _kicked_last: Node3D
-var _kick_rest := 0.0
-const KICK_REACH := 1.9
-const KICK_REST := 0.45
-const KICK_SPEED := 21.0
-const KICK_RISE := 1.12
 var dash_time := 0.0
 var dash_direction := Vector3.ZERO
 var dash_climb := 0.0
@@ -86,18 +78,16 @@ var _air_dashed := false
 # This landing ended a dive that earned its reward.
 var dive_landed := false
 var _grace := 0.0
-var _wall_grace := 0.0
-var _wall_normal := Vector3.ZERO
-var _last_wall := Plane()
-# The kick window includes grace and near misses. Only a planted boot brakes.
-var kick_normal := Vector3.ZERO
+# The nearest wall in reach. Only a planted boot brakes or climbs.
+var wall_normal := Vector3.ZERO
 var wall_distance := 0.0
-var push_normal := Vector3.ZERO
+# Running up a wall, and the seconds of it left in this flight.
+var climbing := false
+var climb_left := 0.0
 var _jump_buffer := 0.0
 var hop_count := 0
 var slide_gain := 0.0
 var pump_strength := 0.0
-var skim_gain := 0.0
 var _ground_time := 0.0
 var _mantle_ready := false
 var _mantle_target := Vector3.ZERO
@@ -147,7 +137,7 @@ func spend_dash(rest := 0.0) -> void:
 	else:
 		dash_ready = false
 
-# A wall kick or fresh anchor gives back one dash. Landing restores them all.
+# A strike or fresh anchor gives back one dash. Landing restores them all.
 func restore_dash() -> void:
 	if dash_ready:
 		spare_dashes = mini(extra_dashes, spare_dashes + 1)
@@ -160,27 +150,21 @@ func reset() -> void:
 	position = START
 	velocity = Vector3.ZERO
 	_grace = 0.0
-	_wall_grace = 0.0
-	_wall_normal = Vector3.ZERO
-	kick_normal = Vector3.ZERO
+	wall_normal = Vector3.ZERO
 	wall_distance = 0.0
-	push_normal = Vector3.ZERO
-	_last_wall = Plane()
+	climbing = false
+	climb_left = 0.0
 	_jump_buffer = 0.0
 	hop_count = 0
 	_ground_time = 0.0
 	slide_gain = 0.0
 	pump_strength = 0.0
-	skim_gain = 0.0
 	mode = Mode.AIR
 	_mantle_ready = false
 	_mantle_hold = false
 	slide_started = false
 	set_low(false)
 	_dash_rest = 0.0
-	kicked = null
-	_kicked_last = null
-	_kick_rest = 0.0
 	dash_ready = true
 	spare_dashes = extra_dashes
 	shield = 0
@@ -210,6 +194,8 @@ func reset() -> void:
 func movement_label() -> String:
 	if pump_strength > 0.0:
 		return "Swing pump"
+	if climbing:
+		return "Wall climb"
 	if wall_distance > 0.0:
 		return "Wall slide" if velocity.y < 0.0 else "Wall brace"
 	match mode:
@@ -230,7 +216,7 @@ func dive_earned() -> bool:
 	return _air_dashed or _peak - position.y >= DIVE_DROP
 
 func tech_triggered() -> bool:
-	return skim_gain > 0.0 or hook.timed_release or slide_gain > 0.0 or hook.struck != null or kicked != null
+	return hook.timed_release or slide_gain > 0.0 or hook.struck != null
 
 func add_hover_charge(amount: float) -> void:
 	if amount <= 0.0 or hover_charge >= 1.0:
@@ -413,7 +399,7 @@ func _dash_climb_factor(direction: Vector3, cmd: Command) -> float:
 
 func _track_hops(grounded: bool, dt: float) -> void:
 	# A few late ticks at touchdown must not bypass the repeat-jump friction.
-	if dash_started or jump_number == Jump.WALL or hook.taut:
+	if dash_started or hook.taut:
 		hop_count = 0
 	elif jump_number == Jump.GROUND:
 		hop_count = mini(4, hop_count + 1)
@@ -424,101 +410,49 @@ func _track_hops(grounded: bool, dt: float) -> void:
 		return
 	_ground_time = 0.0
 
-func usable_wall(normal: Vector3) -> bool:
-	if normal.is_zero_approx() or absf(normal.y) > 0.2:
-		return false
-	# A second kick requires another wall or a landing. Ignore seams in one face.
-	return _last_wall.normal.dot(normal) < 0.95 or absf(_last_wall.distance_to(global_position)) > 1.0
-
-func jump_wall_normal(ahead := 0.0) -> Vector3:
-	var normal := _wall_normal if _wall_grace > ahead else Vector3.ZERO
-	if normal.is_zero_approx():
-		# Each contact pair gives a point on the probe and one on the wall.
-		# Their separation points out of the wall, including on diagonal faces.
-		var space := get_world_3d().direct_space_state
-		_wall_query.collision_mask = collision_mask
-		_wall_query.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * _wall_probe.radius)
-		var contacts := space.collide_shape(_wall_query)
-		var deepest := 0.0
-		for i in range(0, contacts.size(), 2):
-			var separation: Vector3 = contacts[i + 1] - contacts[i]
-			var depth := separation.length_squared()
-			if depth > deepest and usable_wall(separation.normalized()):
-				normal = separation.normalized()
-				deepest = depth
+# The deepest upright face within reach, pointing out of the wall.
+func near_wall() -> Vector3:
+	# Each contact pair gives a point on the probe and one on the wall.
+	# Their separation points out of the wall, including on diagonal faces.
+	var space := get_world_3d().direct_space_state
+	_wall_query.collision_mask = collision_mask
+	_wall_query.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * _wall_probe.radius)
+	var contacts := space.collide_shape(_wall_query)
+	var normal := Vector3.ZERO
+	var deepest := 0.0
+	for i in range(0, contacts.size(), 2):
+		var separation: Vector3 = contacts[i + 1] - contacts[i]
+		var depth := separation.length_squared()
+		var face := separation.normalized()
+		if depth > deepest and absf(face.y) <= 0.2:
+			normal = face
+			deepest = depth
 	return normal.slide(Vector3.UP).normalized()
 
-func wall_jump(normal: Vector3, wish: Vector3, motion: Motion) -> void:
-	push_normal = normal
-	_last_wall = Plane(normal, global_position)
-	_wall_grace = 0.0
-	var outward := velocity.dot(normal)
-	var push := maxf(outward, motion.wall_push)
-	var along := velocity.slide(Vector3.UP).slide(normal)
-	var speed := along.length()
-	# A straight sprint jump is eligible. A faster pass redirects more of
-	# the push. Leave a margin for oblique approaches and small speed losses.
-	var start_speed := motion.sprint_speed * 0.8
-	if speed > start_speed and outward < motion.wall_push:
-		# A fast grazing approach and input along the face trade clearance
-		# for distance. Keep the horizontal speed of an ordinary wall kick.
-		var heading := along / speed
-		var full_speed := maxf(motion.sprint_speed + 0.01, motion.dash_carry_speed)
-		var skim := smoothstep(start_speed, full_speed, speed)
-		skim *= smoothstep(0.70, 1.0, wish.dot(heading))
-		skim *= 1.0 - smoothstep(0.25, 0.70, absf(outward) / speed)
-		var reduced := maxf(outward, push * lerpf(1.0, 0.55, skim))
-		var gain := sqrt(speed * speed + (push - reduced) * (push + reduced)) - speed
-		if gain >= 0.05:
-			skim_gain = gain
-			velocity += heading * gain
-			push = reduced
-	velocity += normal * (push - outward)
-	velocity.y = maxf(velocity.y, motion.jump)
-
-# The closest machine within a boot's reach, unless it was the last one kicked.
-func kickable() -> Node3D:
-	var best := INF
-	var found: Node3D
-	for machine in hook.prey:
-		if not hook.catchable(machine) or (machine == _kicked_last and _kick_rest > 0.0):
-			continue
-		var gap: float = global_position.distance_to(hook.middle(machine) + Vector3.DOWN * 0.9) - machine.marker_height * 0.5
-		if gap < minf(best, KICK_REACH):
-			best = gap
-			found = machine
-	return found
-
-# Push off a machine, up and wherever the player is steering.
-func kick_off(machine: Node3D, wish: Vector3, motion: Motion) -> void:
-	kicked = machine
-	_kicked_last = machine
-	_kick_rest = KICK_REST
-	_last_wall = Plane()
-	var flat := velocity.slide(Vector3.UP)
-	var way := wish if not wish.is_zero_approx() else (global_position - machine.global_position).slide(Vector3.UP).normalized()
-	push_normal = way if not way.is_zero_approx() else Vector3.BACK
-	velocity = way * maxf(KICK_SPEED, flat.length())
-	velocity.y = motion.jump * KICK_RISE
+# Holding jump while pushing into a wall runs up it for a moment. A jump keeps
+# its own rise first, so the climb only starts once that has slowed.
+func can_climb(face: Vector3, cmd: Command, wish: Vector3, motion: Motion) -> bool:
+	return (climb_left > 0.0 and cmd.jump_held and wish.dot(face) < -0.4 and velocity.y <= motion.climb_speed
+		and not low and not diving and not hook.deployed and dash_time <= 0.0)
 
 func update_wall_contact(motion: Motion, dt: float) -> void:
-	if is_on_floor() or low or mantling or hook.active or motion.wall_push <= 0.0:
+	if is_on_floor() or low or mantling or hook.active or motion.wall_slide_speed <= 0.0:
 		return
 	# Match the next input tick, including the last frame of ground grace.
-	if _grace > dt or jump_number == Jump.WALL:
+	if _grace > dt:
 		return
-	kick_normal = jump_wall_normal(dt)
+	wall_normal = near_wall()
 	if hovering:
 		return
-	if kick_normal.is_zero_approx() or diving or dash_time > 0.0 or hook.deployed:
+	if wall_normal.is_zero_approx() or diving or dash_time > 0.0 or hook.deployed:
 		return
-	if velocity.dot(kick_normal) > .5:
+	if velocity.dot(wall_normal) > .5:
 		return
 	# A short probe below the hip rejects air gaps and the underside of ledges.
 	var ankle := global_position + Vector3.UP * .49
 	var hit := Kit.ray(get_world_3d().direct_space_state, ankle,
-		ankle - kick_normal * (_capsule.radius + .045), collision_mask)
-	if hit.is_empty() or kick_normal.dot(hit.normal) < .97:
+		ankle - wall_normal * (_capsule.radius + .045), collision_mask)
+	if hit.is_empty() or wall_normal.dot(hit.normal) < .97:
 		return
 	wall_distance = ankle.distance_to(hit.position)
 	# Preserve ascent and travel along the wall. Ease into a controlled descent.
@@ -557,7 +491,6 @@ func try_mantle(normal: Vector3, approach: Vector3, wish := Vector3.ZERO) -> voi
 	hop_count = 0
 	_ground_time = 0.0
 	_grace = 0.0
-	_wall_grace = 0.0
 	_jump_buffer = 0.0
 	dash_time = 0.0
 	dash_climb = 0.0
@@ -593,22 +526,20 @@ func advance_mantle(dt: float, slide_held: bool) -> void:
 
 func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	var braced := wall_distance > 0.0
+	var face := wall_normal
 	var was_hovering := hovering
 	hover_started = false
 	hover_ended = false
 	hover_gain = 0.0
 	hover_recharge_rate = 0.0
-	kick_normal = Vector3.ZERO
+	wall_normal = Vector3.ZERO
 	wall_distance = 0.0
-	push_normal = Vector3.ZERO
+	climbing = false
 	var grounded := is_on_floor()
 	slide_gain = 0.0
 	pump_strength = 0.0
-	skim_gain = 0.0
 	dash_started = false
 	jump_number = Jump.NONE
-	kicked = null
-	_kick_rest = maxf(0.0, _kick_rest - dt)
 	_dash_rest = maxf(0.0, _dash_rest - dt)
 	if grounded and _dash_rest <= 0.0:
 		dash_ready = true
@@ -616,11 +547,11 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	landing_speed = 0.0
 	dive_landed = false
 	if grounded:
+		climb_left = motion.climb_time
 		_peak = position.y
 		_air_dashed = false
 	_peak = maxf(_peak, position.y)
 	_grace = motion.grace if grounded else maxf(0, _grace - dt)
-	_wall_grace = maxf(0.0, _wall_grace - dt)
 	_jump_buffer = motion.buffer if cmd.jump else maxf(0, _jump_buffer - dt)
 	var mount := cable_mount()
 	if grounded:
@@ -643,14 +574,11 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	if not cmd.jump_held or cmd.jump:
 		_mantle_hold = false
 	var wish := cmd.wish()
-	var wall := Vector3.ZERO
-	var foe: Node3D
-	if not grounded and not mantling and not low and not hook.active and _grace <= 0.0 and _jump_buffer > 0.0:
-		wall = jump_wall_normal()
-		if _mantle_ready and not wall.is_zero_approx():
+	if (_mantle_ready and not grounded and not mantling and not low and not hook.active
+			and _grace <= 0.0 and _jump_buffer > 0.0):
+		var wall := near_wall()
+		if not wall.is_zero_approx():
 			try_mantle(wall, velocity, wish)
-		if wall.is_zero_approx():
-			foe = kickable()
 	if mantling:
 		_jump_buffer = 0.0
 		_mantle_hold = cmd.jump_held
@@ -669,16 +597,6 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		if auto_hop or _grace > 0:
 			jump_number = Jump.GROUND
 			velocity.y = maxf(velocity.y, motion.jump)
-			takeoff = true
-		elif not wall.is_zero_approx() and motion.wall_push > 0.0:
-			wall_jump(wall, wish, motion)
-			jump_number = Jump.WALL
-			restore_dash()
-			takeoff = true
-		elif foe:
-			kick_off(foe, wish, motion)
-			jump_number = Jump.WALL
-			restore_dash()
 			takeoff = true
 		elif motion.air_jump > 0.0 and dash_ready and cmd.jump:
 			# Preserve the original vertical jump on the scripted benchmark route.
@@ -706,8 +624,9 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		_mantle_ready = true
 		_grace = 0.0
 		_jump_buffer = 0.0
+	climbing = braced and not grounded and not takeoff and not dash_started and can_climb(face, cmd, wish, motion)
 	var airborne_now := not grounded or takeoff
-	var can_hover := airborne_now and not mantling and not diving and not dash_started and dash_time <= 0.0 and not hook.active
+	var can_hover := airborne_now and not climbing and not mantling and not diving and not dash_started and dash_time <= 0.0 and not hook.active
 	if not cmd.hover or grounded:
 		_hover_spent = false
 	# Aiming floats a fall. It never stretches a jump, so holding aim from the
@@ -734,7 +653,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			flat = slide_velocity(flat, wish, motion, dt)
 		else:
 			flat = ground_velocity(flat, wish, speed, motion, dt)
-	elif not dash_started and jump_number != Jump.WALL and not hook.taut:
+	elif not dash_started and not hook.taut:
 		var incoming_speed := flat.length()
 		flat = steer(flat, wish, motion.steering * (motion.hover_steering_scale if hovering else 1.0), speed, dt)
 		if hop_count > 1 and not hook.active:
@@ -781,7 +700,10 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	velocity.z = flat.z
 	if not grounded or takeoff:
 		var gravity := motion.fall_gravity if velocity.y < 0.0 else motion.gravity
-		if hovering:
+		if climbing:
+			climb_left = maxf(0.0, climb_left - dt)
+			velocity.y = move_toward(velocity.y, motion.climb_speed, motion.wall_brake * dt)
+		elif hovering:
 			if velocity.y < -motion.hover_max_fall:
 				velocity.y = move_toward(velocity.y, -motion.hover_max_fall, motion.hover_fall_brake * dt)
 			else:
@@ -828,11 +750,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		protection = maxf(protection, STRIKE_COVER)
 	if not is_on_floor() and hook.take_dash_charge():
 		restore_dash()
-	if hook.active or mantling:
-		_wall_grace = 0.0
-	elif not is_on_floor() and is_on_wall() and usable_wall(get_wall_normal()):
-		_wall_normal = get_wall_normal()
-		_wall_grace = motion.grace
+		climb_left = motion.climb_time
 	update_wall_contact(motion, dt)
 	if not grounded and is_on_floor():
 		var slide_on_landing := diving and cmd.slide_held
@@ -869,8 +787,6 @@ func _finish_hover(was_hovering: bool, motion: Motion, dt: float) -> void:
 
 func land() -> void:
 	mode = Mode.GROUND
-	_last_wall = Plane()
-	_wall_grace = 0.0
 	_mantle_ready = false
 	hook.land()
 	if _dash_rest <= 0.0:

@@ -41,8 +41,8 @@ var taut_ticks := 0
 var jet_ticks := 0
 var shot_back := false
 var released_after_shot := false
-var grounded_before_kick := false
-var wall_jump := false
+var grounded_before_climb := false
+var wall_climb := false
 var landed := false
 
 func _initialize() -> void:
@@ -136,7 +136,7 @@ func begin() -> void:
 		root.window_input.connect(read_input)
 		root.focus_exited.connect(game.controls.clear)
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		print("Catch three arches, look back, shoot, release, wall jump and land. Esc saves.")
+		print("Catch three arches, look back, shoot, release, climb a wall and land. Esc saves.")
 		time_limit = 120 * HZ
 	elif mode == "route":
 		time_limit = 12 * HZ
@@ -261,7 +261,7 @@ func _physics_process(dt: float) -> bool:
 		"hover_charge": body.hover_charge, "dash_time": body.dash_time,
 		"hop_count": body.hop_count, "landing_speed": body.landing_speed,
 		"slide_started": body.slide_started, "slide_gain": body.slide_gain,
-		"dash_grounded": body.dash_grounded, "skim_gain": body.skim_gain,
+		"dash_grounded": body.dash_grounded, "climbing": body.climbing,
 		"weapon": game.weapon.kind, "switch_left": game.weapon.switch_left,
 		"jump": body.jump_number, "flying": hook.flying, "length": hook.length, "taut": hook.taut,
 		"first_tension": hook.snapped_taut, "jets": hook.boost_power}
@@ -322,11 +322,11 @@ func _physics_process(dt: float) -> bool:
 		sample.shot = shot
 		if arches.size() == 3 and hook.active and v.dot(-cmd.view.basis.z) < 0:
 			shot_back = true
-	if released_after_shot and body.jump_number == Walker.Jump.WALL:
-		wall_jump = true
-	if released_after_shot and not wall_jump and body.is_on_floor():
-		grounded_before_kick = true
-	if wall_jump and body.is_on_floor():
+	if released_after_shot and body.climbing:
+		wall_climb = true
+	if released_after_shot and not wall_climb and body.is_on_floor():
+		grounded_before_climb = true
+	if wall_climb and body.is_on_floor():
 		landed = true
 	record_combat(tick)
 	samples.append(sample)
@@ -364,7 +364,7 @@ func finish() -> void:
 		"taut_ticks": taut_ticks, "jet_ticks": jet_ticks,
 		"catches": catches, "crossed_three_airborne": crossed_three,
 		"arch_z": arches, "shot_back": shot_back, "released": released_after_shot,
-		"grounded_before_kick": grounded_before_kick, "wall_jump": wall_jump, "landed": landed,
+		"grounded_before_climb": grounded_before_climb, "wall_climb": wall_climb, "landed": landed,
 		"shots": game.weapon.shots, "blocked": game.weapon.mismatches, "course_seconds": course_ticks / float(HZ)}
 	if encounter_end >= 0 and encounter_start >= 0:
 		report.encounter_seconds = (encounter_end - encounter_start + 1) / float(HZ)
@@ -389,7 +389,7 @@ func finish() -> void:
 	var incomplete := false
 	if mode in ["standing", "fast"]:
 		print("Catch comparison ", catches)
-	elif not (crossed_three and shot_back and wall_jump and landed and taut_ticks > 0 and jet_ticks > 0):
+	elif not (crossed_three and shot_back and wall_climb and landed and taut_ticks > 0 and jet_ticks > 0):
 		incomplete = mode == "route"
 		print("Route incomplete. Check the recorded checkpoints before comparing runs.")
 	# The mixer runs in real time, even in fixed-FPS captures. Drain it after timing.

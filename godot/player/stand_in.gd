@@ -64,7 +64,7 @@ func receive(data: Array) -> void:
 	dash_time = data[8]
 	dash_direction = data[9]
 	if data[10] != Jump.NONE:
-		_jumped = clampi(data[10], 0, Jump.WALL) as Jump
+		_jumped = clampi(data[10], 0, Jump.AIR) as Jump
 	_landed = maxf(_landed, data[11])
 	hover_charge = data[12]
 	hook._anchor = null

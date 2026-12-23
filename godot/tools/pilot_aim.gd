@@ -74,7 +74,7 @@ func movement(p: Walker) -> void:
 
 func attend(now: int, p: Walker, pressure: float, evading: bool) -> void:
 	movement(p)
-	if p.hook.timed_release or p.jump_number == Walker.Jump.WALL or p.dash_started or _strain >= 1.39:
+	if p.hook.timed_release or p.dash_started or _strain >= 1.39:
 		_recover_until = now + roundi(rng.randi_range(13, 24) * skill.reaction)
 	if now < _recover_until:
 		attention = Attention.DISORIENTED

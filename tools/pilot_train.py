@@ -23,7 +23,7 @@ GODOT = os.environ.get('GODOT') or 'godot'
 WORKERS = int(os.environ.get('TRIAL_WORKERS') or max(1, min(8, os.cpu_count() or 2)))
 # What each pilot has to do without. Each trains for its own rules, so a ban
 # shows what the move is worth to someone who has learned to play without it.
-ARMS = {'everything': 'none', 'no air dash': 'air_dash', 'no strikes or kicks': 'strike,kick'}
+ARMS = {'everything': 'none', 'no air dash': 'air_dash', 'no strikes': 'strike'}
 SPACES = [1, 2, 3]
 # Losing a full health bar costs as much as one round.
 HEALTH_BAR = 100.0
@@ -43,11 +43,11 @@ def genes():
 GENES = genes()
 
 
-def fight(style, bans, seconds, tier, fights):
+def fight(style, bans, seconds, tier, skill, fights):
     """Play these (space, seed) fights in one process."""
     command = [GODOT, '--headless', '--path', str(PROJECT), '--fixed-fps', '10',
                '--script', 'res://tools/pilot_trial.gd', '--', 'fight', json.dumps(style), bans,
-               str(seconds), str(tier), *(f'{space}:{seed}' for space, seed in fights)]
+               str(seconds), str(tier), skill, *(f'{space}:{seed}' for space, seed in fights)]
     done = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', errors='replace',
                           timeout=60 + 3 * seconds * len(fights))
     rows = [json.loads(line[6:]) for line in done.stdout.splitlines() if line.startswith('TRIAL ')]
@@ -82,7 +82,7 @@ def save(path, data):
 def train(folder, args):
     """The cross-entropy method: try styles around a guess, then move it to the best."""
     path = folder / 'train.json'
-    setup = {'seconds': args.seconds, 'tier': args.tier, 'population': args.population}
+    setup = {'seconds': args.seconds, 'tier': args.tier, 'population': args.population, 'skill': args.skill}
     if path.exists():
         state = json.loads(path.read_text(encoding='utf-8'))
         if state['setup'] != setup:
@@ -105,7 +105,7 @@ def train(folder, args):
                 points = [now['mean']] + [
                     [min(1.0, max(0.0, rng.gauss(m, s))) for m, s in zip(now['mean'], now['spread'])]
                     for _ in range(args.population - 1)]
-                jobs[arm] = [(point, pool.submit(fight, to_style(point), bans, args.seconds, args.tier, fights))
+                jobs[arm] = [(point, pool.submit(fight, to_style(point), bans, args.seconds, args.tier, args.skill, fights))
                              for point in points]
             for arm, tried in jobs.items():
                 now = state['arms'][arm]
@@ -140,43 +140,43 @@ def test(folder, args):
     # The hand-written defaults, and the full pilot losing its dash without warning.
     entries['untrained'] = ({}, 'none')
     entries['dash taken away'] = (styles['everything'], 'air_dash')
-    seconds = state['setup']['seconds']
+    seconds, skill = state['setup']['seconds'], state['setup']['skill']
     path = folder / f'test-tier{args.tier}.json'
     fights = [(SPACES[i % 3], TEST_SEEDS + i) for i in range(args.fights)]
     with ThreadPoolExecutor(WORKERS) as pool:
-        jobs = {name: [pool.submit(fight, style, bans, seconds, args.tier, fights[i:i + 3])
+        jobs = {name: [pool.submit(fight, style, bans, seconds, args.tier, skill, fights[i:i + 3])
                        for i in range(0, len(fights), 3)] for name, (style, bans) in entries.items()}
         results = {name: [row for job in parts for row in job.result()] for name, parts in jobs.items()}
-    save(path, {'tier': args.tier, 'seconds': seconds, 'styles': styles, 'results': results})
+    save(path, {'tier': args.tier, 'seconds': seconds, 'skill': skill, 'styles': styles, 'results': results})
     report(results, args.tier)
 
 
 def report(results, tier):
     print(f'Tier {tier}, {len(results["everything"])} unseen fights each, on the same seeds')
-    print(f'{"":20} score rounds damage  died | per minute: air dash strike  kick swing | hover  range')
+    print(f'{"":20} score rounds damage  died | per minute: air dash strike climb swing | hover  range')
     for name, rows in results.items():
         minutes = sum(row['seconds'] for row in rows) / 60
-        rate = {key: sum(row[key] for row in rows) / minutes for key in ('air_dashes', 'strikes', 'kicks', 'swings')}
+        rate = {key: sum(row[key] for row in rows) / minutes for key in ('air_dashes', 'strikes', 'climbs', 'swings')}
         print(f'{name:20} {mean(rows):5.2f}  {mean(rows, "rounds"):5.2f} {mean(rows, "damage"):6.1f}  {mean(rows, "died"):4.0%} |'
-              f'             {rate["air_dashes"]:8.1f} {rate["strikes"]:6.1f} {rate["kicks"]:5.1f} {rate["swings"]:5.1f} |'
+              f'             {rate["air_dashes"]:8.1f} {rate["strikes"]:6.1f} {rate["climbs"]:5.1f} {rate["swings"]:5.1f} |'
               f' {mean(rows, "hover"):5.0%} {mean(rows, "nearest"):5.0f} m')
     full = results['everything']
     margin = MARGIN * mean(full)
     needs = {}
-    for name in ('no air dash', 'no strikes or kicks', 'dash taken away', 'untrained'):
+    for name in ('no air dash', 'no strikes', 'dash taken away', 'untrained'):
         middle, low, high = gap(full, results[name])
         needs[name] = 'needed' if low > margin else 'spare' if high < margin else 'unclear'
         print(f'everything beats {name:20} by {middle:+.2f}  (95% {low:+.2f} to {high:+.2f})   {needs[name]}')
-    dash, moves = needs['no air dash'], needs['no strikes or kicks']
+    dash, moves = needs['no air dash'], needs['no strikes']
     print(f'A gap under {margin:.2f} is too small to matter.')
     if 'unclear' in (dash, moves):
         print('VERDICT  Not settled. Run more fights.')
     elif dash == 'needed' and moves == 'spare':
-        print('VERDICT  The air dash still dominates: it is needed, and strikes and kicks are not.')
+        print('VERDICT  The air dash still dominates: it is needed, and strikes are not.')
     elif dash == 'needed':
         print('VERDICT  Both matter. Compare the two gaps for which matters more.')
     elif moves == 'needed':
-        print('VERDICT  The air dash does not dominate. Strikes and kicks matter more.')
+        print('VERDICT  Strikes dominate: they are needed, and the air dash is not.')
     else:
         print('VERDICT  This pilot can do without either.')
 
@@ -186,6 +186,8 @@ def main():
     parser.add_argument('action', choices=['train', 'test'])
     parser.add_argument('folder', type=Path)
     parser.add_argument('--tier', type=int, default=3, choices=range(6))
+    parser.add_argument('--skill', default='Experienced', choices=['Average', 'Experienced', 'Expert'],
+                        help='how well the pilot sees and aims. Testing uses the one it trained with')
     parser.add_argument('--seconds', type=int, default=60, help='length of a training fight')
     parser.add_argument('--generations', type=int, default=8)
     parser.add_argument('--population', type=int, default=12)

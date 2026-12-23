@@ -30,8 +30,7 @@ The old air steering rule stopped all input when the speed along the requested d
 
 | Symptom | Decision in Phase 1 | What to preserve |
 | --- | --- | --- |
-| A wall kick weakens the first grapple. | The kick restores the dash and leaves the pull state alone. | Landing restores a full pull. A subsequent new anchor in the air gives up to 40%. A kick keeps the used anchor history. |
-| Space pushes the player away from a reachable lip. | Check the top surface and both parts of the climb before applying the kick. Check again after movement for a new contact. | Input can identify the lip after a collision removes inward speed. Carry only the actual horizontal velocity. Leave the kick available if the climb fails. |
+| A held jump climbs past a reachable lip. | Check the top surface and both parts of the mantle on every step of the climb. | Input can identify the lip after a collision removes inward speed. Carry only the actual horizontal velocity. Keep climbing if the mantle is blocked. |
 | An arch takes a shot aimed at a pylon. | Prefer a valid direct wall hit within 30 m when the assisted socket is more than 18° off center. Add 0.20 to the score of a used arch. Lower scores win. | Keep the visibility, reach and recent release checks. Looking through open space should still select an overhead arch. |
 
 ## Compare future changes
@@ -40,7 +39,7 @@ Use the [record and replay instructions](../README.md#traversal--combat). Replay
 
 1. Compare the anchor and approach velocity first. For a dive catch, compare speed at first tension and at release. A different anchor changes the arc.
 2. Jump at a sprint. Compare W, W+A, W+D and sideways input. Check the change in heading and horizontal speed separately.
-3. Kick before the first grapple, then kick between two grapples. Check the pull indicator and whether the anchor is fresh.
+3. Climb a wall, grapple, then climb again. A new anchor allows another climb. The same anchor does not.
 4. Approach a clear lip and a blocked lip. Repeat with a tap and a held jump. Aim at a pylon with an arch above it, then aim through the opening.
 
 For each useful comparison, record the revision, input, anchor, approach speed and player feedback. Keep calculated examples separate from measured results.

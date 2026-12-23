@@ -2,9 +2,9 @@ extends SceneTree
 
 # Short fights for a trained pilot, one JSON line each. tools/pilot_train.py
 # starts this. Every fight is scored the same way whatever the pilot may do.
-# Usage: pilot_trial.gd -- fight '{"distance":12}' air_dash,kick 90 0 1:101 2:102
-# The arguments are the style, banned moves or none, seconds, Clearance Tier, and
-# a Space and seed for each fight.
+# Usage: pilot_trial.gd -- fight '{"distance":12}' air_dash,strike 90 0 Expert 1:101 2:102
+# The arguments are the style, banned moves or none, seconds, Clearance Tier, skill
+# profile, and a Space and seed for each fight.
 # Or record a run from Space 1 to watch: -- save BASE STYLE BANS ROUNDS TIER SEED
 const Practice = preload("res://practice.gd")
 const Run = preload("res://tools/pilot_run.gd")
@@ -22,11 +22,13 @@ var banned: Array[String] = []
 var fights: Array[Vector2i] = []
 var limit := 90.0
 var tier := 0
+var skill := "Experienced"
 var saving := false
 var running := false
 var seconds := 0.0
 var ready_to_fight := false
 var counts := {}
+var climbed := false
 var hovered := 0
 var near := 0.0
 var near_ticks := 0
@@ -43,8 +45,8 @@ func fail(why: String) -> void:
 func begin() -> void:
 	var args := OS.get_cmdline_user_args()
 	saving = args.size() == 7 and args[0] == "save"
-	if not saving and (args.size() < 6 or args[0] != "fight"):
-		return fail("Expected fight STYLE BANS SECONDS TIER SPACE:SEED... or save BASE STYLE BANS ROUNDS TIER SEED")
+	if not saving and (args.size() < 7 or args[0] != "fight"):
+		return fail("Expected fight STYLE BANS SECONDS TIER SKILL SPACE:SEED... or save BASE STYLE BANS ROUNDS TIER SEED")
 	var at := 2 if saving else 1
 	var parsed: Variant = JSON.parse_string(args[at])
 	if not parsed is Dictionary or not Style.valid(parsed):
@@ -70,7 +72,10 @@ func begin() -> void:
 		limit = INF
 	else:
 		limit = float(args[3])
-		for pair in args.slice(5):
+		skill = args[5]
+		if skill not in Run.Skill.PROFILES:
+			return fail("No such skill: " + skill)
+		for pair in args.slice(6):
 			var parts := pair.split(":")
 			if parts.size() != 2 or int(parts[0]) < 1 or int(parts[0]) > 4 or limit <= 0.0:
 				return fail("Not a Space and seed: " + pair)
@@ -88,11 +93,12 @@ func next() -> void:
 	if not saving:
 		attempt = Run.new()
 		attempt.style = Style.new(style, banned)
-		attempt.record("", "Experienced", fights[0].y, Hunt.ROUNDS, tier, false)
+		attempt.record("", skill, fights[0].y, Hunt.ROUNDS, tier, false)
 	attempt.begin(game)
 	seconds = 0.0
 	ready_to_fight = false
-	counts = {"air_dashes": 0, "ground_dashes": 0, "strikes": 0, "kicks": 0, "wall_kicks": 0, "swings": 0}
+	counts = {"air_dashes": 0, "ground_dashes": 0, "strikes": 0, "climbs": 0, "swings": 0}
+	climbed = false
 	hovered = 0
 	near = 0.0
 	near_ticks = 0
@@ -136,8 +142,8 @@ func watch() -> void:
 	if p.dash_started:
 		counts["ground_dashes" if p.dash_grounded else "air_dashes"] += 1
 	counts.strikes += int(p.hook.struck != null)
-	counts.kicks += int(p.kicked != null)
-	counts.wall_kicks += int(p.jump_number == p.Jump.WALL and p.kicked == null)
+	counts.climbs += int(p.climbing and not climbed)
+	climbed = p.climbing
 	counts.swings += int(p.hook.attached and not p.hook.reeling)
 	hovered += int(p.hovering)
 	if game.run.state == game.run.State.FIGHTING:

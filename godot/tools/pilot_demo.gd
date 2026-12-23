@@ -141,7 +141,7 @@ func log_events(cmd: Command, hp: int, previous: int) -> void:
 		tags.append("kill")
 	if p.hook.attached: tags.append("hook")
 	if p.hook.timed_release: tags.append("sling")
-	if p.skim_gain > 0: tags.append("skim")
+	if p.climbing: tags.append("climb")
 	if p.slide_gain > 0: tags.append("dive")
 	if p.slide_started: tags.append("slide")
 	if p.hover_started: tags.append("hover")

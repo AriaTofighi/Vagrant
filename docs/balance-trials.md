@@ -18,11 +18,11 @@ Training takes about 50 minutes on four cores and saves after each generation. R
 
 ## What it does
 
-1. Three pilots start from the same hand-written style. One may do anything, one has no air dash, and one has no grapple strikes or kicks (off machines or walls). The driver enforces the bans.
+1. Three pilots start from the same hand-written style. One may do anything, one has no air dash, and one has no grapple strikes. The driver enforces the bans.
 2. Each generation tries 12 styles for each pilot in the same three fights, one in each of the first three Spaces. The next generation starts around the best four.
 3. The final styles play new fights on seeds they never trained on. Every pilot gets the same seeds, so the comparison is between pilots rather than between lucky runs.
 
-A style is 11 numbers in [pilot_style.gd](../godot/tools/pilot_style.gd), such as the distance to keep, how often to dash or strike and how often to hover. Aim, reactions and mouse speed stay at **Experienced**, so nothing wins through inhuman aim.
+A style is 10 numbers in [pilot_style.gd](../godot/tools/pilot_style.gd), such as the distance to keep, how often to dash or strike and how often to hover. Aim, reactions and mouse speed stay at one skill, **Experienced** unless you pass `--skill`, so nothing wins through inhuman aim.
 
 A fight lasts 60 seconds, or less if the Space is cleared or the pilot dies. Later Spaces start with five random upgrades for each Space before them. The score is **rounds cleared, minus one for each 100 damage taken**. Part of a round counts.
 
@@ -30,12 +30,29 @@ A fight lasts 60 seconds, or less if the Space is cleared or the pilot dies. Lat
 
 A gap counts as **needed** when its whole 95% interval is above a tenth of the full pilot's score, and **spare** when all of it is below. Anything else is **unclear** and needs more `--fights`.
 
-- **Dash needed, strikes and kicks spare:** the dash still dominates.
-- **Strikes and kicks needed, dash spare:** the balance has flipped.
+- **Dash needed, strikes spare:** the dash still dominates.
+- **Strikes needed, dash spare:** the balance has flipped.
 - **Both needed:** compare the two gaps.
 - **Dash taken away** is the full pilot losing its dash without retraining. A large gap here that closes after training means the dash was a habit, not a need.
 
+## Next: are strikes the new dominant move?
+
+Kicks are gone, so strikes can now be banned on their own. The first result may also have favored strikes because the pilot aims badly. Run the same trial at two skills, each in its own folder:
+
+```sh
+python3 tools/pilot_train.py train build/strikes-experienced
+python3 tools/pilot_train.py train build/strikes-expert --skill Expert
+```
+
+Then test each folder at Tier 3 and Tier 0. The score and the 10% margin stay as they are. Decide with the Expert result:
+
+- **Strikes needed at both skills:** strikes dominate, however well you aim.
+- **Needed at Experienced only:** strikes make up for poor aim.
+- **Spare at both:** earning each strike has already fixed it.
+
 ## First result, version 0.3.0
+
+These describe the game before kicks were removed, walls could be climbed and strikes had to be earned. Do not compare new scores with them.
 
 48 new fights for each pilot at each tier. Gaps are how far the full pilot scored ahead, with a 95% interval.
 
@@ -54,13 +71,14 @@ A gap counts as **needed** when its whole 95% interval is above a tenth of the f
 ## Limits
 
 - It uses the Carbine only and picks upgrades at random.
+- The same seed can play out differently. The physics engine sometimes rounds the last digit another way, and a long fight magnifies it. Judge averages, not single fights.
 - It knows the map and reads projectile paths better than a person can.
 - It takes gold rings only by accident, so this says nothing about each Space's own rule.
 - It finds what is strong, not what is fun. Playtests decide that.
 
 ## Watch a trained pilot
 
-Copy a style from the end of training. This saves a run from Space 1 that [the replay command](arena-pilot.md#watch-your-recording) can play. The values are the style, banned moves or `none`, rounds, Clearance Tier and seed.
+Copy a style from the end of training. This saves a run from Space 1 that [the replay command](arena-pilot.md#watch-your-recording) can play. For the same reason, a replay can stop early with "Replay mismatch". The values are the style, banned moves or `none`, rounds, Clearance Tier and seed.
 
 ```sh
 godot --headless --path godot --fixed-fps 10 --script res://tools/pilot_trial.gd -- save "$PWD/build/trained" '{"distance":12}' none 4 0 5

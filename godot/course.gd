@@ -133,14 +133,13 @@ func _ready() -> void:
 	firing_range()
 	# Screen the ground enemies from the raised starting deck.
 	cover(combat_offset + SPAWN_COVER, SPAWN_COVER_SIZE)
-	kick_wall()
+	climb_wall()
 	cover(combat_offset + Vector3(-17, 1.3, -92), Vector3(5, 2.6, 3))
 	if benchmark_runway:
 		arch(Vector3(0, 4, -47), 12.0, 2.4)
 		arch(Vector3(13, 2, -43), 6.0, 1.35)
 	else:
 		swing_route()
-	# The return kick carries the player left toward this crown.
 	arch(combat_offset + Vector3(-7, 5, -106), 14.0, 2.15)
 	arch(combat_offset + Vector3(15, 3, -126), 10.0, 1.8)
 	traversal_course()
@@ -251,13 +250,13 @@ func launch_mark(at: Vector3, width: float, text: String) -> void:
 		floor_label(at + Vector3.BACK * 2.7, text)
 
 func wall_lane() -> void:
-	# Six metres between faces. A kick carries the player across before
-	# the next descent. The open end leads straight to the hanging socket.
+	# Two faces to climb, marked by height. The open end leads straight to
+	# the hanging socket.
 	deck(Vector3(-36, 4, -27.5), 16, 31)
-	floor_label(Vector3(-36, 4, -8), "WALL KICKS")
+	floor_label(Vector3(-36, 4, -8), "WALL CLIMB")
 	for side: int in [-1, 1]:
 		var wall := solid(Vector3(-36 + side * 3.5, 10, -28), Vector3(1, 12, 22))
-		architecture.kick_panels(wall)
+		architecture.wall_panels(wall)
 		if side == -1:
 			for h: int in [3, 6, 9, 12]:
 				sign_text(wall.position + Vector3(.53, h - 6.65, 4), "%d M" % h, .007, PI / 2)
@@ -428,20 +427,20 @@ func slide_gate(base: Vector3, title: String) -> Label3D:
 		Kit.box(self, base + Vector3(side * 1.8, 0.012, 3.2), Vector3(0.08, 0.02, 3.5), Kit.GOLD, 0.8)
 	return sign_text(beam.position + Vector3(0, 0.04, 1.32), title, 0.0045, 0)
 
-func kick_wall() -> void:
-	# One continuous face for wall jumps alongside and past the squad.
+func climb_wall() -> void:
+	# Low enough to climb and mantle from the deck, beside the squad.
 	cover(combat_offset + Vector3(11.25, 3, -86), Vector3(2.5, 6, 12))
 	for height: float in [1.0, 4.0]:
 		Kit.box(self, combat_offset + Vector3(9.98, height, -86), Vector3(.05, .11, 11.5), Kit.CYAN, 1.1)
-	sign_text(combat_offset + Vector3(9.96, 2.5, -86), "WALL KICK", .011, -PI / 2)
-	# The west flank mirrors it further back so both sides keep a kick lane
+	sign_text(combat_offset + Vector3(9.96, 2.5, -86), "WALL CLIMB", .011, -PI / 2)
+	# The west flank mirrors it further back so both sides keep a way up
 	# when the Warden denies the floor. The fixed benchmark keeps its layout.
 	if benchmark_runway:
 		return
 	cover(combat_offset + Vector3(-11.25, 3, -102), Vector3(2.5, 6, 12))
 	for height: float in [1.0, 4.0]:
 		Kit.box(self, combat_offset + Vector3(-9.98, height, -102), Vector3(.05, .11, 11.5), Kit.CYAN, 1.1)
-	sign_text(combat_offset + Vector3(-9.96, 2.5, -102), "WALL KICK", .011, PI / 2)
+	sign_text(combat_offset + Vector3(-9.96, 2.5, -102), "WALL CLIMB", .011, PI / 2)
 
 # The full combat deck footprint, from its cyan front edge to the back rim.
 func combat_arena_bounds() -> AABB:

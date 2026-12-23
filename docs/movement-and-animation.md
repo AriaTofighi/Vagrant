@@ -53,11 +53,11 @@ Raise the barrel on the trigger tick. Allow about 0.1 s for the chest to turn. T
 
 ## Wall contact and release
 
-The [walker](../godot/player/walker.gd) checks the next jump window after movement. A nearby wall can permit a kick before the boot touches it. The key prompt follows that window. Only a surface within 4.5 cm of the capsule can slow the descent. Upward speed and travel along the wall stay independent of the brake.
+Only a surface within 4.5 cm of the capsule can slow the descent of the [walker](../godot/player/walker.gd) or be climbed. Upward speed and travel along the wall stay independent of the brake. Hold jump and push into the wall to climb. A jump keeps its own rise first, and the climb takes over once that slows to `climb_speed`. `climb_speed` and `climb_time` are in [motion.gd](../godot/tuning/motion.gd). [climb_check.gd](../godot/tools/climb_check.gd) covers the reach.
 
-The [wall pose](../godot/player/wall_pose.gd) raises the near arm above the shoulder. The hips turn toward the wall and the knees bend together. Both boots press into the surface at the toes, with a 5 cm height difference. The pose keeps the same lead side if the camera turns. Separate checks at the glove and second boot detect short ledges and corners. The hand returns to the weapon for aiming or reloading. Both legs extend on release. The kick applies immediately, even if the player jumps before the pose settles.
+The [wall pose](../godot/player/wall_pose.gd) raises the near arm above the shoulder. The hips turn toward the wall and the knees bend together. Both boots press into the surface at the toes, with a 5 cm height difference. On a climb the boots take turns and the hand pulls in time with them. The pose keeps the same lead side if the camera turns. Separate checks at the glove and second boot detect short ledges and corners. The hand returns to the weapon for aiming or reloading.
 
-For review, approach both sides of the kick wall and a diagonal face. Turn the camera during descent, fire, kick and grapple. Check the boot against the dust trail. Check that the prompt goes away after the kick and that a passing grapple does not slow down.
+For review, approach both sides of the climb wall and a diagonal face. Turn the camera during descent, fire, climb and grapple. Check the boot against the dust trail. Check that a passing grapple does not slow down.
 
 ## Advanced movement poses
 
@@ -65,12 +65,11 @@ Use the [Practice controls](../README.md#advanced-movement) and compare the pose
 
 | Move | What to look for | Where to adjust it |
 | --- | --- | --- |
-| Wall skim | The chest leans away from the wall. The near boot sweeps back and the opposite knee leads. The left glove brushes back on a left wall or opens for balance on a right wall. | [WallPose](../godot/player/wall_pose.gd) keeps the kick direction for the 0.32 s follow-through. |
 | Roll cancel | The body unfolds from the current roll angle onto the left hip. The left shin folds under the body as the right heel kicks forward. | [DashPose](../godot/player/dash_pose.gd) releases the roll over 0.11 s. [SlidePose](../godot/player/slide_pose.gd) controls the hip, palm and boots. |
 | Vault hop | The left hand pushes off, both knees tuck up and the left boot reaches down first. | [Wanderer](../godot/player/wanderer.gd) starts the tuck during a buffered climb and unfolds the legs after takeoff. |
 | Vault slide | The right heel clears the edge first. The hips drop behind it as the left hand sweeps back to brace the slide. | [Wanderer](../godot/player/wanderer.gd) starts the leg swing. [SlidePose](../godot/player/slide_pose.gd) continues it into the slide. |
 
-Compare early and late roll cancels. For each vault, compare a press during the climb with a press just after landing. A late input skips the preparation at the edge. Try a skim on each side while firing to check the weapon grip.
+Compare early and late roll cancels. For each vault, compare a press during the climb with a press just after landing. A late input skips the preparation at the edge.
 
 ## Compare future changes
 

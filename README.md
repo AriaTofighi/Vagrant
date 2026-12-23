@@ -37,7 +37,7 @@ Open **Settings** to adjust controls, camera, display, audio, or practice option
 
 **Loitering** is the first level. After you choose an upgrade, the arena takes shape as the camera descends. The three-second countdown starts as the camera nears your character. You can move throughout the intro. Fire or grapple to take over the camera early. The first drop beacon appears at zero, when the run clock starts.
 
-The arena spans 224 m. Use the white grapple lights to cross the open center. Follow the bank to carry speed around the bowl or slide downhill from any direction. Each side has a pair of walls near the rim for alternating wall jumps.
+The arena spans 224 m. Use the white grapple lights to cross the open center. Follow the bank to carry speed around the bowl or slide downhill from any direction. Each side has a pair of tall walls near the rim. Grapple up a face, then climb the rest.
 
 A Space is three waves and then one Agent. A run is five Spaces: Loitering, Trespass, Breaking In, Resisting and Eviction. The last holds only the Landlord.
 
@@ -47,9 +47,9 @@ A Space is three waves and then one Agent. A run is five Spaces: Loitering, Tres
 4. **At half health it calls guards.** Bright lines join it to them, and nothing hurts it until they fall. Then it is stunned and open.
 
 - **Grapple into machines.** A strike destroys anything small and cracks the larger ones open: they are stunned, and take 50% more damage while they glow gold. You get your air dash back, but you can be hit on the way in.
-- **Earn each strike.** You hold one at a time. Killing with your gun, kicking off a machine or hooking a gold ring brings it back. The gold bracket beside your health shows it is ready.
-- **Kick off anything.** Press jump in the air beside a wall or a machine to kick off it. It launches you, hurts the machine and gives your air dash back.
-- **Air dashes take a moment to return.** Landing gives one back 1.8 seconds after you used it. A strike or a kick gives it back at once.
+- **Earn each strike.** You hold one at a time. Killing with your gun or hooking a gold ring brings it back. The gold bracket beside your health shows it is ready.
+- **Climb walls.** Hold jump and push into a wall to run up it for half a second, and over the top if you reach it. You get one climb until you land or grapple somewhere new.
+- **Air dashes take a moment to return.** Landing gives one back 1.8 seconds after you used it. A strike gives it back at once.
 - **Gold rings do the Space's work for you.** Hook one and it goes off, holds your swing, then takes 15 to 24 seconds to come back.
 - **Machines leave gold scrap.** It flies to you, heals you and feeds Momentum. This is how you stay alive, so the small ones are worth the shots.
 - **The first Agent of a run evolves your gun.** Later ones pay a Rare or better upgrade.
@@ -102,12 +102,12 @@ Your first Agent kill lets you evolve your gun. Pick one of two forms and keep i
 | --- | --- | --- |
 | Carbine | **Rail Order** pierces everything in line with slow, heavy shots. **Runaway Fire** raises the fire rate by up to 70% as you shoot on the move. | **Paid in Full** returns rounds for core hits. **Return Address** bounces misses into an enemy. **Marked** sets off a blast after repeated hits. |
 | Shotgun | **Final Demand** fires one long-range slug. **Both Barrels** fires two shells and throws you backwards in the air. | **Personal Space** loads shells for close kills. **Heating Bill** sets enemies alight. **Air Rights** tightens the pattern in the air. |
-| Locator | **Swarm** gathers darts around you, then sends them together. **Party Line** links enemies so they share damage. | **Forwarding** sends a new dart after a kill. **Knock Knock** fires darts from kicks and grapple strikes. **Late Fees** adds damage for each dart in an enemy. |
+| Locator | **Swarm** gathers darts around you, then sends them together. **Party Line** links enemies so they share damage. | **Forwarding** sends a new dart after a kill. **Knock Knock** fires darts from grapple strikes. **Late Fees** adds damage for each dart in an enemy. |
 | Blaster | **Sinkhole** drags enemies in before it bursts. **Break Clause** scatters four more blasts. | **Raise the Roof** launches you with your own bursts. **Afterglow** leaves burning plasma. **Growing Concern** strengthens orbs in flight. |
 
-**Momentum** raises your damage by up to 50%. Build it with swings, grapple strikes, kicks, slides and dives within 40 m of an enemy, and by landing tricks, hitting gold cores and killing at close range. A dash holds it up without building it. Running does neither. It drains about a second after your last move or when you stay far from the fight, and each hit costs some. Landing shots while you hover holds off the drain. Kills within 30 m restore health. Closer kills, larger enemies and more Momentum restore more. With the Shotgun, you take 30% less damage while an enemy is within 11 m.
+**Momentum** raises your damage by up to 50%. Build it with swings, grapple strikes, slides and dives within 40 m of an enemy, and by landing tricks, hitting gold cores and killing at close range. A dash holds it up without building it. Running does neither. It drains about a second after your last move or when you stay far from the fight, and each hit costs some. Landing shots while you hover holds off the drain. Kills within 30 m restore health. Closer kills, larger enemies and more Momentum restore more. With the Shotgun, you take 30% less damage while an enemy is within 11 m.
 
-Skitterers leap at low flyers and Striders charge into the air, so keep changing direction. Hover refills slowly here. Grapple strikes, kicks off machines, slingshots, wall skims and dive slides load 30% of your magazine and cancel a reload. Chain different tricks within 2.5 seconds to load up to 60%.
+Skitterers leap at low flyers and Striders charge into the air, so keep changing direction. Hover refills slowly here. Grapple strikes, slingshots and dive slides load 30% of your magazine and cancel a reload. Chain different tricks within 2.5 seconds to load up to 60%.
 
 The game's AI pilot plays in the trailer. In a development build, press **F9** on the title screen or select **AI Pilot**. **Pilot skill** controls aiming and movement. Choose **Enemy difficulty** (Clearance Tier), **Rounds to clear** and **Seed**, then select **Watch run**. **Experienced** and **Save recording** are on by default. Press **Space** to pause, **H** to hide the pilot display or **Esc** to stop and return to the recordings. See the [Loitering pilot guide](docs/arena-pilot.md) for playback, statistics and video export. To see how much the game leans on one move, [train the pilot without it](docs/balance-trials.md).
 
@@ -132,7 +132,7 @@ To practice one swing at a time, land on each deck and jump again at the gold st
 | Route from spawn | Exercise |
 | --- | --- |
 | Left, high lane | Climb the 3.0, 3.3 and 3.6 m steps. Turn toward the arches. Use the final hanging socket to swing onto the left side of the combat deck. |
-| Left, low lane | Turn at **WALL KICKS**. Jump between the two walls, then grapple the cyan socket at the exit. Jump and air dash across the two 17 m gaps. |
+| Left, low lane | Turn at **WALL CLIMB**. Try the two walls, marked by height, then grapple the cyan socket at the exit. Jump and air dash across the two 17 m gaps. |
 | Right, hover lane | Jump toward the first landing. Near the top of the jump, hold F to hover and shoot the two raised plates. Hits restore hover charge. Release F to land. |
 | Right, slide lane | Follow the arrows to the 32 m ramp. Slide between the cyan lines and under the beam. Fire at the plates beyond it. |
 | Right, dive lane | Jump from the 8 m drop beside the ramp. Press Ctrl in the air and hold it through landing. Aim for the staggered dash platforms and follow the ramp up to combat. |
@@ -147,7 +147,7 @@ Speed is hidden by default. Enable **Settings → Game → Speed display** to se
 
 ### Combat deck
 
-Cross the cyan edge to enter combat. Leaving the deck area cancels every telegraph and attack, clears incoming shots and hazards, and stands the squad down. The side sockets let you swing around the squad. Use the raised cover to break sight and mantle back into the fight. Marked kick walls stand on both flanks: the east wall near the front and the west wall further back.
+Cross the cyan edge to enter combat. Leaving the deck area cancels every telegraph and attack, clears incoming shots and hazards, and stands the squad down. The side sockets let you swing around the squad. Use the raised cover to break sight and mantle back into the fight. Marked climb walls stand on both flanks: the east wall near the front and the west wall further back.
 
 A white chevron marks each larger enemy. It turns coral during an attack and gold when the enemy is exposed. A small bar above it shows damage. Arrows on the screen edge point to off-screen attacks, and to every enemy once four or fewer remain. The enemies never start two attacks at the same moment.
 
@@ -157,7 +157,7 @@ In combat, the upper-right radar turns with the camera. The inner ring marks 30 
 | --- | --- | --- |
 | **LUNGE** | Strider, a fast ground rusher | It plants and draws a coral line, then locks its aim for the last third of the windup. Dash, slide, jump or grapple off the line. Shoot the gold core on its chest or back while it skids to a stop. From Tier 3 it leaps onto cover. |
 | **LOCK** | Kestrel, a high sniper | A coral laser tracks you at a capped turn rate and freezes for the final 0.15 seconds. Curve, dash late or break sight behind cover. Its gold reactor shows from below. From Tier 4 it fires twice. |
-| **WAVE** | Warden, a shielded anchor | It slams a coral shockwave across the deck. Jump, kick, grapple, hover or stand on cover to clear it. From Tier 2 a burning ring stays on the floor for 3 seconds. It lobs a mortar at players who stay more than 26 m away. |
+| **WAVE** | Warden, a shielded anchor | It slams a coral shockwave across the deck. Jump, grapple, hover or stand on cover to clear it. From Tier 2 a burning ring stays on the floor for 3 seconds. It lobs a mortar at players who stay more than 26 m away. |
 | **FLANK** | Warden recovery | Its facing stays locked. Shoot the gold reactor on its back and crown. Its cyan front shield takes reduced damage. |
 
 ### Weapons and armor
@@ -187,7 +187,7 @@ The **Blaster** fires an orb every 0.62 seconds at 85 m/s. It bursts on contact 
 | Move | WASD. Sprint forward automatically. |
 | Fire | Left click |
 | Grapple | Hold the right mouse button. Steer with WASD to power the jets. |
-| Jump and mantle | Press Space to jump or wall jump. Hold it to mantle. |
+| Jump, climb and mantle | Press Space to jump. Hold it and push into a wall to climb and mantle. |
 | Booster dash | Press Shift on the ground or in the air for the same 0.17-second burst. A ground dash stays flat on the deck and has a 0.85-second cooldown. In the air, Shift spends one dash charge. With the cable attached, it boosts your swing. |
 | Slide and dive | Hold Ctrl to slide. Press Ctrl in the air to dive. Keep it down through landing to slide. A dive only pays off after a 3.4 m drop or an air dash. |
 | Hover | Hold F in the air. Hover starts once you stop rising. Turn on **Toggle hover** in the settings to press once instead. |
@@ -213,22 +213,21 @@ During a swing, use W to accelerate when facing forward. Turn to look back and u
 
 After release, use W+A or W+D to turn in the air at high speed. Press Shift with a direction to turn more sharply. Look upward on a forward or forward-diagonal air dash to climb toward higher grapple angles while trading a portion of the flat dash burst; sideways and backward dashes stay level. A sideways air dash carries 88% of your horizontal speed or gives you the normal dash burst, whichever is faster.
 
-Keep steering through touchdown to turn while you slow down. Pull back to brake. At a ledge, move toward the lip and press Space to climb. If the ledge is too high or the path is blocked, you can still kick off the wall.
+Keep steering through touchdown to turn while you slow down. Pull back to brake. At a ledge, move toward the lip and hold Space. If the ledge is too high for a mantle, you run up the wall for half a second first. From a standing jump that reaches ledges up to about 8 m.
 
 ### Advanced movement
 
 | Move | Default input | Result |
 | --- | --- | --- |
-| Wall skim | Sprint and jump alongside a wall. Keep steering along it and press Space again while close to the wall. | You kick off at a shallow angle. At higher speeds, more of the kick goes along the wall. |
 | Dash slide | Press Shift on the ground, then press or hold Ctrl during the dash. | You drop into a slide with the full dash speed. Press Space during the dash instead to jump and carry the burst into the air. |
 
-Both moves work without a grapple. If you swing toward a wall, release the cable before the wall kick. A mantle leaves the lip at 10 m/s or your climb speed, whichever is faster. Hold Ctrl through the top of the mantle to slide along the deck.
+If you swing toward a wall, release the cable before the climb. A mantle leaves the lip at 10 m/s or your climb speed, whichever is faster. Hold Ctrl through the top of the mantle to slide along the deck.
 
 Look above your health bar for the move name. If the speed display is on, you also see your horizontal speed before and after the move. The result stays visible for 1.5 seconds. Link different moves in that window to increase the chain count. Timed releases and dive-to-slide transfers count too. The count gives no speed or score bonus. Press F3 to see the last result until another move replaces it or you reset.
 
 ### Grappling
 
-Aim at a machine and grapple to reel yourself in. You strike it, bounce clear and get your air dash back. Speed adds damage. The gold bracket around an enemy shows when it is in reach. A gray one means your strike is spent: kill with your gun, kick off a machine or hook a gold ring to earn it back. Until then the hook goes past machines to whatever is behind them.
+Aim at a machine and grapple to reel yourself in. You strike it, bounce clear and get your air dash back. Speed adds damage. The gold bracket around an enemy shows when it is in reach. A gray one means your strike is spent: kill with your gun or hook a gold ring to earn it back. Until then the hook goes past machines to whatever is behind them.
 
 The hook flies to the point selected when you fire. A 30 m shot takes about 0.06 seconds. You can look away during flight. Release the grapple to cancel. The cable only pulls after the hook arrives.
 
@@ -240,7 +239,7 @@ To pump a swing, press and hold Ctrl as you descend on a taut cable. Watch for b
 
 For a long launch, release the grapple at the bottom or during the first 40° of the climb. A two-note chime and gold sparks confirm a well-timed release on a fast, loaded swing. Near the speed limit you can still hear the chime even when the gold bars show little extra speed.
 
-The hook preserves motion across the cable. The first pull builds over 0.12 seconds. The next new anchor in the air gives up to 85% of a full pull. A fast pass needs less assistance. A wall jump restores one dash and keeps your current pull strength. Landing restores the full pull.
+The hook preserves motion across the cable. The first pull builds over 0.12 seconds. The next new anchor in the air gives up to 85% of a full pull. A fast pass needs less assistance. Landing restores the full pull.
 
 - The open corners mark the next anchor. A gold dot indicates an unused anchor. A smaller dot indicates a partial pull.
 - The closed diamond marks the attached hook. When the cable takes the load, the diamond turns gold and the two marks below the sight appear. A new anchor restores a spent air dash at this point.
@@ -275,7 +274,7 @@ The [roadmap](ROADMAP.md) covers the full game, how a run works and what each mi
 
 ### Available in Practice
 
-- Third-person camera, grappling, wall jumps, mantles, air dashes, and swing boosters.
+- Third-person camera, grappling, wall climbs, mantles, air dashes, and swing boosters.
 - Floating islands, four distance lanes, a cover bay, a hover drill, a timed traversal circuit, and four weapons with separate reloads and recoil.
 - Music, spatial effects, saved controls and settings, replay tools, and a benchmark.
 
@@ -292,7 +291,7 @@ See the [arena and HUD design guide](docs/arena-and-hud.md) for platform materia
 
 See the [movement and animation notes](docs/movement-and-animation.md) for the run cycle, diagonal movement, aiming transitions, and checks for future changes.
 
-See the [grapple and momentum notes](docs/grapple-and-momentum.md) for cable tension, air steering, wall jumps, mantles and anchor selection.
+See the [grapple and momentum notes](docs/grapple-and-momentum.md) for cable tension, air steering, mantles and anchor selection.
 
 ## Running the checks
 
@@ -360,7 +359,7 @@ Run `godot --headless --path godot --script res://tools/range_check.gd` to check
 
 ## Traversal & Combat
 
-This developer tool measures how a movement or combat change affects a full run: three swings, return fire, a wall jump and a landing. Record the scripted route before and after the change, then compare the numbers. It is separate from the Display menu benchmark, which measures frame rate. It uses the default movement and controls. It ignores saved settings. It fights one Tier 0 Warden. The Display menu benchmark runs against the Full Triad and has its own script, as does the short jump replay. Recordings and benchmark results from before December 22, 2026 used different enemies, so do not compare them with new ones.
+This developer tool measures how a movement or combat change affects a full run: three swings, return fire, a wall climb and a landing. Record the scripted route before and after the change, then compare the numbers. It is separate from the Display menu benchmark, which measures frame rate. It uses the default movement and controls. It ignores saved settings. It fights one Tier 0 Warden. The Display menu benchmark runs against the Full Triad and has its own script, as does the short jump replay. Recordings and benchmark results from before December 22, 2026 used different enemies, so do not compare them with new ones.
 
 Use Godot 4.8 with an imported project. Run these examples from the repository root. Give each recording a new output folder. Use 60, 120 or 240 FPS. Physics runs at 120 Hz.
 
@@ -374,14 +373,14 @@ godot --path godot --script res://tools/freestyle.gd -- standing 120 "$PWD/build
 godot --path godot --script res://tools/freestyle.gd -- fast 120 "$PWD/build/fast" phase-1
 ```
 
-- `route` starts at rest, runs to the gold line and attempts the three main arches. It fires back at the Warden, releases the cable and approaches the eastern pylon for a wall jump. Check `crossed_three_airborne`, `taut_ticks` and `jet_ticks` in the summary. The command exits with 1 if the route is incomplete.
+- `route` starts at rest, runs to the gold line and attempts the three main arches. It fires back at the Warden, releases the cable and approaches the eastern pylon for a wall climb. Check `crossed_three_airborne`, `taut_ticks` and `jet_ticks` in the summary. The command exits with 1 if the route is incomplete.
 - `standing` and `fast` approach the first arch from rest and from an air dash. Compare the catch points in `simulation.json` before comparing the runs. Each entry in `summary.catches` records the flight in physics ticks, speed across the cable before and after attachment, minimum length, speed at first tension and exit speed. Missing tension or exit data means the event did not occur.
 - `record` captures live input. Press Esc to save. Recording also ends on defeat or after two minutes. The route checkpoints refer to the main arches.
 - `replay` applies the recorded commands and aim on each tick. Use the same input file for all comparisons. Running `route` again would let the driver adjust its aim to the new physics.
 
 The output contains three files. `commands.json` stores the settings, build label and one row per tick with movement X/Y, action bits in header order, yaw, pitch, recoil, weapon slot and signed weapon steps. New recordings use format 4. Format 3 still loads. `simulation.json` stores motion, posture, cable, weapon and encounter data. Tick numbers start at zero. `frames.json` stores render intervals and percentiles in microseconds.
 
-In `simulation.json`, `dash_grounded` marks a dash that started on the deck. The `skim_gain` value gives the speed redirected along the wall in m/s.
+In `simulation.json`, `dash_grounded` marks a dash that started on the deck. `climbing` marks a wall climb.
 
 Each shot records hit counts and unrounded damage by target ID and location. The `applied` field gives the rounded amount sent to each target, including any overkill. The combat summary counts shots and pellets that hit the Warden, damage by location, dashes and grapple catches from wake-up until either combatant falls. Lateral time counts movement across the line to the Warden at 3 m/s or faster. Encounter time and total course time are separate.
 

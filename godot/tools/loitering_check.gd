@@ -108,7 +108,7 @@ func run_checks() -> void:
 			var face := space.intersect_ray(PhysicsRayQueryParameters3D.create(middle, middle + across * 4, 1))
 			expect(not face.is_empty() and face.normal.dot(across) < -0.99
 					and absf(middle.distance_to(face.position) - game.arena.CLIMB_GAP * 0.5) < 0.05,
-					"opposing kick face at %s" % str(middle))
+					"opposing climb face at %s" % str(middle))
 
 	# The bedrock is continuous even if an outer deck is missing. Check
 	# terrace height, the new boundary and all reinforcement pads separately.

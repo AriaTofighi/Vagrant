@@ -222,8 +222,8 @@ func hover_mount(at: Vector3) -> void:
 		_block(Vector3(side * .47, -.10, 0), Vector3(.10, .27, .81), BRASS, .02)
 	_bake("hover_mount")
 
-func kick_panels(body: StaticBody3D) -> void:
-	if not _place("kick_panels", body.transform):
+func wall_panels(body: StaticBody3D) -> void:
+	if not _place("wall_panels", body.transform):
 		return
 	# Recess the dark core behind both end caps. The side panels must also
 	# stop short of the caps because both share the same outer side plane.
@@ -240,7 +240,7 @@ func kick_panels(body: StaticBody3D) -> void:
 			_block(Vector3(side * .48, y + 1.38, 0), Vector3(.055, .11, PANEL_RUN - .09), LENS, .02)
 			_block(Vector3(0, y, side * (LENGTH - CAP_DEPTH) * .5), Vector3(1, 2.92, CAP_DEPTH), IVORY, .045)
 			_block(Vector3(0, y + 1.16, side * (LENGTH * .5 - .01)), Vector3(.68, .16, .04), BRASS, .012)
-	_bake("kick_panels")
+	_bake("wall_panels")
 
 func slide_frame(at: Vector3) -> void:
 	if not _place("slide_frame", Transform3D(Basis.IDENTITY, at)):
@@ -270,7 +270,7 @@ func suspended_socket(frame: Transform3D) -> void:
 	_bake("suspended_socket")
 
 func climb_wall(body: StaticBody3D, size: Vector3) -> void:
-	# The spacing follows the roughly 2.5 m gain per kick.
+	# A band every 2.5 m shows how far up a climb has got.
 	var key := "climb_%s" % size
 	if not _place(key, body.transform):
 		return

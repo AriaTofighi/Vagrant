@@ -30,7 +30,7 @@ PARTS = {
         "CONSTABLE0 CONSTABLE1", "BAILIFF0 BAILIFF1", "RUNNER0 RUNNER1", "WITNESS0 WITNESS1", "INFORMANT0 INFORMANT1",
         "SURVEYOR0 SURVEYOR1", "TURNKEY0 TURNKEY1", "MAGISTRATE0 MAGISTRATE1", "LOCKSMITH0 LOCKSMITH1"],
     "arena_run_check": ["offers seeds tricks momentum falloff weapon_lock passives", "air_attacks",
-        "triggers shots levels combos salvage", "top_levels dives grapple removed", "constable loss cleanup kicks"],
+        "triggers shots levels combos salvage", "top_levels dives grapple removed", "constable loss cleanup strikes"],
     "gun_check": ["offers rail runaway carbine_mods slug double shotgun_mods cleanup",
         "swarm party_line locator_mods sinkhole break_clause blaster_mods",
         "soak:Carbine", "soak:Shotgun", "soak:Locator", "soak:Blaster"],

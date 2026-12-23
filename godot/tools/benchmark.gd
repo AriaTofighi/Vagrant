@@ -96,7 +96,7 @@ func _init(arena: Practice) -> void:
 	game.motion.fall_gravity = 28.0
 	game.motion.jump = 12.0
 	game.motion.air_jump = 11.0
-	game.motion.wall_push = 0.0
+	game.motion.wall_slide_speed = 0.0
 	game.rebuild_encounter()
 	game.reset()
 	viewport = game.get_viewport().get_viewport_rid()

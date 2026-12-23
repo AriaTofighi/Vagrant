@@ -53,13 +53,12 @@ var _plan_at := 1
 var _keys_at := 1
 var _held_keys := Vector2.ZERO
 var _release_at := -1
-# Set for a trained pilot, which can also strike, kick machines and rest moves.
+# Set for a trained pilot, which can also strike and rest moves.
 var style: Style
 var _marked: Node3D
 var _strike_at := 0
 var _strike_start := -1
 var _next_strike := 0
-var _next_kick := 0
 var _next_dash := 0
 var _next_ground := 0
 var _float := true
@@ -333,6 +332,7 @@ func traverse(cmd: Command) -> void:
 			launch = tick
 			_swing_boosted = false
 			_release_at = -1
+	var climb := false
 	var jump := floor_now and (grounded >= skill.jump_at or danger or dodge or anchor != Vector3.ZERO)
 	var dash_window := grounded >= skill.dash_at and grounded < skill.dash_at + 4
 	if floor_now and dash_window and p.ground_dash_cooldown <= 0 and not p.low and tick >= _next_ground:
@@ -347,11 +347,8 @@ func traverse(cmd: Command) -> void:
 		cmd.slide_held = true
 		jump = false
 	if not floor_now and not swing and not p.mantling:
-		if (p.wall_distance > 0 or p.is_on_wall()) and tick - last_jump > 20:
-			jump = true
-		elif style and tick >= _next_kick and not cmd.hook and style.allows("kick") and p.kickable():
-			jump = true
-			_next_kick = tick + roundi(style.kick_rest * HZ)
+		if (p.climbing or p.wall_distance > 0) and p.climb_left > 0:
+			climb = true
 		elif can_dash() and not cmd.hook and (skill.reference or p.dash_time <= 0) \
 				and (dodge or (v.length() < (style.dash_below if style else 18.0) and tick - last_jump > 20)):
 			cmd.dash_pressed = true
@@ -374,7 +371,7 @@ func traverse(cmd: Command) -> void:
 	cmd.jump = jump and not cmd.hook and not cmd.dash_pressed and not p.low
 	if cmd.jump:
 		last_jump = tick
-	cmd.jump_held = tick - last_jump < 22
+	cmd.jump_held = climb or tick - last_jump < 22
 	# Hold the actual keys through part of a mouse sweep. A deliberate dash
 	# gets a fresh direction, even if the pilot has just changed keys.
 	if tick >= _keys_at or cmd.dash_pressed:
@@ -504,14 +501,11 @@ func act() -> Command:
 # A ban holds whatever the pilot wanted. A strike ban also switches the bracket
 # off, because any hook near a machine can take it. See pilot_run.gd.
 func _enforce(cmd: Command) -> void:
-	var airborne := not p.is_on_floor()
-	if cmd.dash_pressed and airborne:
+	if cmd.dash_pressed and not p.is_on_floor():
 		if style.allows("air_dash"):
 			_next_dash = tick + roundi(style.dash_rest * HZ)
 		else:
 			cmd.dash_pressed = false
-	if cmd.jump and airborne and not style.allows("kick"):
-		cmd.jump = false
 
 # Read the cards for a moment, then take one at random.
 func choose() -> Command:

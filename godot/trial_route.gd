@@ -46,7 +46,7 @@ func _ready() -> void:
 	_deck(112, -33, 22, 40)
 	_deck(108, 0, 30, 26)
 	_anchor(102, 17, -9)
-	# Two lanes back to the start. Carry a wall kick across the short cut.
+	# Two lanes back to the start. A wall runs beside the short cut.
 	_deck(75, 0, 36, 22)
 	_wall(Vector3(74, 0, 6), true)
 	_deck(33, 0, 36, 22)

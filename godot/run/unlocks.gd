@@ -11,7 +11,7 @@ const LOCKED := {
 	"blaster": ["Blaster", "Clear a Space."],
 	"adrenaline": ["Adrenaline", "Keep Momentum full for 8 seconds."],
 	"sonic_boom": ["Sonic Boom", "Reach 55 m/s."],
-	"wall_tax": ["Foot Traffic", "Kick off walls or machines four times before you land."],
+	"wall_tax": ["Foot Traffic", "Land four grapple strikes before you touch the ground."],
 	"aftershock": ["Aftershock", "Defeat five enemies within two seconds."],
 	"static_charge": ["Static Charge", "Reach a chain of five tricks."],
 	"thick_coat": ["Thick Coat", "Clear a Space without dropping below half health."],

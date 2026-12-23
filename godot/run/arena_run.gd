@@ -56,7 +56,7 @@ const SHIELD: Array[int] = [30, 50]
 # What the feats in unlocks.gd ask for.
 const FEAT_FULL := 8.0
 const FEAT_SPEED := 55.0
-const FEAT_KICKS := 4
+const FEAT_STRIKES := 4
 const FEAT_KILLS := 5
 const FEAT_KILL_TIME := 2.0
 const FEAT_CHAIN := 5
@@ -67,8 +67,8 @@ const RAM_DAMAGE := 160.0
 const RAM_REST := 0.5
 const REGEN := 3.0
 const DASH_TIME := 0.18
-const KICK_BLAST := 60.0
-const KICK_HOLD := 1.5
+const TRAFFIC_BLAST := 60.0
+const TRAFFIC_HOLD := 1.5
 const AIR_HEAL := 4
 const AIR_SECONDS := 3.0
 const DEATH_PULL := 40.0
@@ -81,7 +81,7 @@ const WIRE_REACH := 7.0
 const WIRE_GAP := 0.3
 const CHARGE_TIME := 5.0
 const CHARGE_SHARE := 0.6
-const MAX_KICKS := 5
+const MAX_TRAFFIC := 5
 # Effects set each other off, up to this many steps from the player's own
 # action, and within a budget of strikes per tick.
 const MAX_DEPTH := 4
@@ -108,7 +108,6 @@ const POOL_RADIUS := 4.5
 const LAUNCH_REACH := 7.0
 # Letting go at this speed counts as a swing for the upgrades that want one.
 const SWING_SPEED := 22.0
-const KICK_DAMAGE := 90.0
 # Scrap from a machine destroyed by hand.
 const HAND_SCRAP := 2
 
@@ -142,7 +141,7 @@ var contract: Contract
 # Unlocked by this run, for the results.
 var earned: Array[String] = []
 var _full_time := 0.0
-var _feat_kicks := 0
+var _feat_strikes := 0
 var _kill_times: Array[float] = []
 var _feat_clock := 0.0
 var _unhurt := true
@@ -171,8 +170,8 @@ var _shield_cooldown := 0.0
 # A timed release has doubled the next few shots.
 var whip := false
 var whip_shots := 0
-var kicks := 0
-var _kick_left := 0.0
+var traffic := 0
+var _traffic_left := 0.0
 var air_time := 0.0
 var hot_rounds := 0
 var _hot_kind := 0
@@ -198,7 +197,7 @@ var _marks: Dictionary[Enemy, int] = {}
 var _burning: Dictionary[Enemy, float] = {}
 var _links: Dictionary[Enemy, float] = {}
 # Darts in each enemy, and the time until they drop out.
-# The machine a grapple strike or a kick is landing on right now.
+# The machine a grapple strike is landing on right now.
 var _by_hand: Enemy
 var _fees: Dictionary[Enemy, Vector2] = {}
 var _pools: Array[Pool] = []
@@ -292,8 +291,8 @@ func begin() -> void:
 	_shield_cooldown = 0.0
 	whip = false
 	whip_shots = 0
-	kicks = 0
-	_kick_left = 0.0
+	traffic = 0
+	_traffic_left = 0.0
 	air_time = 0.0
 	hot_rounds = 0
 	_boom_left = 0.0
@@ -723,7 +722,7 @@ func after_move(diving: bool, dt: float) -> void:
 			_fuse(p.position + Vector3.UP * 0.4, 14.5, 150.0, 1, 0.16)
 			_fuse(p.position + Vector3.UP * 0.4, 19.0, 100.0, 1, 0.32)
 	_check_boom(dt)
-	_check_kicks(dt)
+	_check_strikes(dt)
 	_check_wire(dt)
 	_check_ram(dt)
 	_heal_over_time(dt)
@@ -789,10 +788,10 @@ func _check_feats(dt: float) -> void:
 	if p.velocity.length() >= FEAT_SPEED:
 		earn("sonic_boom")
 	if p.is_on_floor():
-		_feat_kicks = 0
-	elif p.jump_number == Walker.Jump.WALL:
-		_feat_kicks += 1
-		if _feat_kicks >= FEAT_KICKS:
+		_feat_strikes = 0
+	elif p.hook.struck:
+		_feat_strikes += 1
+		if _feat_strikes >= FEAT_STRIKES:
 			earn("wall_tax")
 	if chain >= FEAT_CHAIN:
 		earn("static_charge")
@@ -804,17 +803,17 @@ func _check_moves() -> void:
 	var p = game.player
 	if p.dash_started:
 		momentum.move(Momentum.GROUND_DASH_TIME if p.dash_grounded else Momentum.MOVE_TIME, false)
-	if p.hook.taut or p.hook.reeling or p.hook.struck or p.hook.timed_release or p.jump_number == Walker.Jump.WALL \
-			or p.skim_gain > 0.0 or p.slide_gain > 0.0 or (p.diving and p.dive_earned()) \
+	if p.hook.taut or p.hook.reeling or p.hook.struck or p.hook.timed_release \
+			or p.slide_gain > 0.0 or (p.diving and p.dive_earned()) \
 			or (p.sliding and p.velocity.length() > game.motion.sprint_speed + 0.5):
 		momentum.move()
 
-# Slingshots, wall skims and dive slides load the gun in your hands.
+# Grapple strikes, slingshots and dive slides load the gun in your hands.
 func _check_trick() -> void:
 	var p = game.player
 	if not p.tech_triggered():
 		return
-	var trick := "skim" if p.skim_gain > 0.0 else ("strike" if p.hook.struck else ("kick" if p.kicked else ("sling" if p.hook.timed_release else "dive")))
+	var trick := "strike" if p.hook.struck else ("sling" if p.hook.timed_release else "dive")
 	momentum.trick(trick != _trick)
 	# Repeating one trick still pays, but only a different one extends the chain.
 	if trick != _trick:
@@ -854,19 +853,12 @@ func hook_struck(enemy: Enemy, push: Vector3) -> void:
 		if enemy.hp <= 0 and build.level("right_of_entry") > 2:
 			game.weapon.load_rounds(1.0)
 
-# The player pushed off a machine. It is a small hit, and a trick.
-func kicked_off(enemy: Enemy) -> void:
-	_budget = STRIKES_PER_TICK
-	_by_hand = enemy
-	_deal(enemy, KICK_DAMAGE * (1.0 + momentum.damage_bonus()) * effect_power(), -game.player.push_normal, 0, true)
-	_by_hand = null
-
 func before_shot() -> void:
 	var p = game.player
 	var amount := 1.0 + momentum.damage_bonus()
 	if build.has("no_fixed_address"):
 		amount += build.pick("no_fixed_address", [0.6, 0.9]) * smoothstep(12.0, 38.0, p.velocity.length())
-	amount += build.pick("wall_tax", [0.25, 0.4]) * kicks
+	amount += build.pick("wall_tax", [0.25, 0.4]) * traffic
 	if build.has("air_miles"):
 		amount += build.pick("air_miles", [0.2, 0.35]) * minf(air_time, AIR_SECONDS)
 	if build.has("dead_air") and p.hovering:
@@ -914,8 +906,8 @@ func loaded() -> String:
 		parts.append("Trick shot ×%d" % hot_rounds)
 	if heat > 0.05:
 		parts.append("Fire rate ×%.1f" % (1.0 + heat))
-	if kicks > 0:
-		parts.append("Foot Traffic ×%d" % kicks)
+	if traffic > 0:
+		parts.append("Foot Traffic ×%d" % traffic)
 	if build.has("air_miles") and air_time > 0.5:
 		parts.append("Air Miles +%d%%" % roundi(100.0 * build.pick("air_miles", [0.2, 0.35]) * minf(air_time, AIR_SECONDS)))
 	return "   ".join(parts)
@@ -1121,23 +1113,22 @@ func _check_boom(dt: float) -> void:
 		blast(p.chest(), build.pick("sonic_boom", [9.0, 11.0]), build.pick("sonic_boom", [130, 210]))
 	_was_fast = fast
 
-func _check_kicks(dt: float) -> void:
+func _check_strikes(dt: float) -> void:
 	var p = game.player
 	if not p.is_on_floor():
-		_kick_left = KICK_HOLD
-	elif kicks > 0:
-		_kick_left -= dt
+		_traffic_left = TRAFFIC_HOLD
+	elif traffic > 0:
+		_traffic_left -= dt
 		if build.level("wall_tax") > 2 and p.landing_speed > 0.0:
-			blast(p.position + Vector3.UP * 0.4, 7.0 + kicks, KICK_BLAST * kicks)
-			_kick_left = 0.0
-		if _kick_left <= 0.0:
-			kicks = 0
-	# Pushing off a wall, a machine or the end of a grapple are all one thing.
-	if p.jump_number != Walker.Jump.WALL and not p.hook.struck:
+			blast(p.position + Vector3.UP * 0.4, 7.0 + traffic, TRAFFIC_BLAST * traffic)
+			_traffic_left = 0.0
+		if _traffic_left <= 0.0:
+			traffic = 0
+	if not p.hook.struck:
 		return
 	_knock()
 	if build.has("wall_tax"):
-		kicks = mini(MAX_KICKS, kicks + 1)
+		traffic = mini(MAX_TRAFFIC, traffic + 1)
 	if build.has("rebound"):
 		var from: Vector3 = p.chest()
 		var shocked := nearest(from, 18.0, 3, [])

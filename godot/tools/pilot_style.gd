@@ -11,14 +11,13 @@ const GENES := {
 	"swing_rest": [1.0, 0.3, 5.0], # Multiplies the time between swings.
 	"strike_rest": [3.0, 0.2, 12.0], # Between grapples into machines.
 	"strike_reach": [35.0, 5.0, 47.0], # Longest strike, in metres.
-	"kick_rest": [1.0, 0.2, 8.0], # Between kicks off machines.
 	"dash_rest": [1.0, 0.2, 12.0], # Between air dashes.
 	"dash_below": [18.0, 0.0, 45.0], # Dash in the air to recover this speed.
 	"ground_rest": [0.0, 0.0, 6.0], # Between dashes along the ground.
 	"hover": [0.8, 0.0, 1.0], # Share of jumps that hover.
 }
 # Moves a run can go without. The driver enforces these, not the pilot.
-const BANS := ["air_dash", "strike", "kick"]
+const BANS := ["air_dash", "strike"]
 
 var distance: float
 var approach: float
@@ -26,7 +25,6 @@ var caution: float
 var swing_rest: float
 var strike_rest: float
 var strike_reach: float
-var kick_rest: float
 var dash_rest: float
 var dash_below: float
 var ground_rest: float

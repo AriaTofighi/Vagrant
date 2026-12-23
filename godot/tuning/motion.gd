@@ -20,7 +20,7 @@ extends Resource
 @export_range(0.0, 1.0, 0.01) var dash_side_carry := 0.88
 @export var dash_duration := 0.17
 @export var ground_dash_cooldown := 0.85
-# Seconds before the ground can give an air dash back. Grapples and kicks give it
+# Seconds before the ground can give an air dash back. Grapples give it
 # back at once. Runs set this, so dashing alone does not carry a fight.
 @export var air_dash_rest := 0.0
 @export var dash_lift := 2.4
@@ -34,9 +34,11 @@ extends Resource
 @export var jump := 14.73
 # The scripted benchmark supplies its original second jump to keep the route stable.
 var air_jump := 0.0
-@export var wall_push := 13.3
 @export var wall_slide_speed := 4.5
 @export var wall_brake := 125.0
+# Hold jump into a wall to run up it. Landing or a new anchor allows another.
+@export var climb_speed := 9.0
+@export var climb_time := 0.5
 @export var grace := 0.09
 @export var buffer := 0.11
 
