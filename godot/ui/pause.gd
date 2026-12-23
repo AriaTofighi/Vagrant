@@ -30,12 +30,13 @@ const HINTS := {
 	"invert": "Move the mouse up to look down.",
 	"fov": "Measured across a 16:9 screen.",
 	"speed_fov": "Widens the view as you go faster.",
+	"shake": "How hard explosions, kills and damage shake the picture. Your aim never moves.",
+	"hit_pause": "Holds an enemy’s pose for an instant when you hit it.",
 	"bank": "How far the camera leans on swings and wall skims.",
 	"distance": "How far the camera sits behind you.",
 	"shoulder": "Moves the camera left or right of center.",
 	"toggle_hook": "Press once to grapple and again to release.",
-	"toggle_hover": "Press once to hover and again to stop.",
-	"toggle_zoom": "Press once to zoom and again to stop.",
+	"toggle_hover": "Press once to hover and again to drop. Landing also ends it.",
 	"auto_hop": "Hold Jump to keep hopping as you land.",
 	"display_mode": "Applies when you close settings.",
 	"resolution": "Used in windowed mode. Applies when you close settings.",
@@ -48,8 +49,8 @@ const HINTS := {
 }
 const KEY_HINT := "Select a control, then press a key or mouse button. A key already in use swaps places."
 const KEY_GROUPS := {
-	"Movement": ["Forward", "Back", "Left", "Right", "Jump", "Dodge", "Slide", "Hover", "Hook", "Walk"],
-	"Weapons": ["Fire", "Zoom", "Reload", "Carbine", "Shotgun", "Locator", "Blaster", "Previous", "Cycle up", "Cycle down"],
+	"Movement": ["Forward", "Back", "Left", "Right", "Jump", "Dodge", "Slide", "Hook", "Hover", "Walk"],
+	"Weapons": ["Fire", "Reload", "Carbine", "Shotgun", "Locator", "Blaster", "Previous", "Cycle up", "Cycle down"],
 	"General": ["Reset", "Diagnostics"],
 }
 const KEY_NAMES := {
@@ -71,12 +72,16 @@ var show_ghost := true
 var show_speed := false
 var enemy_attacks := true
 var taunts := true
-const OPTIONS := ["show_ghost", "show_speed", "enemy_attacks", "taunts", "immortal", "unlimited", "unlimited_hover", "instant_respawn", "practice_encounter",
+var hit_pause := true
+# Chosen on the Solo screen.
+enum SoloFormat { HUNT, WAVES }
+var solo_format := SoloFormat.HUNT
+const OPTIONS := ["show_ghost", "show_speed", "enemy_attacks", "taunts", "hit_pause", "solo_format", "immortal", "unlimited", "unlimited_hover", "instant_respawn", "practice_encounter",
 	"practice_tier", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale"]
 const AUDIO := ["Master", "Hitmarkers", "Weapons", "Impacts", "Movement", "Enemies", "Ambience", "Music"]
 const AUDIO_KEYS := ["master", "hitmarkers", "weapons", "impacts", "movement", "enemies", "ambience", "music"]
 const SETTINGS := ["distance", "shoulder",
-	"sensitivity", "invert", "fov", "speed_fov", "bank"]
+	"sensitivity", "invert", "fov", "speed_fov", "bank", "shake"]
 signal resume
 signal main_menu_requested
 signal benchmark_requested
@@ -173,6 +178,7 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	for key: String in OPTIONS:
 		restore(self, "options", key)
 	practice_encounter = clampi(int(practice_encounter), 0, Squads.SQUADS.size() - 1)
+	solo_format = clampi(int(solo_format), 0, 1) as SoloFormat
 	practice_tier = clampi(int(practice_tier), 0, DifficultyProfile.MAX_TIER)
 	var saved_mode := SAVED_MODE_IDS.find(config.get_value("options", "practice_mode", 0))
 	practice_mode = maxi(0, saved_mode) as PracticeMode
@@ -282,6 +288,8 @@ func _build_camera(camera: VBoxContainer) -> void:
 	slider(camera, "Field of view", tune, "fov", 65, 110, 1, "%d°")
 	slider(camera, "Speed effect", tune, "speed_fov", 0, 12, 1, "+%d°")
 	slider(camera, "Camera lean", tune, "bank", 0, 4, 0.5, "%.1f°")
+	slider(camera, "Camera shake", tune, "shake", 0, 1, 0.05, "%d%%", 100.0)
+	check(camera, "Hit pause", self, "hit_pause")
 	slider(camera, "Camera distance", tune, "distance", 2.5, 7, 0.1, "%.1f m")
 	slider(camera, "Shoulder offset", tune, "shoulder", -1.5, 1.5, 0.05, "%.2f m")
 
@@ -289,7 +297,6 @@ func _build_controls(keys: VBoxContainer) -> void:
 	section(keys, "Hold or toggle")
 	check(keys, "Toggle grapple", controls, "toggle_hook")
 	check(keys, "Toggle hover", controls, "toggle_hover")
-	check(keys, "Toggle zoom", controls, "toggle_zoom")
 	check(keys, "Automatic hopping", controls, "auto_hop")
 	for group: String in KEY_GROUPS:
 		section(keys, group)

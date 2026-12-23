@@ -4,8 +4,8 @@ const Command = preload("res://player/command.gd")
 # Negative codes denote mouse buttons. Each input has a single owner.
 const DEFAULTS := {
 	"Forward": KEY_W, "Back": KEY_S, "Left": KEY_A, "Right": KEY_D,
-	"Jump": KEY_SPACE, "Walk": KEY_C, "Dodge": KEY_SHIFT, "Slide": KEY_CTRL, "Hover": KEY_ALT,
-	"Hook": -MOUSE_BUTTON_RIGHT, "Zoom": KEY_F, "Fire": -MOUSE_BUTTON_LEFT, "Reload": KEY_R,
+	"Jump": KEY_SPACE, "Walk": KEY_C, "Dodge": KEY_SHIFT, "Slide": KEY_CTRL,
+	"Hook": -MOUSE_BUTTON_RIGHT, "Hover": KEY_F, "Fire": -MOUSE_BUTTON_LEFT, "Reload": KEY_R,
 	"Previous": KEY_Q, "Carbine": KEY_1, "Shotgun": KEY_2, "Locator": KEY_3, "Blaster": KEY_4,
 	"Cycle up": -MOUSE_BUTTON_WHEEL_UP, "Cycle down": -MOUSE_BUTTON_WHEEL_DOWN,
 	"Reset": KEY_T, "Diagnostics": KEY_F3
@@ -13,16 +13,14 @@ const DEFAULTS := {
 const SLOTS := ["Carbine", "Shotgun", "Locator", "Blaster"]
 const WHEEL_ACTIONS := ["Previous", "Carbine", "Shotgun", "Locator", "Blaster", "Cycle up", "Cycle down",
 	"Dodge", "Reload", "Reset", "Diagnostics"]
-const OPTIONS := ["toggle_hook", "toggle_zoom", "toggle_hover", "auto_hop"]
+const OPTIONS := ["toggle_hook", "toggle_hover", "auto_hop"]
 var bindings := DEFAULTS.duplicate()
 var toggle_hook := false
-var toggle_zoom := true
 var toggle_hover := false
 var auto_hop := false
 var held := {}
 var edges := {}
 var _hook_on := false
-var _zoom_on := false
 var _hover_on := false
 var _slot := 0
 var _steps := 0
@@ -35,6 +33,9 @@ func restore_bindings(config: ConfigFile) -> void:
 		for action: String in DEFAULTS:
 			if config.has_section_key("keys_v2", action):
 				saved[action] = config.get_value("keys_v2", action)
+		# Hover took over the key that used to aim.
+		if not saved.has("Hover") and config.has_section_key("keys_v2", "Zoom"):
+			saved["Hover"] = config.get_value("keys_v2", "Zoom")
 	elif config.has_section("keys"):
 		# The previous version wrote every default to disk. Migrate only edits.
 		var old := {"Sprint": KEY_SHIFT, "Ground roll": KEY_C, "Dive": KEY_CTRL,
@@ -45,7 +46,7 @@ func restore_bindings(config: ConfigFile) -> void:
 				continue
 			if key == "Slide" and code == KEY_SHIFT:
 				continue
-			var action: String = {"Sprint": "Dodge", "Ground roll": "Dodge", "Dive": "Slide"}.get(key, key)
+			var action: String = {"Sprint": "Dodge", "Ground roll": "Dodge", "Dive": "Slide", "Zoom": "Hover"}.get(key, key)
 			if DEFAULTS.has(action) and (key != "Ground roll" or not saved.has(action)):
 				saved[action] = code
 	# Reserve custom codes before assigning the remaining defaults. A new action
@@ -152,16 +153,13 @@ func snapshot() -> Command:
 	cmd.slide_held = held.has("Slide")
 	if toggle_hook and int(edges.get("Hook", 0)) % 2 == 1:
 		_hook_on = not _hook_on
-	if toggle_zoom and int(edges.get("Zoom", 0)) % 2 == 1:
-		_zoom_on = not _zoom_on
 	if toggle_hover and int(edges.get("Hover", 0)) % 2 == 1:
 		_hover_on = not _hover_on
 	cmd.hook_pressed = edges.has("Hook") and (not toggle_hook or _hook_on)
 	cmd.hook = _hook_on if toggle_hook else held.has("Hook") or cmd.hook_pressed
-	cmd.hover_pressed = edges.has("Hover") and (not toggle_hover or _hover_on)
-	cmd.hover = _hover_on if toggle_hover else held.has("Hover") or cmd.hover_pressed
-	cmd.zoom = _zoom_on if toggle_zoom else held.has("Zoom")
-	cmd.sprint = not cmd.walk and not cmd.zoom and cmd.move.y < 0 and -cmd.move.y >= absf(cmd.move.x)
+	cmd.hover = _hover_on if toggle_hover else held.has("Hover")
+	cmd.hover_pressed = edges.has("Hover") and cmd.hover
+	cmd.sprint = not cmd.walk and cmd.move.y < 0 and -cmd.move.y >= absf(cmd.move.x)
 	cmd.fire_pressed = edges.has("Fire")
 	cmd.fire = held.has("Fire") or cmd.fire_pressed
 	cmd.reload_pressed = edges.has("Reload")
@@ -177,6 +175,7 @@ func cancel_hook() -> void:
 	held.erase("Hook")
 	edges.erase("Hook")
 
+# Ends a toggled hover. A held key is left alone.
 func cancel_hover() -> void:
 	_hover_on = false
 
@@ -184,7 +183,6 @@ func clear() -> void:
 	held.clear()
 	edges.clear()
 	_hook_on = false
-	_zoom_on = false
 	_hover_on = false
 	_slot = 0
 	_steps = 0

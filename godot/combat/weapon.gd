@@ -17,13 +17,13 @@ const BOLT_OPEN := .36
 const BOLT_CLOSED := .67
 const CYCLE := 0.72
 const SPREAD := tan(deg_to_rad(4.0))
-const PELLET_DAMAGE := 17
+const PELLET_DAMAGE := 20
 const FULL_RANGE := 15.0
 const FAR_RANGE := 32.0
 const FAR_SCALE := .20
-# Loitering weakens distant carbine fire. Free Practice keeps it flat.
-const CARBINE_FULL_RANGE := 35.0
-const CARBINE_FAR_RANGE := 80.0
+# Loitering weakens carbine fire from beyond the shotgun's reach. Free Practice keeps it flat.
+const CARBINE_FULL_RANGE := 38.0
+const CARBINE_FAR_RANGE := 72.0
 const CARBINE_FAR_SCALE := .40
 # The Locator trades damage for darts that steer themselves. See combat/rounds.gd.
 const LOCATOR_DAMAGE := 13.0
@@ -37,10 +37,10 @@ const BLASTER_CYCLE := .62
 const BLAST_RADIUS := 5.5
 const BLAST_EDGE := .45
 const CAPACITY: Array[int] = [30, 6, 40, 8]
-const MAG_TIME := 1.5
-const SHELL_TIME := .52
+const MAG_TIME := 1.25
+const SHELL_TIME := .42
 const TILT_TIME := .20
-const FINISH_TIME := .68
+const FINISH_TIME := .58
 const FIRE_BUFFER := .125
 const SWITCH_TIME := .20
 
@@ -97,6 +97,8 @@ var haste := 1.0
 var handling := 1.0
 var damage_scale := 1.0
 var carbine_falloff := false
+# A run keeps the weapon it started with.
+var locked := false
 var _magazines: Array[int] = CAPACITY.duplicate()
 var unlimited := false:
 	set(enabled):
@@ -220,6 +222,8 @@ func reset(initial: Kind = Kind.CARBINE) -> void:
 
 # Manual selection wins over a pad entered on the same tick.
 func _select_weapon(cmd: Command, entered_pad: int, dt: float) -> void:
+	if locked:
+		return
 	var next := kind
 	if cmd.weapon_slot > 0:
 		next = clampi(cmd.weapon_slot - 1, 0, Kind.size() - 1) as Kind
@@ -339,7 +343,8 @@ func trace(space: PhysicsDirectSpaceState3D, eye: Vector3, view: Transform3D, of
 	# In particular, a view ray that clears a ledge must stay a miss.
 	if impact.aimed_at and not eye.is_equal_approx(view.origin) and not eye.is_equal_approx(impact.point):
 		var cover := Kit.ray(space, eye, impact.point, COVER)
-		if not cover.is_empty():
+		# A breakable block is its own cover. Hitting its face is not a miss.
+		if not cover.is_empty() and target_of(cover) != impact.aimed_at:
 			impact.point = cover.position
 			impact.normal = cover.normal
 			impact.hit = true

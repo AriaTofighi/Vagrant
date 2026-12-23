@@ -410,7 +410,7 @@ func act() -> Command:
 		var at := spot(focus)
 		var d := p.position.distance_to(at)
 		var miss := look(at, focus.velocity - p.velocity, not blocked)
-		if tick - last_swap > 96 and not w.switching:
+		if not w.locked and tick - last_swap > 96 and not w.switching:
 			if not shotgun and d < 13 and not w.reloading and w.shells > 0:
 				cmd.weapon_slot = 2
 			elif shotgun and d > 18 and not w.reloading:
@@ -423,10 +423,10 @@ func act() -> Command:
 	else:
 		look(_search(), Vector3.ZERO, false)
 		cmd.reload_pressed = w.ammo < w.capacity
-	if shotgun and w.ammo == 0 and pressure >= 3 and not w.switching:
+	if not w.locked and shotgun and w.ammo == 0 and pressure >= 3 and not w.switching:
 		cmd.weapon_slot = 1
 		last_swap = tick
-	if not focus and not shotgun and w.shells <= 2 and w.ammo >= 12 and not w.switching:
+	if not w.locked and not focus and not shotgun and w.shells <= 2 and w.ammo >= 12 and not w.switching:
 		cmd.weapon_slot = 2
 	if shotgun and w.ammo == 0:
 		cmd.fire = false

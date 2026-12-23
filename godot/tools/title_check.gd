@@ -61,6 +61,11 @@ func navigation() -> void:
 	expect(str(opened) == "[2, 0, 1]", "each row starts its mode %s" % str(opened))
 	home._modes[2].pressed.emit()
 	expect(not home.choosing_mode and home._selected == home._main[1], "Back returns to Practice")
+	game.home = home
+	for choice in 2:
+		home.format.select(choice)
+		game.apply_solo_choices()
+		expect(game.hunting == (choice == 0) and game.menu.solo_format == choice, "Solo starts the chosen run")
 	home.show_main(true)
 	expect(home._selected == home._main[2], "closing settings returns to Settings")
 	await process_frame

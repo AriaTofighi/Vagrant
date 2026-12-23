@@ -8,11 +8,25 @@ const EncounterDirector = preload("res://combat/director.gd")
 const Hazards = preload("res://combat/hazards.gd")
 const GRAVITY := 28.0
 
+# A hit worth this share of full health stops the machine for a moment.
+const STAGGER_SHARE := 0.20
+const STAGGER_TIME := 0.17
+const STAGGER_REST := 1.1
+const PUSH_SPEED := 24.0
+
 signal incoming(victim: Walker, amount: int)
+# An Agent crossed half health.
+signal enraged_changed
 
 # Set by the enemy catalog.
 var archetype := ""
 var flying := false
+var agent := false
+# Attacks an Agent has gained from the ones that fell before it.
+var gains := 0
+var enraged := false
+# Stands idle until something damages it or wakes it.
+var dormant := false
 var base_hp := 1000
 var difficulty: DifficultyProfile
 var director: EncounterDirector
@@ -37,6 +51,16 @@ var diagonal_limit := INF
 var chase_clearance := .45
 var _torso: CollisionShape3D
 var _tagged := false
+var _shove := Vector3.ZERO
+var _last_push := Vector3.ZERO
+var _stagger := 0.0
+var _stagger_rest := 0.0
+# Display only. The simulation always sees the live pose.
+var _frozen := 0
+var _pose_parts: Array[Node3D] = []
+var _skeletons: Array[Skeleton3D] = []
+var _live: Array[Transform3D] = []
+var _held: Array[Transform3D] = []
 var _step_distance := 0.0
 var _turn_angle := 0.0
 var _flash_parts: Array[MeshInstance3D] = []
@@ -64,6 +88,8 @@ func scaled_damage(base: int) -> int:
 	return roundi(base * (difficulty.damage_scale if difficulty else 1.0))
 
 func reset() -> void:
+	_thaw()
+	_frozen = 0
 	position = home
 	velocity = Vector3.ZERO
 	collision_layer = 2
@@ -75,6 +101,12 @@ func reset() -> void:
 	_flash = 0.0
 	_tagged = false
 	_damage_log.clear()
+	_shove = Vector3.ZERO
+	_last_push = Vector3.ZERO
+	_stagger = 0.0
+	_stagger_rest = 0.0
+	gains = 0
+	enraged = false
 	threat_label = ""
 	threat_urgent = false
 	current_target = null
@@ -89,9 +121,13 @@ func damage(amount: int) -> bool:
 	if hp <= 0:
 		return false
 	awake = true
+	dormant = false
 	hp = maxi(0, hp - amount)
 	_damage_log.append(Vector2(elapsed, amount))
 	if hp > 0:
+		if agent and not enraged and hp * 2 <= maximum:
+			enraged = true
+			enraged_changed.emit()
 		return false
 	collision_layer = 0
 	core.collision_layer = 0
@@ -103,6 +139,22 @@ func damage(amount: int) -> bool:
 	hide()
 	defeated.emit()
 	return true
+
+# Knock the machine back along a hit. Heavy hits also stagger it. Agents are
+# too large for either, but still remember which way to fall.
+func shove(direction: Vector3, amount: float) -> void:
+	var share := clampf(amount / maximum, 0.0, 1.0)
+	_last_push = direction * lerpf(4.0, PUSH_SPEED, sqrt(share))
+	if hp <= 0 or agent:
+		return
+	var push := direction if flying else direction.slide(Vector3.UP)
+	_shove = (_shove + push * PUSH_SPEED * sqrt(share) * (1.0 if is_fodder else 0.45)).limit_length(PUSH_SPEED)
+	if share >= STAGGER_SHARE and _stagger_rest <= 0.0:
+		_stagger = STAGGER_TIME
+		_stagger_rest = STAGGER_REST
+
+func grade() -> int:
+	return Effects.Wreckage.Grade.AGENT if agent else (Effects.Wreckage.Grade.LIGHT if is_fodder else Effects.Wreckage.Grade.HEAVY)
 
 func damage_in_last(seconds: float) -> int:
 	var total := 0
@@ -119,7 +171,7 @@ func present_hit(weak: bool, lethal: bool, fx: Effects) -> void:
 		part.material_overlay = Kit.material(Kit.WHITE, 2.0) if weak else _flash_paint
 	if lethal:
 		fx.audio.spatial("breakup", position, -11)
-		fx.burst(position + Vector3.UP * marker_height * 0.5, Vector3.ZERO, Kit.GOLD, 35)
+		fx.wreckage.wreck(shell, marker_height, _last_push, grade())
 
 func update_flash(dt: float) -> void:
 	if _flash <= 0:
@@ -128,6 +180,26 @@ func update_flash(dt: float) -> void:
 	if _flash <= 0:
 		for part in _flash_parts + _core_parts:
 			part.material_overlay = null
+
+# A flat warning ring that follows the ground under an attack.
+func ground_ring() -> MeshInstance3D:
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.94
+	ring.outer_radius = 1.0
+	ring.rings = 40
+	ring.ring_segments = 6
+	var part := MeshInstance3D.new()
+	part.mesh = ring
+	part.material_override = Kit.material(Kit.CORAL, 2.6)
+	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	part.top_level = true
+	part.hide()
+	add_child(part)
+	return part
+
+func place_ring(part: MeshInstance3D, at: Vector3, radius: float) -> void:
+	part.global_transform = Transform3D(Basis.from_scale(Vector3(radius, 1.0, radius)), at + Vector3.UP * 0.12)
+	part.show()
 
 func pick_target(players: Array[Walker]) -> Walker:
 	current_target = director.pick_target(self, players) if director else closest(players)
@@ -222,12 +294,68 @@ func chase_point(start: Vector3, goal: Vector3) -> Vector3:
 				waypoint = corner
 	return waypoint
 
+# Hold the rig's pose for a few ticks so a hit lands. The machine keeps moving
+# and thinking underneath, so this cannot stun it or change a recording.
+func freeze(ticks: int) -> void:
+	if hp <= 0:
+		return
+	if _pose_parts.is_empty():
+		_pose_parts.append(shell)
+		for part: Node3D in shell.find_children("*", "Node3D", true, false):
+			# Bones carry their attachments, so hold the bones instead.
+			if part is Skeleton3D:
+				_skeletons.append(part)
+			if not part is BoneAttachment3D:
+				_pose_parts.append(part)
+	if _frozen == 0:
+		_held = _pose_now()
+		_live = _held.duplicate()
+	_frozen = maxi(_frozen, ticks)
+
+func _pose_now() -> Array[Transform3D]:
+	var pose: Array[Transform3D] = []
+	for part in _pose_parts:
+		pose.append(part.transform)
+	for rig in _skeletons:
+		for bone in rig.get_bone_count():
+			pose.append(rig.get_bone_pose(bone))
+	return pose
+
+func _set_pose(pose: Array[Transform3D]) -> void:
+	for i in _pose_parts.size():
+		_pose_parts[i].transform = pose[i]
+	var next := _pose_parts.size()
+	for rig in _skeletons:
+		for bone in rig.get_bone_count():
+			rig.set_bone_pose(bone, pose[next])
+			next += 1
+
+func _thaw() -> void:
+	if _frozen > 0:
+		_set_pose(_live)
+
 func tick(dt: float, players: Array[Walker], fx: Effects, peaceful: bool) -> void:
+	_thaw()
+	_advance(dt, players, fx, peaceful)
+	if _frozen > 0:
+		_frozen -= 1
+		if _frozen > 0 and hp > 0:
+			_live = _pose_now()
+			_set_pose(_held)
+
+func _advance(dt: float, players: Array[Walker], fx: Effects, peaceful: bool) -> void:
 	if hp == 0:
 		return
 	elapsed += dt
 	update_flash(dt)
-	if peaceful:
+	if peaceful or dormant:
+		return
+	_stagger_rest = maxf(0.0, _stagger_rest - dt)
+	if _shove.length_squared() > 0.04:
+		move_and_collide(_shove * dt)
+		_shove *= exp(-9.0 * dt)
+	if _stagger > 0.0:
+		_stagger -= dt
 		return
 	var victim := pick_target(players)
 	if not victim:

@@ -197,7 +197,7 @@ static func center(target: Target) -> Vector3:
 		return enemy.position + (Vector3.ZERO if enemy.flying else Vector3.UP * enemy.marker_height * .42)
 	return target.global_position + Vector3.UP * (Plate.HEIGHT if target is Plate else 1.2)
 
-# Walls are never sought.
+# Walls are never sought, and a sleeping Agent has to be aimed at.
 static func _alive(target: Target) -> bool:
 	return is_instance_valid(target) and target.is_inside_tree() and target.hp > 0 and target.collision_layer != 0
 
@@ -216,6 +216,8 @@ func seek(item: Round, targets: Array[Target], space: PhysicsDirectSpaceState3D)
 		if not _seekable(target):
 			continue
 		var sighted := target.get_instance_id() == item.sighted
+		if not sighted and target is Enemy and (target as Enemy).dormant:
+			continue
 		var offset := center(target) - item.position
 		var angle := heading.angle_to(offset)
 		if angle > SEEK_CONE or offset.length() > SEEK_RANGE:

@@ -243,7 +243,7 @@ func drive(now: int, cam: Camera, w: Weapon, cmd: Command, turn: Vector2, search
 		var rate := Vector2(-relative.dot(cam.aim.x) / flat, relative.dot(cam.aim.y) / d)
 		desired = _sweep(now, error, rate.limit_length(5.0), w.kind == Weapon.Kind.SHOTGUN)
 		var reach := cam.eye.distance_to(target)
-		if now >= _swap_at and not w.switching:
+		if not w.locked and now >= _swap_at and not w.switching:
 			if w.kind == Weapon.Kind.CARBINE and reach < 13 and w.shells > 0 and not w.reloading:
 				cmd.weapon_slot = 2
 			elif w.kind == Weapon.Kind.SHOTGUN and reach > 18 and not w.reloading:

@@ -10,7 +10,7 @@ const Landlord = preload("res://run/landlord.gd")
 const Enemy = preload("res://combat/enemy.gd")
 const Command = preload("res://player/command.gd")
 const FOLDER := "res://combat/enemies/"
-const FIELDS := ["script", "drop_time", "flying", "heavy", "agent", "arena_hp"]
+const FIELDS := ["script", "drop_time", "flying", "heavy", "agent", "arena_hp", "hunt_hp", "title", "gains"]
 const DT := 1.0 / 120.0
 var game: Practice
 var failed := false
@@ -65,6 +65,9 @@ func check_lists() -> void:
 		listed.append(entry.script.resource_path)
 		check(Catalog.drop_time(id) > 0.0, id + " has a drop time")
 		check(Landlord.KILLED_BY.has(id), id + " has a Landlord line in KILLED_BY")
+		if Catalog.is_agent(id):
+			check(entry.has("title") and Catalog.hunt_hp(id) > 0, id + " has a name and hunt health")
+			check(entry.get("gains", []).size() == 2, id + " can gain two attacks")
 		for field: String in entry:
 			check(FIELDS.has(field), "%s: unknown field %s" % [id, field])
 	for file in ResourceLoader.list_directory(FOLDER):

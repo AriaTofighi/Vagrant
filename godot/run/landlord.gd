@@ -36,13 +36,27 @@ const LINES := {
 		"Constable, there's someone loitering.",
 		"I didn't want to involve the Constable. That's a lie.",
 	],
+	"agent": [
+		"That's coming out of your deposit.",
+		"Do you know how long they had worked here?",
+		"The others heard that, by the way. They're taking notes.",
+	],
+	"last_agent": [
+		"Go on, then. They've been practising.",
+		"One left. The good one, as it happens.",
+	],
+	"caught": [
+		"There. Standing. That's the offence.",
+		"Move along, or be moved along.",
+		"Is this your spot now? Is that what this is?",
+	],
 	"enraged": [
 		"They haven't had to run in years. Look what you've done.",
 		"Now you've made it personal. And expensive.",
 	],
 	"win": [
 		"Fine. Stay. The rent just went up.",
-		"That was one Constable. I have a drawer full of them.",
+		"I have a drawer full of those, you know.",
 	],
 	"death": [
 		"Vacant again. Lovely.",
@@ -58,6 +72,8 @@ const KILLED_BY := {
 	"KESTREL": "Back already? Try not standing in the red light.",
 	"WARDEN": "Back already? The big slow one sends its regards.",
 	"CONSTABLE": "Back already? The Constable kept your shoes.",
+	"WITNESS": "Back already? There was a witness, you know.",
+	"TURNKEY": "Back already? The Turnkey has a room ready.",
 }
 const HAS_BUILD := {
 	"dead_air": "You float a lot for someone with nowhere to go.",

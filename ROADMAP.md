@@ -35,11 +35,11 @@ The first six Agents, two for each enemy type:
 
 | Agent (working name) | Based on | Starts with | Can gain |
 | --- | --- | --- | --- |
-| **The Constable** | Strider | A long, marked charge | A second charge straight after the first |
+| **The Constable** | Strider | A long, marked charge, a stomp and a fan of bolts. A second charge below half health | A shockwave after each charge, then a burst in every direction |
 | **The Runner** | Strider | Leaps between islands to cut you off | A shockwave on landing |
-| **The Witness** | Kestrel | A sniper beam that locks, then fires | A second beam from a decoy |
+| **The Witness** | Kestrel | A sniper beam that locks, then fires, with bolts and mortars between | A second beam from a decoy, then beams that burn the ground |
 | **The Informant** | Kestrel | Marks you so other enemies aim better | Calls in Weavers |
-| **The Turnkey** | Warden | Ground waves from behind a shield | A ring of fire that closes off the floor |
+| **The Turnkey** | Warden | Ground waves, bolt rings and mortars from behind a shield | A ring of fire that closes off the floor, then a mortar barrage |
 | **The Magistrate** | Warden | Mortars that predict where you will land | A barrage that follows your path |
 
 ### Upgrades
@@ -56,7 +56,7 @@ Your build grows in two ways. By the time you reach the Landlord, you have **17 
 
 Neither kind gives a flat damage bonus such as "+10% damage".
 
-The first ten upgrades to build and test (proposal):
+The first ten upgrades. [build.gd](godot/run/build.gd) holds all 21 as built. Chain Reaction now makes enemies explode when they die:
 
 | Upgrade (working name) | Effect |
 | --- | --- |
@@ -77,7 +77,7 @@ The first eight pieces of salvage (proposal):
 | --- | --- |
 | **Long Line** | The grapple reaches further. |
 | **Deep Pockets** | Both weapons hold more rounds. |
-| **Quick Hands** | Reload and swap weapons faster. |
+| **Quick Hands** | Reload faster. |
 | **Spare Tank** | Hover lasts longer. |
 | **Greased Soles** | Slides hold their speed for longer. |
 | **Fresh Legs** | The ground dash recharges faster. |
@@ -125,6 +125,7 @@ Each milestone ends with something playable. Move on when its question has a goo
 
 **Does moving and shooting feel great?**
 
+- [x] Hover on its own key, with no zoom
 - [x] Grapple, dash, slide, dive, hover, wall skims and mantles
 - [x] Carbine, shotgun, Locator and Blaster
 - [x] Skitterer, Weaver, Strider, Kestrel and Warden
@@ -148,15 +149,19 @@ Each milestone ends with something playable. Move on when its question has a goo
 
 **Done when** players can say how an upgrade changed the way they moved, and start another run without being asked.
 
-### 3 · Loitering agent hunt
+### 3 · Loitering agent hunt — built, ready to playtest
 
 **Is hunting three Agents fun in one Space?**
 
-- [ ] Adapt the terraces and basin for three Agent encounters. Every Agent has at least two approaches, and no single perch covers all three.
-- [ ] Add The Witness and The Turnkey alongside The Constable.
-- [ ] Give survivors a new attack after each kill. Show it on the HUD beside the salvage each Agent carries.
-- [ ] Add safe recovery from falls.
-- [ ] Add clear, defeat and instant retry.
+- [x] Adapt the terraces and basin for three Agent encounters. Every Agent has at least two approaches, and no single perch covers all three.
+- [x] Add The Witness and The Turnkey alongside The Constable.
+- [x] Give survivors a new attack after each kill. Show it on the HUD beside the salvage each Agent carries.
+- [x] Add safe recovery from falls. Loitering has a floor everywhere, so there is nothing to fall into.
+- [x] Add clear, defeat and instant retry.
+- [x] Grow the upgrades to 21, with families, rarities, levels and effects that set each other off.
+- [x] Add weight to hits and kills: knockback, stagger, wreckage, camera shake and a brief hold on the pose of anything you hit.
+- [x] Reward the climbs with crates, and send company to anyone who stands still.
+- [ ] Playtest it with people who have not seen it. Tune Agent health, the crowd and the upgrade odds. Do not start Trespass until they replay it unprompted.
 
 **Done when** all six kill orders work and players choose different first targets for a reason they can explain.
 

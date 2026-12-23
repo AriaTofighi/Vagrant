@@ -8,6 +8,7 @@ const Command = preload("res://player/command.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Enemy = preload("res://combat/enemy.gd")
 const Target = preload("res://combat/target.gd")
+const Barrier = preload("res://combat/barrier.gd")
 const DT := 1.0 / 120.0
 const STAND := Vector3(0, .02, 20)
 # Each test runs to completion, so a script error cannot look like a pass.
@@ -79,6 +80,7 @@ func step(cmd := Command.new(), look := Vector3.INF) -> void:
 		if is_instance_valid(enemy) and enemy.hp > 0:
 			enemy.position = pinned[enemy]
 			enemy.velocity = Vector3.ZERO
+			enemy._shove = Vector3.ZERO
 	game.cam.recoil = 0.0
 	if look != Vector3.INF:
 		for i in 5:
@@ -173,9 +175,9 @@ func test_damage_rates() -> void:
 		rates[kind] = (before - target.hp) / 3.0
 		game.menu.unlimited = false
 	print("  damage a second on one target: ", rates)
-	expect(rates[Weapon.Kind.LOCATOR] < rates[Weapon.Kind.CARBINE] * .95, "the Locator is weaker on one target")
+	expect(rates[Weapon.Kind.LOCATOR] < rates[Weapon.Kind.CARBINE] * .8, "the Locator is weaker on one target")
 	expect(rates[Weapon.Kind.LOCATOR] > rates[Weapon.Kind.CARBINE] * .5, "but still worth firing")
-	expect(rates[Weapon.Kind.BLASTER] < rates[Weapon.Kind.CARBINE] * 1.15, "the Blaster stays close to the carbine on one target")
+	expect(rates[Weapon.Kind.BLASTER] < rates[Weapon.Kind.CARBINE] * 1.05, "the Blaster does not beat the carbine on one target")
 	finished += 1
 
 func hits_at(offset: float, distance: float, kind := Weapon.Kind.LOCATOR) -> float:
@@ -229,6 +231,13 @@ func test_crowd() -> void:
 	expect(still.size() >= 3 and still.size() <= 5, "a held burst spills over to the neighbors")
 	expect(still.values().max() * 3 >= held, "but favors the one in the sights")
 	expect(swept.size() == 5, "a sweep reaches the whole crowd")
+	# A sleeping Agent is left alone unless the player aims at it.
+	await arm(Weapon.Kind.LOCATOR)
+	var agent := pin("CONSTABLE", STAND + Vector3(6, 0, -30))
+	agent.dormant = true
+	await shoot(STAND + Vector3(0, 8, -30), .6)
+	await wait(1.0)
+	expect(agent.dormant, "darts do not wake an Agent")
 	finished += 1
 
 func test_blast() -> void:
@@ -268,6 +277,18 @@ func test_cover() -> void:
 		await wait(.8)
 		expect(not landed.is_empty() and target.hp == 1000, "%s cannot reach through a wall" % Weapon.NAMES[kind])
 		wall.queue_free()
+	# A breakable block takes the hit itself.
+	await arm(Weapon.Kind.BLASTER)
+	var block := Barrier.new()
+	game.add_child(block)
+	block.build(STAND + Vector3(0, 0, -16), 0.0, [] as Array[AABB])
+	game.targets.append(block)
+	await physics_frame
+	await shoot(block.position + Vector3.UP, 2.0)
+	await wait(.6)
+	expect(not block.standing(), "orbs break a barrier")
+	game.targets.erase(block)
+	block.queue_free()
 	finished += 1
 
 func test_flight() -> void:

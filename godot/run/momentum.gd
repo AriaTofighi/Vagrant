@@ -15,6 +15,11 @@ const DRAIN_SLOW := 0.18
 const DRAIN_AWAY := 0.08
 # Landing or turning around costs nothing unless the player stays slow.
 const GRACE := 0.7
+# Core hits build it from any range. Landing shots while hovering holds it up.
+const CORE_CARBINE := 0.012
+const CORE_SHOTGUN := 0.05
+const CORE_LOCATOR := 0.007
+const HOVER_HOLD := 0.6
 const TRICK := 0.12
 const TRICK_REPEAT := 0.04
 const KILL := 0.05
@@ -27,10 +32,14 @@ const HEAL := 3.0
 const HEAL_LARGE := 9.0
 
 var value := 0.0
+# Set by the build. A lower fade keeps the meter up for longer.
+var fade := 1.0
+var extra_damage := 0.0
 # The last healing, for the HUD.
 var healed := 0
 var healed_left := 0.0
 var _slow_time := 0.0
+var _hold := 0.0
 var _owed := 0.0
 
 func reset() -> void:
@@ -38,10 +47,11 @@ func reset() -> void:
 	healed = 0
 	healed_left = 0.0
 	_slow_time = 0.0
+	_hold = 0.0
 	_owed = 0.0
 
 func damage_bonus() -> float:
-	return MAX_DAMAGE * value
+	return (MAX_DAMAGE + extra_damage) * value
 
 func add(amount: float) -> void:
 	value = clampf(value + amount, 0.0, 1.0)
@@ -49,16 +59,26 @@ func add(amount: float) -> void:
 # nearest is the distance to the closest living enemy, or INF between waves.
 func tick(dt: float, speed: float, nearest: float) -> void:
 	healed_left = maxf(0.0, healed_left - dt)
+	_hold = maxf(0.0, _hold - dt)
 	_slow_time = _slow_time + dt if speed < SLOW else 0.0
 	# Nothing to fight, so hold the meter until the next machine lands.
 	if nearest == INF:
 		return
+	if _hold > 0.0 and (_slow_time > GRACE or nearest > ENGAGED):
+		return
 	if _slow_time > GRACE:
-		add(-DRAIN_SLOW * dt)
+		add(-DRAIN_SLOW * fade * dt)
 	elif nearest > ENGAGED:
-		add(-DRAIN_AWAY * dt)
+		add(-DRAIN_AWAY * fade * dt)
 	elif speed >= FAST:
 		add(lerpf(GAIN_FAST, GAIN_FULL, smoothstep(FAST, FULL_SPEED, speed)) * dt)
+
+# Slow guns earn more for each hit than fast ones.
+func core_hit(amount: float) -> void:
+	add(amount)
+
+func hover_hit() -> void:
+	_hold = HOVER_HOLD
 
 func trick(fresh: bool) -> void:
 	add(TRICK if fresh else TRICK_REPEAT)

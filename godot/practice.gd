@@ -29,16 +29,21 @@ const EncounterDirector = preload("res://combat/director.gd")
 const DifficultyProfile = preload("res://tuning/difficulty.gd")
 const GroundedArena = preload("res://grounded_arena.gd")
 const WaveSpawner = preload("res://combat/wave_spawner.gd")
+const Hunt = preload("res://combat/hunt.gd")
 const ArenaRun = preload("res://run/arena_run.gd")
 const TitleStage = preload("res://ui/title_stage.gd")
 const Progression = preload("res://tuning/progression.gd")
 const RunScreen = preload("res://ui/run_screen.gd")
 const CLEAR_BEAT := 1.2
+# Damage in one shot that lands like a blow, not a tap.
+const HEAVY_HIT := 130
 const ORB_CHIPS := Color("a983ff")
 var trial: Trial
 var arena: GroundedArena = null
 var wave_spawner: WaveSpawner = null
 var run: ArenaRun = null
+# Loitering is an Agent hunt or ten waves. Headless tools default to waves.
+var hunting := false
 var screen := RunScreen.new()
 # Live runs draw a new seed. Tools set their own so a run can be repeated.
 var run_seed := 0
@@ -113,6 +118,7 @@ func _ready() -> void:
 	add_child(hazards)
 	hazards.process_mode = Node.PROCESS_MODE_PAUSABLE
 	hazards.fx = fx
+	fx.wreckage.broke.connect(_machine_broke)
 	hazards.incoming.connect(hurt.bind("WARDEN"))
 	director.difficulty = active_difficulty
 	if course.benchmark_runway:
@@ -156,6 +162,7 @@ func _ready() -> void:
 	if automated:
 		reset()
 		return
+	hunting = menu.solo_format == Pause.SoloFormat.HUNT
 	home = MainMenu.new()
 	overlay.add_child(home)
 	home.practice_selected.connect(start_practice)
@@ -195,6 +202,8 @@ func show_home() -> void:
 # Best saved Loitering result, from the highest tier cleared.
 func best_run() -> String:
 	var saved := Progression.new()
+	if menu.solo_format == Pause.SoloFormat.HUNT:
+		saved.path = ArenaRun.HUNT_SAVE
 	saved.load_data()
 	for tier in range(Progression.MAX_TIER, -1, -1):
 		var stats: Dictionary = saved.tier_stats[tier]
@@ -214,11 +223,16 @@ func _process(dt: float) -> void:
 		stage.close_up = home.choosing_mode
 		stage.advance(dt)
 
+func apply_solo_choices() -> void:
+	menu.practice_tier = home.difficulty.selected
+	menu.tier_choice.select(menu.practice_tier)
+	menu.solo_format = home.format.selected as Pause.SoloFormat
+	hunting = menu.solo_format == Pause.SoloFormat.HUNT
+	starting_weapon = maxi(0, home.starting_weapon.selected) as Weapon.Kind
+
 func start_practice(index: int) -> void:
 	if index == Pause.PracticeMode.ARENA:
-		menu.practice_tier = home.difficulty.selected
-		menu.tier_choice.select(menu.practice_tier)
-		starting_weapon = maxi(0, home.starting_weapon.selected) as Weapon.Kind
+		apply_solo_choices()
 	menu.select_mode(index)
 	menu.save()
 	at_home = false
@@ -261,8 +275,27 @@ func hunter_feet() -> Vector3:
 			best = enemy.position
 	return best
 
+func _release_arena() -> void:
+	if run != null:
+		run.release()
+		run = null
+		hud.run = null
+	if wave_spawner != null:
+		wave_spawner.stop()
+		remove_child(wave_spawner)
+		wave_spawner.queue_free()
+		wave_spawner = null
+	if arena != null:
+		remove_child(arena)
+		arena.queue_free()
+		arena = null
+	hud.wave_spawner = null
+
 func _attach_world(use_arena: bool) -> void:
 	if use_arena:
+		if arena != null and arena.hunt != hunting:
+			_release_arena()
+		weapon.locked = true
 		if course.is_inside_tree():
 			remove_child(course)
 		if range_root.is_inside_tree():
@@ -270,10 +303,13 @@ func _attach_world(use_arena: bool) -> void:
 		clear_enemies()
 		if arena == null:
 			arena = GroundedArena.new()
+			arena.hunt = hunting
 			arena.process_mode = Node.PROCESS_MODE_PAUSABLE
 			add_child(arena)
 		if wave_spawner == null:
-			wave_spawner = WaveSpawner.new()
+			wave_spawner = Hunt.new() if hunting else WaveSpawner.new()
+			if hunting:
+				(wave_spawner as Hunt).districts = arena.districts
 			wave_spawner.process_mode = Node.PROCESS_MODE_PAUSABLE
 			wave_spawner.spawn_callback = _spawn_wave_enemy
 			wave_spawner.prune_callback = remove_enemy
@@ -292,19 +328,8 @@ func _attach_world(use_arena: bool) -> void:
 		encounter = -1
 		encounter_tier = -1
 	else:
-		if run != null:
-			run.release()
-			run = null
-			hud.run = null
-		if wave_spawner != null:
-			wave_spawner.stop()
-			remove_child(wave_spawner)
-			wave_spawner.queue_free()
-			wave_spawner = null
-		if arena != null:
-			remove_child(arena)
-			arena.queue_free()
-			arena = null
+		_release_arena()
+		weapon.locked = false
 		if not course.is_inside_tree():
 			add_child(course)
 			move_child(course, 0)
@@ -313,7 +338,6 @@ func _attach_world(use_arena: bool) -> void:
 		for i in mini(pads.size(), _pad_homes.size()):
 			pads[i].position = _pad_homes[i]
 		player.hook.swing_points = course.swing_points
-		hud.wave_spawner = null
 
 func _spawn_wave_enemy(archetype: String, at: Vector3) -> Enemy:
 	if arena == null:
@@ -322,7 +346,7 @@ func _spawn_wave_enemy(archetype: String, at: Vector3) -> Enemy:
 	enemy.hunts_air = true
 	enemy.diagonal_limit = arena.ARENA_HALF + arena.RIM_STRAIGHT_HALF
 	add_enemy(enemy, at, arena.combat_arena_bounds(), arena.chase_obstacles)
-	var arena_hp := Catalog.arena_hp(archetype)
+	var arena_hp := Catalog.hunt_hp(archetype) if hunting and enemy.agent else Catalog.arena_hp(archetype)
 	if arena_hp > 0:
 		enemy.base_hp = arena_hp
 		enemy.apply_difficulty(active_difficulty)
@@ -412,7 +436,7 @@ func apply_settings() -> void:
 	if course.is_inside_tree():
 		course.slide_sign.text = controls.label("Slide") + "    /    SLIDE"
 		if course.hover_sign:
-			course.hover_sign.text = controls.label("Hover") + "    /    HOVER"
+			course.hover_sign.text = controls.label("Hover") + "    /    HOLD TO HOVER"
 	if not automated:
 		menu.apply_audio()
 	Engine.max_fps = menu.LIMITS[menu.frame_limit]
@@ -631,6 +655,7 @@ func reset() -> void:
 	model.equip(weapon.kind)
 	for pad in pads:
 		pad.set_occupied(false)
+		pad.visible = not weapon.locked
 	model.stride = 0.0
 	pose_local(0.0, false)
 	model.reset_physics_interpolation()
@@ -660,6 +685,7 @@ func hurt(victim: Walker, amount: int, source := "") -> void:
 	if not victim.take_damage(amount, active_difficulty.player_protection) or victim != player:
 		return
 	hud.hurt = 0.24
+	cam.shake(clampf(amount / 40.0, .3, .8))
 	model.flinch()
 	fx.audio.play("hurt", -10, &"Enemies")
 	if run:
@@ -680,6 +706,13 @@ func _physics_process(dt: float) -> void:
 	cmd.choice = _choice
 	_choice = 0
 	step_local(cmd, dt)
+
+func _machine_broke(grade: Effects.Wreckage.Grade, at: Vector3) -> void:
+	var near := 1.0 - smoothstep(8.0, 60.0, at.distance_to(player.position))
+	match grade:
+		Effects.Wreckage.Grade.LIGHT: cam.shake(.30 * near)
+		Effects.Wreckage.Grade.HEAVY: cam.shake(.65 * near)
+		Effects.Wreckage.Grade.AGENT: cam.shake(maxf(.6, near))
 
 # Live input and the scripted practice routes use the same fixed-step driver.
 # Prepare the capsule and camera together before capturing the pre-move aim.
@@ -730,7 +763,9 @@ func step_local(cmd: Command, dt: float) -> void:
 	var free_dash := player.dash_started and not player.dash_grounded and not player.hook.active
 	if free_dash or (player.mantling and cmd.hook) or player.hook.missed:
 		controls.cancel_hook()
-	if player.hover_ended or player.is_on_floor() or player.diving or player.mantling:
+	# A toggled hover lasts for one flight.
+	if player.is_on_floor() or player.hook.active or player.diving \
+			or (player.hover_ended and player.hover_charge <= 0.0):
 		controls.cancel_hover()
 	if arena == null:
 		if not trial and player.is_on_floor():
@@ -853,11 +888,11 @@ func present_movement(cmd: Command, dt: float) -> void:
 		fx.audio.play("release", -20, &"Movement", 1.28)
 	elif player.hover_ended and player.hover_charge <= 0.0:
 		fx.audio.play("release", -18, &"Movement", 0.72)
-	cam.follow(player, cmd.zoom, tune, dt)
+	cam.follow(player, tune, dt)
 	if run:
 		run.present_arrival(cmd, dt)
 	var stride := model.stride
-	pose_local(dt, weapon.wants_fire(cmd), cmd.zoom)
+	pose_local(dt, weapon.wants_fire(cmd))
 	var foot := floori(model.stride / PI)
 	var step := (grounded and not player.low and player.landing_speed <= 1.5
 		and floori(stride / PI) != foot and player.velocity.length() > 1)
@@ -869,9 +904,9 @@ func present_movement(cmd: Command, dt: float) -> void:
 	if descent > 0.0:
 		fx.dust.scrape(model.wall_sole(), player.kick_normal, descent)
 
-func pose_local(dt: float, firing: bool, zooming := false) -> void:
+func pose_local(dt: float, firing: bool) -> void:
 	model.fade_near_camera(cam.position.distance_to(player.chest()))
-	model.pose(player, cam.yaw, cam.global_basis, dt, firing, zooming)
+	model.pose(player, cam.yaw, cam.global_basis, dt, firing)
 
 func update_equipment(cmd: Command, dt: float) -> void:
 	var entered_pad := -1
@@ -907,22 +942,37 @@ func fire_weapon(cmd: Command, dt: float) -> void:
 		return
 	if shot.launched:
 		rounds.launch(shot, -cam.aim.z)
+		if run:
+			run.shot_fired()
 		shot_fired.emit(shot)
 		present_launch(shot)
 		return
+	for victim: Target in shot.hits:
+		if victim is Enemy:
+			(victim as Enemy).shove(-cam.aim.z, shot.hits[victim].raw)
 	weapon.apply_damage(shot)
+	if run:
+		run.shot_fired()
 	reward_hits(shot)
 	shot_fired.emit(shot)
 	present_shot(shot)
 
 # A dart or an orb arrived. Settle it like any other shot, just later.
 func _round_landed(shot: Weapon.Shot, origin: Vector3) -> void:
+	var blaster := shot.kind == Weapon.Kind.BLASTER
+	for victim: Target in shot.hits:
+		if victim is Enemy:
+			var push := shot.heading
+			if blaster:
+				push = (origin.direction_to(Rounds.center(victim)) + shot.heading * .4 + Vector3.UP * .25).normalized()
+			(victim as Enemy).shove(push, shot.hits[victim].raw)
 	weapon.apply_damage(shot)
 	reward_hits(shot)
 	present_hits(shot)
-	if shot.kind == Weapon.Kind.BLASTER:
+	if blaster:
 		fx.audio.spatial("burst", origin, -3, &"Impacts")
 		fx.burst(origin, Vector3.UP, ORB_CHIPS, 18, true)
+		cam.shake(.5 * (1.0 - smoothstep(4.0, 45.0, origin.distance_to(player.position))))
 		return
 	var impact := shot.impacts[0]
 	if impact.victim:
@@ -936,6 +986,8 @@ func present_launch(shot: Weapon.Shot) -> void:
 	fx.audio.launch(blaster, weapon.ammo == 0)
 	model.fire(shot.barrel_clear)
 	cam.apply_recoil(blaster, .85 if blaster else .45)
+	if blaster:
+		cam.shake(.2)
 
 func reward_hits(shot: Weapon.Shot) -> void:
 	if not shot.hits.is_empty():
@@ -956,6 +1008,8 @@ func present_shot(shot: Weapon.Shot) -> void:
 	fx.audio.fire(shotgun, weapon.ammo == 0)
 	model.fire(shot.barrel_clear)
 	cam.apply_recoil(shotgun)
+	if shotgun:
+		cam.shake(.22)
 	present_hits(shot)
 	# Bring the visual round onto its sight ray before it clears a ledge.
 	var tracer_depth := (cam.global_position - cam.eye).dot(cam.aim.z) + 2.0
@@ -979,6 +1033,18 @@ func present_hits(shot: Weapon.Shot) -> void:
 	if shot.hits.is_empty():
 		return
 	fx.audio.confirm(weapon.weak, weapon.lethal)
+	fx.wreckage.hang = menu.hit_pause
 	for victim: Target in shot.hits:
 		var total := shot.hits[victim]
 		victim.present_hit(total.weak, total.lethal, fx)
+		var enemy := victim as Enemy
+		if not enemy:
+			continue
+		if total.lethal:
+			cam.shake([.3, .5, 1.0][enemy.grade()])
+			continue
+		var heavy := total.amount >= HEAVY_HIT
+		if menu.hit_pause:
+			enemy.freeze(5 if heavy else (4 if total.weak else 3))
+		if heavy:
+			cam.shake(.42)

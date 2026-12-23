@@ -131,7 +131,7 @@ func _build_choice(offer: Array[String], build: Build) -> void:
 	for i in offer.size():
 		var card := Button.new()
 		card.focus_mode = Control.FOCUS_NONE
-		card.custom_minimum_size = Vector2(346, 236) * _unit
+		card.custom_minimum_size = Vector2(346, 268) * _unit
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(card)
 		var margin := MarginContainer.new()
@@ -144,9 +144,19 @@ func _build_choice(offer: Array[String], build: Build) -> void:
 		body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		body.add_theme_constant_override("separation", _px(10))
 		margin.add_child(body)
-		_text(body, str(i + 1), 22, Kit.GOLD, true)
+		var rarity := Build.rarity(offer[i])
+		var heading := HBoxContainer.new()
+		heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		body.add_child(heading)
+		var number := _text(heading, str(i + 1), 22, Kit.GOLD, true)
+		number.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_text(heading, "%s  ·  %s" % [rarity, Build.family(offer[i])], 17,
+			Kit.GOLD if rarity == "Legendary" else (Kit.WHITE if rarity == "Rare" else MUTED))
 		_text(body, Build.title(offer[i]), 27, Kit.WHITE, true)
-		var detail := _text(body, Build.detail(offer[i]), 19, Color("d5dbe5"))
+		var owned := build.level(offer[i])
+		if owned > 0:
+			_text(body, "Level %d to %d" % [owned, owned + 1], 18, Kit.GOLD)
+		var detail := _text(body, Build.detail(offer[i], owned + 1), 19, Color("d5dbe5"))
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		detail.custom_minimum_size.x = 290 * _unit
 		card.pressed.connect(_pick.bind(i))
@@ -160,7 +170,7 @@ func _build_choice(offer: Array[String], build: Build) -> void:
 func _build_list(parent: Control, build: Build) -> void:
 	var names: Array[String] = []
 	for id in build.upgrades:
-		names.append(Build.title(id))
+		names.append(Build.title(id) + (" %d" % build.level(id) if build.level(id) > 1 else ""))
 	if not names.is_empty():
 		_wrapped(parent, "Upgrades", "  ·  ".join(names), Kit.WHITE)
 	names.clear()
@@ -195,7 +205,10 @@ func _build_results(run) -> void:
 	top.add_child(words)
 	_text(words, "NOTICE REFUSED" if won else "EVICTED", 52, Kit.WHITE, true)
 	var summary := "The Constable is down. You cleared all ten waves."
-	if not won:
+	if run.game.hunting:
+		var fallen: int = run.game.wave_spawner.fallen
+		summary = "All three Agents are down." if won else "You brought down %d of 3 Agents." % fallen
+	elif not won:
 		summary = "You reached Wave %d of %d." % [run.game.wave_spawner.wave, run.game.wave_spawner.FINAL_WAVE]
 	_text(words, summary, 20, MUTED)
 	if won:

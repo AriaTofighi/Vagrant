@@ -1,6 +1,6 @@
 # Vagrant
 
-Vagrant is a third-person movement shooter. Swing above the machines in Loitering, dive into a slide to reload, and build a loadout for the fight against The Constable.
+Vagrant is a third-person movement shooter. Swing above the machines in Loitering, dive into a slide to reload, and build a loadout to bring down three Agents.
 
 [![Grappling and shooting above a swarm of machines in Wave 2 of Wave Arena](docs/wave-arena.webp)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/wave-arena.mp4)
 
@@ -12,17 +12,33 @@ Vagrant is a third-person movement shooter. Swing above the machines in Loiterin
 
 ## Practice
 
-Select **Solo**, choose **Enemy difficulty** and **Starting weapon**, then select **Start run**. You can switch between the carbine and shotgun during play. Select **Practice** for **Free Practice** and **Traversal Trial**. Use the mouse or the arrow keys and Enter. The menu remembers your last choice. The full solo run and online co-op are still in development.
+Select **Solo**, choose a **Run** (**Agent hunt** or **Ten waves**), **Enemy difficulty** and **Starting weapon**, then select **Start run**. You keep that weapon for the whole run. Select **Practice** for **Free Practice** and **Traversal Trial**. Use the mouse or the arrow keys and Enter. The menu remembers your last choice. The later Spaces and online co-op are still in development.
 
 Open **Settings** to adjust controls, camera, display, audio, or practice options. During a run, press **Esc** to pause. Select **Resume** to continue or **Main Menu** to leave the run. You can also change modes under **Game → Practice mode** while paused. This restarts the course when you resume.
 
-**Loitering** is the first level. After you choose an upgrade, the arena takes shape as the camera descends. The three-second countdown starts as the camera nears your character. You can move throughout the intro. Fire, zoom or grapple to take over the camera early. The first drop beacon appears at zero, when the run clock starts.
+**Loitering** is the first level. After you choose an upgrade, the arena takes shape as the camera descends. The three-second countdown starts as the camera nears your character. You can move throughout the intro. Fire or grapple to take over the camera early. The first drop beacon appears at zero, when the run clock starts.
 
 The arena spans 224 m. Use the white grapple lights to cross the open center. Follow the bank to carry speed around the bowl or slide downhill from any direction. Each side has a pair of walls near the rim for alternating wall jumps.
 
-Choose one of three upgrades at the start and after Waves 2, 4, 6 and 8. Enemies marked with a gold label carry salvage, a smaller boost you take as soon as you kill them. Clearing a wave restores up to 30 HP and refills hover. In Wave 10, bring down **The Constable**. The results show your time, rank and build. Finished runs save your best time and rank unless a practice aid is on.
+In the **Agent hunt**, three Agents wait in their own districts. Bring them down in any order.
 
-**Momentum** raises your damage by up to 50%. Build it by moving faster than a sprint within 40 m of an enemy, landing tricks and killing at close range. It drains when you slow down for more than 0.7 seconds or stay far from the fight, and each hit costs some. Kills within 30 m restore health. Closer kills, larger enemies and more Momentum restore more.
+| Agent | District | Fights with | Can learn |
+| --- | --- | --- | --- |
+| **The Constable** | North, The Beat. Open ground and breakable blocks. | A charge, a stomp and a fan of bolts. Charges twice below half health. | A shockwave after each charge, then a burst in every direction. |
+| **The Witness** | West, The Overlook. Towers and high grapple points. | A tracking beam, bolts, and a mortar when you hide. Fires twice below half health. | A decoy with its own beam, then beams that set the ground alight. |
+| **The Turnkey** | East, The Cells. Walls and low roofs. | A slam, a ring of bolts and mortars. Slams echo below half health. | A ring of fire, then a mortar barrage. |
+
+- Each kill teaches every survivor one new attack. The list at the upper left shows what each Agent carries and what it learns next.
+- An Agent joins the fight when you hurt it or come within 36 m. If none is fighting you for 45 seconds, the closest comes looking.
+- Each kill restores 40 HP and offers an upgrade. The third one wins the run. Regular machines keep arriving and never have to be cleared.
+- Gold beams mark crates on top of the climbs in the three districts. Opening one offers an upgrade and brings two larger machines. The white beam in the south marks a medical crate.
+- Stand around for 4 seconds and a spotlight finds you, followed by Skitterers.
+
+**Ten waves** is the original run. Choose one of three upgrades at the start and after Waves 2, 4, 6 and 8. Enemies marked with a gold label carry salvage, a smaller boost you take as soon as you kill them. Clearing a wave restores up to 30 HP and refills hover. In Wave 10, bring down **The Constable**. The results show your time, rank and build. Each run type keeps its own records. Finished runs save your best time and rank unless a practice aid is on.
+
+There are 21 upgrades in five families: Speed, Tricks, Blasts, Shots and Shock. Most have up to three levels. Owning part of a family makes the rest of it more likely to appear. Effects can set each other off, so an exploding enemy can start a chain.
+
+**Momentum** raises your damage by up to 50%. Build it by moving faster than a sprint within 40 m of an enemy, landing tricks, hitting gold cores and killing at close range. It drains when you slow down for more than 0.7 seconds or stay far from the fight, and each hit costs some. Landing shots while you hover holds off the drain. Kills within 30 m restore health. Closer kills, larger enemies and more Momentum restore more.
 
 Skitterers leap at low flyers and Striders charge into the air, so keep changing direction. Hover refills slowly here. Slingshots, wall skims and dive slides load 30% of your magazine and cancel a reload. Chain different tricks within 2.5 seconds to load up to 60%. The **Landlord taunts** setting controls the quote on the results screen.
 
@@ -50,7 +66,7 @@ To practice one swing at a time, land on each deck and jump again at the gold st
 | --- | --- |
 | Left, high lane | Climb the 3.0, 3.3 and 3.6 m steps. Turn toward the arches. Use the final hanging socket to swing onto the left side of the combat deck. |
 | Left, low lane | Turn at **WALL KICKS**. Jump between the two walls, then grapple the cyan socket at the exit. Jump and air dash across the two 17 m gaps. |
-| Right, hover lane | Jump toward the first landing. Near the top of the jump, hold Alt and shoot the two raised plates. Hits restore hover charge. Release Alt to land. |
+| Right, hover lane | Jump toward the first landing. Near the top of the jump, hold F to hover and shoot the two raised plates. Hits restore hover charge. Release F to land. |
 | Right, slide lane | Follow the arrows to the 32 m ramp. Slide between the cyan lines and under the beam. Fire at the plates beyond it. |
 | Right, dive lane | Jump from the 8 m drop beside the ramp. Press Ctrl in the air and hold it through landing. Aim for the staggered dash platforms and follow the ramp up to combat. |
 
@@ -83,17 +99,17 @@ Silver hit markers with flat tips indicate front armor. White indicates a body h
 
 | Hit location | Multiplier | Carbine | All 13 shotgun pellets at full damage |
 | --- | ---: | ---: | ---: |
-| Front armor | 0.55× | 11 | 122 |
-| Side or rear body | 1× | 20 | 221 |
-| Gold core | 2× | 40 | 442 |
+| Front armor | 0.55× | 13 | 143 |
+| Side or rear body | 1× | 24 | 260 |
+| Gold core | 2× | 48 | 520 |
 
 From Tier 3, armor drops to 0.40× and cores rise to 2.25×.
 
-The carbine fires 9 rounds per second with no random spread. Its 30-round magazine takes 1.5 seconds to reload. Recoil moves your aim after each shot. The carbine starts at 0.40° and increases to 0.60° per shot. The total rise stops at 2.4°. Release the trigger for 0.14 seconds to start the 0.28-second recovery. Pull down to compensate during a burst. The shotgun lifts your aim by 1.05° per shot. In Loitering, carbine damage starts to drop at 35 m and reaches 40% at 80 m. Free Practice has no carbine falloff.
+The carbine fires 9 rounds per second with no random spread. Its 30-round magazine takes 1.25 seconds to reload. Recoil moves your aim after each shot. The carbine starts at 0.40° and increases to 0.60° per shot. The total rise stops at 2.4°. Release the trigger for 0.14 seconds to start the 0.28-second recovery. Pull down to compensate during a burst. The shotgun lifts your aim by 1.05° per shot. In Loitering, carbine damage starts to drop at 38 m and reaches 40% at 72 m. Free Practice has no carbine falloff.
 
-The six-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern about 0.98 m wide at 7 m and 1.96 m at 14 m. The sight ring shows the pattern at the center aim point. Each pellet deals 17 damage through 15 m, then gradually drops to 20% at 32 m and beyond. The carbine and shotgun trace up to 320 m.
+The six-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern about 0.98 m wide at 7 m and 1.96 m at 14 m. The sight ring shows the pattern at the center aim point. Each pellet deals 20 damage through 15 m, then gradually drops to 20% at 32 m and beyond. The carbine and shotgun trace up to 320 m.
 
-The **Locator** fires 12 darts per second at 72 m/s. Each dart turns towards an enemy within 20° of its path and 48 m, as long as nothing blocks the way. The turn is limited, so a wide shot at close range still misses. Darts favor the enemy in your sights, then spill over to its neighbors. A dart deals 13 damage, which gives 156 damage per second on one body against the carbine's 180. Damage starts to drop after 30 m of flight and reaches 40% at 60 m. The magazine holds 40.
+The **Locator** fires 12 darts per second at 72 m/s. Each dart turns towards an enemy within 20° of its path and 48 m, as long as nothing blocks the way. The turn is limited, so a wide shot at close range still misses. Darts favor the enemy in your sights, then spill over to its neighbors. They leave sleeping Agents alone unless you aim at one. A dart deals 13 damage, which gives 156 damage per second on one body against the carbine's 216. Damage starts to drop after 30 m of flight and reaches 40% at 60 m. The magazine holds 40.
 
 The **Blaster** fires an orb every 0.62 seconds at 58 m/s. It bursts on contact or as it passes close to a machine. The blast deals 120 damage at the center and falls to 45% at its 5.5 m edge. It reaches around armor but not through walls, and it cannot hurt you. A direct hit on a gold core takes the core multiplier. The cell holds 8. Darts and orbs keep the damage bonuses you had when you fired.
 
@@ -102,13 +118,13 @@ The **Blaster** fires an orb every 0.62 seconds at 58 m/s. It bursts on contact 
 | Action | Default input |
 | --- | --- |
 | Move | WASD. Sprint forward automatically. Hold C to walk. |
-| Fire and zoom | Left click to fire. Press F to toggle zoom. |
+| Fire | Left click |
 | Grapple | Hold the right mouse button. Steer with WASD to power the jets. |
 | Jump and mantle | Press Space to jump or wall jump. Hold it to mantle. |
 | Booster dash | Press Shift on the ground or in the air for the same 0.17-second burst. A ground dash stays flat on the deck and has a 0.85-second cooldown. In the air, Shift spends one dash charge. With the cable attached, it boosts your swing. |
 | Slide and dive | Hold Ctrl to slide. Press Ctrl in the air to dive. Keep it down through landing to slide. |
-| Hover | Hold Alt in the air. Enable Toggle hover in Controls to use a single press. |
-| Change weapons | Q or mouse wheel to swap. Press 1 for the carbine, 2 for the shotgun, 3 for the Locator or 4 for the Blaster. |
+| Hover | Hold F in the air. Hover starts once you stop rising. Turn on **Toggle hover** in the settings to press once instead. |
+| Change weapons | In Free Practice, Q or mouse wheel to swap. Press 1 for the carbine, 2 for the shotgun, 3 for the Locator or 4 for the Blaster. |
 | Reload | R |
 | Both modes | T to restart. F3 for diagnostics. Esc to pause. |
 
@@ -157,9 +173,9 @@ Steer at impact to turn up to 45° into the slide, even if you are already above
 
 Jump as you land from a swing or dash to carry your speed. Repeated jumps gradually reduce excess speed. The same rule applies to manual jumps and automatic hopping.
 
-Use **Settings → Controls** to change bindings, set grapple and zoom independently to hold or toggle, and enable automatic hopping. Wheel inputs work for discrete actions.
+Use **Settings → Controls** to change bindings, set grapple and aim independently to hold or toggle, and enable automatic hopping. Wheel inputs work for discrete actions.
 
-**Coming from v0.1.0?** Hold the right mouse button to grapple. Press F to zoom, Shift to dash and Q to switch weapons.
+**Coming from v0.1.0?** Hold the right mouse button to grapple. Hold F to hover, Shift to dash and Q to switch weapons.
 
 ## Progress
 
@@ -169,7 +185,7 @@ The [roadmap](ROADMAP.md) covers the full game, how a run works and what each mi
 | --- | --- | --- |
 | 1 · Practice | In progress | Finish the offline course and tune movement, combat and sound. |
 | 2 · Loitering run | Ready for playtesting | Tune the waves, upgrades and boss fight. |
-| 3 · Loitering agent hunt | Planned | Hunt three Agents in any order in the first full Space. |
+| 3 · Loitering agent hunt | Ready for playtesting | Hunt three Agents in any order in the first full Space. |
 | 4 · Short run | Planned | Connect two Spaces with upgrades and a choice of contract. |
 | 5 · Full run | Planned | Complete all five Spaces and face the Landlord. |
 | 6 · Online co-op | Planned | Let one player host up to three others. Keep offline play independent. |

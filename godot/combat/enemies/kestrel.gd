@@ -42,6 +42,7 @@ var state := State.REPOSITION
 var vantage := Vector3.ZERO
 var beam_dir := Vector3.FORWARD
 var cooldown := 0.0
+var cruise := CRUISE
 # Seconds left in the current lock or follow-up.
 var lock_left := 0.0
 var shots := 0
@@ -154,7 +155,7 @@ func _cruise(dt: float, victim: Walker, fx: Effects) -> void:
 	if crowded and _repick <= 0.0:
 		_pick_vantage(victim)
 		_repick = 0.8
-	_fly(dt, vantage, CRUISE)
+	_fly(dt, vantage, cruise)
 	if state != State.REPOSITION or cooldown > 0.0:
 		return
 	var ready := global_position.distance_to(vantage) <= ARRIVED or _reposition_time >= REPOSITION_LIMIT
@@ -206,12 +207,15 @@ func _lock(dt: float, victim: Walker, fx: Effects) -> void:
 		return
 	state = State.FIRE
 	_fire(victim, SHOT_DAMAGE, fx)
-	if difficulty.kestrel_double_shot:
+	if _double_shot():
 		state = State.FOLLOWUP
 		lock_left = FOLLOWUP_TIME
 		_lock_total = FOLLOWUP_TIME
 		return
 	_finish(victim)
+
+func _double_shot() -> bool:
+	return difficulty.kestrel_double_shot
 
 func _follow_up(dt: float, victim: Walker, fx: Effects) -> void:
 	threat_label = "LOCK"
@@ -229,21 +233,24 @@ func _follow_up(dt: float, victim: Walker, fx: Effects) -> void:
 
 # Turn the beam toward the victim's chest at no more than turn_deg per second.
 func _track(dt: float, victim: Walker, turn_deg: float) -> void:
-	var desired := muzzle().direction_to(victim.chest())
-	var max_step := deg_to_rad(turn_deg) * dt
-	var angle := beam_dir.angle_to(desired)
+	beam_dir = _turned(beam_dir, muzzle().direction_to(victim.chest()), turn_deg * dt)
+
+func _turned(from: Vector3, desired: Vector3, degrees: float) -> Vector3:
+	var angle := from.angle_to(desired)
 	if angle <= 0.0001:
-		return
-	var axis := beam_dir.cross(desired)
+		return from
+	var axis := from.cross(desired)
 	if axis.length_squared() < 0.000001:
-		axis = beam_dir.cross(Vector3.UP if absf(beam_dir.y) < 0.99 else Vector3.RIGHT)
-	beam_dir = beam_dir.rotated(axis.normalized(), minf(angle, max_step)).normalized()
+		axis = from.cross(Vector3.UP if absf(from.y) < 0.99 else Vector3.RIGHT)
+	return from.rotated(axis.normalized(), minf(angle, deg_to_rad(degrees))).normalized()
 
 func _fire(victim: Walker, amount: int, fx: Effects) -> void:
 	shots += 1
+	_shoot(muzzle(), beam_dir, victim, amount, fx)
+
+func _shoot(from: Vector3, direction: Vector3, victim: Walker, amount: int, fx: Effects) -> void:
 	var space := get_world_3d().direct_space_state
-	var from := muzzle()
-	var end := from + beam_dir * RANGE
+	var end := from + direction * RANGE
 	var cover := Kit.ray(space, from, end, 1)
 	var stop: Vector3 = cover.get("position", end)
 	var hit := Kit.ray(space, from, end, 1 | 8)
@@ -255,11 +262,15 @@ func _fire(victim: Walker, amount: int, fx: Effects) -> void:
 	if struck:
 		stop = point
 		incoming.emit(struck, scaled_damage(amount))
+	_beam_landed(stop)
 	if hazards:
 		hazards.spawn_beam(from, stop)
 	if fx:
 		fx.audio.spatial("shot", from, -4, &"Enemies", 1.12)
 		fx.audio.spatial("blast", stop, -9, &"Enemies", 1.05)
+
+func _beam_landed(_at: Vector3) -> void:
+	pass
 
 # Near-miss forgiveness: the victim's capsule within 0.28 m of the beam
 # segment that ends at the first cover hit.

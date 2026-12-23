@@ -20,6 +20,10 @@ Use warm, matte paving for the walking surface, dark steel for structure, ivory 
 
 Use the helpers in [course.gd](../godot/course.gd). Give each new drill a grounded retry area, a safe start and a view toward the first move. Place the retry area before the takeoff so a failed first attempt returns to that drill. Flyovers do not change the retry point. Leave the outer island recovery space open.
 
+## Districts
+
+The Agent hunt adds three districts to Loitering in [districts.gd](../godot/combat/districts.gd). Give each one a landmark that reads from the opposite rim, one way of moving that it rewards, and something worth taking at the top of its climb. Keep a clear yard around the Agent's post. Register grounded walls as obstacles so machines route around them, and leave raised pieces out. The ten waves use the arena without districts.
+
 ## HUD
 
 The HUD shows what the player needs for the next decision and hides everything else. Before adding a readout, check whether the world, a sound or an existing element already says it. Never show the same value twice.
@@ -44,16 +48,16 @@ Use `VALUE` (44) for health and ammunition, `TITLE` (24) for names and events, a
 ### Placement
 
 - **Lower left:** health, shield and dash arrows. The last trick appears above them.
-- **Bottom center:** Momentum and its damage bonus, hidden at zero.
+- **Bottom center:** Momentum and its damage bonus, hidden at zero. Upgrades loaded into the next shot appear above it.
 - **Lower right:** weapon, rounds and magazine size. A thin strip appears only during a reload, swap, shotgun cycle or Blaster recharge. The reload key appears only when ammunition is low.
-- **Upper left:** wave number and enemies left. Traversal Trial uses this space for timing and splits.
+- **Upper left:** wave number and enemies left. In the hunt, each Agent still standing with its salvage and the attack it learns next. A name turns coral once that Agent is fighting. Traversal Trial uses this space for timing and splits.
 - **Top center:** boss health, then the Landlord.
 - **Under the sight:** release bars, then hover. The hover gauge is hidden at full charge, and it is the only one.
 
 ### Rules
 
 - Draw every bar with `meter`. Bars lean with the italic type and show recent losses as a trail.
-- Mark larger enemies in view, and smaller ones only while they attack. Off-screen arrows are for attacks, salvage, a boss and the last four enemies.
+- Mark larger enemies in view, and smaller ones only while they attack. Off-screen arrows are for attacks, salvage, Agents and the last four enemies.
 - Hide the HUD while the upgrade or results screen is open.
 - Use `words` for corner displays and `viewport_text` for labels near the sight or a projected target. Both draw at the final pixel size and round the baseline. Measure with `label_width` before placing adjacent text. Scaling text after it is drawn blurs it.
 - Keep aim and hit feedback in viewport coordinates. Calculate the shotgun spread from the camera and weapon, and keep gauges below that radius.

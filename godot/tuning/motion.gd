@@ -40,6 +40,8 @@ var air_jump := 0.0
 @export_group("Hover")
 @export_range(0.0, 1.0, 0.01) var hover_gravity_scale := 0.12
 @export var hover_max_fall := 2.2
+# Hover starts only once the climb has slowed to this.
+@export var hover_start_rise := 0.5
 @export var hover_fall_brake := 72.0
 @export var hover_steering_scale := 1.25
 @export var hover_drain_rate := 1.0 / 2.75

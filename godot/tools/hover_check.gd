@@ -66,6 +66,7 @@ func _physics_process(_dt: float) -> bool:
 		test_recharge_sources()
 		test_tech()
 		test_interrupts()
+		test_toggle()
 		# Prepare real-tick combat check so Jolt broadphase updates between shots.
 		place_player(Vector3(0, 7.0, -64.0))
 		game.player.hover_charge = 0.40
@@ -111,28 +112,30 @@ func _physics_process(_dt: float) -> bool:
 		return true
 	return false
 
+# Height gained by a jump, with hover held or not. Ends just past the top.
+func jump_height(hovering: bool) -> float:
+	var from := game.player.position.y
+	var top := from
+	for i in 50:
+		var cmd := Command.new()
+		cmd.jump = i == 0
+		cmd.hover = hovering
+		game.step_local(cmd, DT)
+		top = maxf(top, game.player.position.y)
+	return top - from
+
 func test_gravity_and_drain() -> void:
 	var body := game.player
 	var motion := game.motion
-	# Verify reduced ascending gravity immediately after jumping into hover.
+	# Holding hover through a jump keeps its normal height, then floats from the top.
 	place_player(Vector3(260, 50.02, 0.0))
 	run_ticks(5, func(_i: int) -> Command: return Command.new())
-	run_ticks(3, func(i: int) -> Command:
-		var cmd := Command.new()
-		cmd.jump = i == 0
-		cmd.hover = true
-		cmd.hover_pressed = i == 0
-		return cmd
-	)
-	check(body.hovering and body.velocity.y > 10.0,
-		"entered hover cleanly on takeoff (hovering=%s vy=%.2f)" % [body.hovering, body.velocity.y])
-	var vy_asc := body.velocity.y
-	var cmd_asc := Command.new()
-	cmd_asc.hover = true
-	game.step_local(cmd_asc, DT)
-	var expected_asc_dv := motion.gravity * motion.hover_gravity_scale * DT
-	check(absf((vy_asc - body.velocity.y) - expected_asc_dv) < 0.01,
-		"ascending gravity matches hover_gravity_scale (dv=%.4f expected=%.4f)" % [vy_asc - body.velocity.y, expected_asc_dv])
+	var plain := jump_height(false)
+	place_player(Vector3(260, 50.02, 0.0))
+	run_ticks(5, func(_i: int) -> Command: return Command.new())
+	var floated := jump_height(true)
+	check(body.hovering, "hover floats the player at the top of a jump")
+	check(floated - plain < 0.6, "hover does not stretch a jump (%.2f m against %.2f m)" % [floated, plain])
 	# Step off the high platform and let downward speed exceed -15 m/s.
 	place_player(Vector3(260, 50.02, -5.5))
 	run_ticks(65, func(i: int) -> Command:
@@ -183,6 +186,15 @@ func test_gravity_and_drain() -> void:
 			break
 	check(not started_seen, "did not spuriously restart mid-hover")
 	check(strictly_drained, "hover charge strictly decreased without self-recharging from movement")
+	# Holding hover on an empty tank must not stutter back into a hover.
+	body.hover_charge = 0.5
+	for i in 20:
+		var held := Command.new()
+		held.hover = true
+		game.step_local(held, DT)
+		started_seen = started_seen or body.hovering
+	check(not started_seen, "an empty tank waits for the key to be released")
+	body.hover_charge = 0.0
 	check(ended_tick >= 0 and not body.hovering and is_zero_approx(body.hover_charge),
 		"hover ended cleanly at 0 charge (ended_tick=%d charge=%.4f)" % [ended_tick, body.hover_charge])
 	# Hysteresis: cannot restart below hover_min_start even while airborne and holding hover.
@@ -265,11 +277,53 @@ func test_tech() -> void:
 	check(charge_after_tech >= motion.hover_tech_bonus * 0.95,
 		"tech execution granted hover burst (gain=%.4f expected>=%.4f)" % [charge_after_tech, motion.hover_tech_bonus])
 
+func tap(action: String) -> void:
+	var key := InputEventKey.new()
+	key.physical_keycode = game.controls.bindings[action]
+	for down: bool in [true, false]:
+		key.pressed = down
+		game.controls.sample(key)
+
+func fly(count: int) -> void:
+	for i in count:
+		game.step_local(game.controls.snapshot(), DT)
+
+# A toggled hover lasts for one flight.
+func test_toggle() -> void:
+	var body := game.player
+	game.controls.toggle_hover = true
+	place_player(Vector3(200, 10.02, 20.0))
+	fly(5)
+	tap("Hover")
+	fly(2)
+	tap("Jump")
+	fly(55)
+	check(not body.hovering, "a press on the ground does not carry into the jump")
+	fly(120)
+	tap("Jump")
+	fly(5)
+	tap("Hover")
+	fly(50)
+	check(body.hovering, "an early press hovers from the top of the jump")
+	tap("Slide")
+	fly(1)
+	check(body.diving and not game.controls._hover_on, "a dive ends the toggle")
+	fly(120)
+	tap("Jump")
+	fly(5)
+	tap("Hover")
+	fly(50)
+	tap("Hover")
+	fly(1)
+	check(not body.hovering, "a second press drops")
+	game.controls.clear()
+	game.controls.toggle_hover = false
+
 func test_interrupts() -> void:
 	var body := game.player
 	# Dive interrupts hover.
 	place_player(Vector3(260, 50.02, 0.0))
-	run_ticks(15, func(i: int) -> Command:
+	run_ticks(55, func(i: int) -> Command:
 		var cmd := Command.new()
 		cmd.jump = i == 0
 		cmd.hover = i >= 2
@@ -285,7 +339,7 @@ func test_interrupts() -> void:
 	check(body.diving and not body.hovering, "dive cancels hover")
 	# Landing interrupts hover even when hover input remains held.
 	place_player(Vector3(200, 10.02, 20.0))
-	run_ticks(10, func(i: int) -> Command:
+	run_ticks(55, func(i: int) -> Command:
 		var cmd := Command.new()
 		cmd.jump = i == 0
 		cmd.hover = i >= 2

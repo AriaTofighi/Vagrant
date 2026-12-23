@@ -412,7 +412,7 @@ func _run_mechanism(dt: float) -> void:
 		_sleeve.position.z = _sleeve_rest + .046 * back
 		_rotor.rotation.z = lerpf(_rotor.rotation.z, _rotor_goal, smoothstep(.10, .44, _shot_age))
 
-func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming := false) -> void:
+func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void:
 	var speed := body.velocity.length()
 	advance_recoil(dt)
 	flash.advance(dt)
@@ -489,7 +489,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, zooming
 	_aim_hold = maxf(0.0, _aim_hold - dt)
 	# Aim the barrel before the shot query. Give the shoulders time to
 	# finish the same motion even when the trigger is tapped for one tick.
-	if firing or zooming:
+	if firing or body.hovering:
 		_aim_hold = maxf(_aim_hold, 0.10)
 	var aiming := _aim_hold > 0.0 or loading.weight > 0.0
 	_shooting = move_toward(_shooting, float(aiming), dt * (12.0 if aiming else 3.8))

@@ -24,7 +24,6 @@ var hover := false
 var hover_pressed := false
 var fire := false
 var fire_pressed := false
-var zoom := false
 var reload_pressed := false
 var choice := 0 # 1 to 3 takes that upgrade while a run offers one.
 

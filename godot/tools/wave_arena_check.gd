@@ -184,7 +184,8 @@ func run_checks() -> void:
 
 	# 4. Catch the high socket above the north bank and boost across the cable.
 	game.player.reset()
-	game.player.position = Vector3(0, 10, -38)
+	# Stand past the lower socket, which would win from directly below it.
+	game.player.position = Vector3(0, 10, -48)
 	game.player.reset_physics_interpolation()
 	game.cam.reset(game.player.position)
 	var target_anchor := Vector3(0, 46.74, -64)

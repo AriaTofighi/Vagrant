@@ -7,11 +7,13 @@ const Architecture = preload("res://art/architecture.gd")
 const Dawn = preload("res://art/dawn.gdshader")
 const DeckSurface = preload("res://art/deck.gdshader")
 const Stencil = preload("res://art/fonts/ChakraPetch-Bold.ttf")
+const Districts = preload("res://combat/districts.gd")
 const COMPASS := ["N", "W", "S", "E"]
 
 const ARENA_HALF := 112.0
 const RIM_STRAIGHT_HALF := 76.0
 const CLIMB_GAP := 5.2
+const CLIMB_RISES: Array[int] = [10, 18, 14, 22]
 const BASIN_RADIUS := 40.0
 const BANK_WIDTH := 20.0
 const TERRACE_Y := 4.5
@@ -33,6 +35,9 @@ var swing_points: Dictionary[Vector3, int] = {}
 var chase_obstacles: Array[AABB] = []
 var ground_spawn_points: Array[Vector3] = []
 var air_spawn_points: Array[Vector3] = []
+# Set before entering the tree to add the Agents' districts.
+var hunt := false
+var districts: Districts
 # Local X runs across the gap, local -Z follows the lane.
 var climb_lanes: Array[Transform3D] = []
 var _arch_id := 0
@@ -56,6 +61,9 @@ func _ready() -> void:
 	_build_climbs()
 	_build_grapple_canopy()
 	_build_spawn_points()
+	if hunt:
+		districts = Districts.new()
+		districts.build(self)
 
 	architecture.finish(self)
 	# Only the playable structures participate in the arrival. Keep the
@@ -203,7 +211,9 @@ func _build_bowl() -> void:
 		var radius := BASIN_RADIUS + BANK_WIDTH * t
 		var slope := TERRACE_Y * 6.0 * t * (1.0 - t) / BANK_WIDTH
 		for i in SIDES:
-			var axis := Vector3.RIGHT.rotated(Vector3.UP, -TAU * i / SIDES)
+			# Offset the seams so none lies on a compass axis, where a vertical
+			# ray could slip between two triangles.
+			var axis := Vector3.RIGHT.rotated(Vector3.UP, -TAU * (i + 0.5) / SIDES)
 			# Finish beyond the collision rim and overlap the exterior apron.
 			var r := (ARENA_HALF + 5.0) / maxf(absf(axis.x), absf(axis.z)) if row > STEPS else radius
 			var at := axis * r
@@ -273,7 +283,7 @@ func _build_climbs() -> void:
 	# One optional ascent per side. Exit the gap directly onto the bank.
 	for i in 4:
 		var frame := Basis(Vector3.UP, i * PI * 0.5)
-		_climb(frame * Vector3(-31, TERRACE_Y, -90), frame, 20 + 2 * i, [10, 18, 14, 22][i])
+		_climb(frame * Vector3(-31, TERRACE_Y, -90), frame, 20 + 2 * i, CLIMB_RISES[i])
 
 func _climb(at: Vector3, frame: Basis, length: float, rise: float) -> void:
 	# A 13.3 m/s push crosses the gap in about 0.34 s, near jump apex.
@@ -369,8 +379,11 @@ func update_sky(_height: float, _quick := false) -> void:
 	pass
 
 func register_obstacle(at: Vector3, size: Vector3) -> void:
+	chase_obstacles.append(obstacle_box(at, size))
+
+func obstacle_box(at: Vector3, size: Vector3) -> AABB:
 	var extent := Vector3(size.x * 0.5 + 1.55, 1.0, size.z * 0.5 + 1.55)
-	chase_obstacles.append(AABB(at.slide(Vector3.UP) - extent, extent * 2.0))
+	return AABB(at.slide(Vector3.UP) - extent, extent * 2.0)
 
 func _cover(at: Vector3, size: Vector3) -> void:
 	register_obstacle(at, size)

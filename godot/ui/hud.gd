@@ -136,6 +136,8 @@ func clear_tech() -> void:
 # Name each wave as it starts and mark the moment it ends.
 func track_wave(dt: float) -> void:
 	_banner_left = maxf(0.0, _banner_left - dt)
+	if run and run.game.hunting:
+		return
 	if wave_spawner.wave != _wave_shown:
 		_wave_shown = wave_spawner.wave
 		_banner = "Final wave" if _wave_shown == wave_spawner.FINAL_WAVE else "Wave %d" % _wave_shown
@@ -385,9 +387,24 @@ func draw_trial() -> void:
 		if trial.has_delta:
 			words(Vector2(right, 156), "%+.2f s" % trial.delta, 19, Kit.GOLD if trial.delta <= 0 else DANGER, HORIZONTAL_ALIGNMENT_RIGHT)
 
+# Each Agent still standing, what it carries and what it learns next.
+func draw_hunt() -> void:
+	var y := 50.0
+	for agent: Enemy in wave_spawner.agents:
+		words(Vector2(GUTTER, y), Catalog.title(agent.archetype), TITLE, Kit.WHITE if agent.dormant else DANGER)
+		var piece: String = run.build.title(agent.cargo)
+		words(Vector2(GUTTER, y + 24), piece, LABEL, Kit.GOLD)
+		var gain := Catalog.next_gain(agent.archetype, agent.gains)
+		if gain != "" and wave_spawner.agents.size() > 1:
+			words(Vector2(GUTTER + label_width(piece, LABEL) + 12, y + 24), "Learns " + gain, LABEL, MUTED)
+		y += 62.0
+
 func draw_wave() -> void:
 	if wave_spawner.preparation_left > 0.0:
 		words(Vector2(GUTTER, 50), wave_spawner.theme, TITLE, Kit.WHITE)
+		return
+	if run and run.game.hunting:
+		draw_hunt()
 		return
 	var title := "Wave %d" % maxi(1, wave_spawner.wave)
 	words(Vector2(GUTTER, 50), title, TITLE, Kit.WHITE)
@@ -429,7 +446,7 @@ func draw_run(area: Vector2) -> void:
 		return
 	if run.boss and is_instance_valid(run.boss) and run.boss.hp > 0:
 		var most := float(run.boss.maximum)
-		words(Vector2(middle, top), run.boss.TITLE, TITLE, Kit.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		words(Vector2(middle, top), Catalog.title(run.boss.archetype), TITLE, Kit.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 		meter(Rect2(Vector2(middle - 230, top + 12) * _unit, Vector2(460, 10) * _unit), run.boss.hp / most, DANGER, 1.0)
 		var lost: float = _boss_trail - run.boss.hp
 		if lost > 0.0:
@@ -439,6 +456,9 @@ func draw_run(area: Vector2) -> void:
 		if _banner != "":
 			words(Vector2(middle, 186), _banner, LABEL, Color(Kit.GOLD, shown), HORIZONTAL_ALIGNMENT_CENTER)
 		words(Vector2(middle, 236), _banner_title, BANNER, Color(Kit.WHITE, shown), HORIZONTAL_ALIGNMENT_CENTER)
+	var loaded: String = run.loaded()
+	if loaded != "":
+		words(Vector2(middle, area.y - 74), loaded, LABEL, Kit.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	if run.notice_left > 0.0:
 		var alpha := smoothstep(0.0, .4, run.notice_left)
 		words(Vector2(middle, area.y * .72), run.notice, TITLE, Color(Kit.GOLD, alpha), HORIZONTAL_ALIGNMENT_CENTER)
@@ -491,7 +511,7 @@ func draw_radar() -> void:
 		draw_contact(point, enemy, offset.y)
 
 func draw_contact(point: Vector2, enemy: Enemy, height: float) -> void:
-	var tint := Kit.GOLD if enemy.cargo != "" else DANGER
+	var tint := Kit.GOLD if enemy.cargo != "" and not enemy.agent else DANGER
 	# The three enemies that reserve attack tokens, plus wave leaders.
 	var elite := enemy.archetype in ["STRIDER", "KESTREL", "WARDEN"] or Catalog.is_agent(enemy.archetype)
 	var extent := (6.0 if elite else 3.5) * _unit
@@ -616,7 +636,7 @@ func draw_sight(c: Vector2) -> void:
 			draw_arc(c, radius_px, angle - .62, angle + .62, 16, SHADOW, 4 * _unit, true)
 			draw_arc(c, radius_px, angle - .62, angle + .62, 16, Kit.WHITE, 2 * _unit, true)
 	var clearance := maxf(radius_px, 20.0 * _unit)
-	# Keep both bars below the spread ring even while zooming.
+	# Keep both bars below the spread ring.
 	var hook := player.hook
 	if hook.taut:
 		var center := c + Vector2.DOWN * (clearance + 12 * _unit)
@@ -682,7 +702,7 @@ func mark_enemy(enemy: Enemy) -> void:
 	var color := Color(Kit.WHITE, .75)
 	if enemy.threat_urgent:
 		color = DANGER
-	elif cargo or enemy.threat_label != "":
+	elif (cargo and not enemy.agent) or enemy.threat_label != "":
 		color = Kit.GOLD
 	var top := pos
 	if on_screen:
@@ -697,7 +717,7 @@ func mark_enemy(enemy: Enemy) -> void:
 			meter(bar, float(enemy.hp) / enemy.maximum, color)
 			top = bar.position + Vector2(bar.size.x * .5, -4 * _unit)
 	else:
-		if not (enemy.threat_urgent or cargo or boss or enemies.size() <= 4):
+		if not (enemy.threat_urgent or cargo or boss or enemy.agent or enemies.size() <= 4):
 			return
 		# Slide the marker along the ray from the centre to the nearest edge.
 		var middle := bounds.get_center()
@@ -713,5 +733,7 @@ func mark_enemy(enemy: Enemy) -> void:
 		top = pos + Vector2(0, -20 if heading.y >= 0 else 30) * _unit
 	if enemy.threat_label != "":
 		warning_text(top + Vector2(0, -6) * _unit, enemy.threat_label, color)
-	elif cargo and run:
+	elif enemy.agent and enemy.dormant:
+		warning_text(top + Vector2(0, -6) * _unit, Catalog.title(enemy.archetype), color)
+	elif cargo and run and not enemy.agent:
 		warning_text(top + Vector2(0, -6) * _unit, run.build.title(enemy.cargo), color)

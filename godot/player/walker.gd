@@ -57,6 +57,8 @@ var hover_ended := false
 var hover_gain := 0.0
 var hover_recharge_rate := 0.0
 var _hover_delay := 0.0
+# An empty tank stays shut until the player lets go of aim or lands.
+var _hover_spent := false
 # A low ceiling can keep the capsule short after a slide ends.
 var low := false
 var eye_height: float:
@@ -164,6 +166,7 @@ func reset() -> void:
 	hover_gain = 0.0
 	hover_recharge_rate = 0.0
 	_hover_delay = 0.0
+	_hover_spent = false
 	hook.reset()
 	reset_physics_interpolation()
 
@@ -616,12 +619,18 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		_jump_buffer = 0.0
 	var airborne_now := not grounded or takeoff
 	var can_hover := airborne_now and not mantling and not diving and not dash_started and dash_time <= 0.0 and not hook.active
-	var wants_hover := cmd.hover and ((was_hovering and (hover_unlimited or hover_charge > 0.0)) or hover_unlimited or hover_charge >= motion.hover_min_start)
+	if not cmd.hover or grounded:
+		_hover_spent = false
+	# Aiming floats a fall. It never stretches a jump, so holding aim from the
+	# ground costs nothing until the top of the arc.
+	var can_start := velocity.y <= motion.hover_start_rise and not _hover_spent \
+			and (hover_unlimited or hover_charge >= motion.hover_min_start)
+	var wants_hover := cmd.hover and (can_start or (was_hovering and (hover_unlimited or hover_charge > 0.0)))
 	if can_hover and wants_hover:
 		mode = Mode.HOVER
 	elif mode == Mode.HOVER:
 		mode = Mode.DASH if dash_time > 0.0 else (Mode.DIVE if diving else Mode.AIR)
-	sprinting = grounded and cmd.sprint and not low and not cmd.walk and not cmd.zoom and not wish.is_zero_approx()
+	sprinting = grounded and cmd.sprint and not low and not cmd.walk and not wish.is_zero_approx()
 	var speed := motion.sprint_speed if sprinting else motion.run_speed
 	if cmd.walk or low:
 		speed = WALK_SPEED
@@ -747,6 +756,7 @@ func _finish_hover(was_hovering: bool, motion: Motion, dt: float) -> void:
 		_hover_delay = motion.hover_recharge_delay
 		if not hover_unlimited and hover_charge <= 0.000001:
 			hover_charge = 0.0
+			_hover_spent = true
 			mode = Mode.AIR
 	else:
 		var prev := hover_charge

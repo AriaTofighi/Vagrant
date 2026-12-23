@@ -2,8 +2,6 @@ extends Camera3D
 
 const Setup = preload("res://tuning/setup.gd")
 const Walker = preload("res://player/walker.gd")
-const ZOOM := 2.0
-const ZOOM_SECONDS := 0.12
 const PIVOT_HEIGHT := 2.2
 const PASSAGE_HEIGHT := 1.02
 const BURST_GAP := 0.14 # Longer than one carbine shot interval.
@@ -12,6 +10,8 @@ const CARBINE_KICK := deg_to_rad(0.40)
 const CARBINE_CAP := deg_to_rad(2.4)
 const CARBINE_RISE_SPEED := deg_to_rad(12.0)
 const SHOTGUN_KICK := deg_to_rad(1.05)
+const SHAKE_ROLL := 3.2
+const SHAKE_FOV := 3.0
 var _duck := 0.0
 var yaw := 0.0
 var pitch := 0.0
@@ -26,10 +26,13 @@ var _pivot := Vector3.ZERO
 var _shoulder := 0.0
 var _shoulder_room := 1.0
 var _roll := 0.0
+# Impacts roll and widen the image only. The centre of the screen never moves.
+var _shake := 0.0
+var _shake_time := 0.0
+var _shake_roll := 0.0
 var _skim_time := 0.0
 var _skim_side := 0.0
 var _speed_blend := 0.0
-var _magnification := 1.0
 var _last_velocity := Vector3.ZERO
 var aim := Basis.IDENTITY
 
@@ -47,10 +50,11 @@ func reset(at: Vector3) -> void:
 	_burst_shots = 0
 	_since_shot = 0.0
 	_roll = 0.0
+	_shake = 0.0
+	_shake_roll = 0.0
 	_skim_time = 0.0
 	_skim_side = 0.0
 	_speed_blend = 0.0
-	_magnification = 1.0
 	_last_velocity = Vector3.ZERO
 	_distance = 5.0
 	_shoulder_room = 1.0
@@ -60,15 +64,24 @@ func reset(at: Vector3) -> void:
 	place()
 
 func look(delta: Vector2, tune: Setup) -> void:
-	var sensitivity := tune.sensitivity / _magnification
-	yaw = wrapf(yaw - deg_to_rad(delta.x * sensitivity), -PI, PI)
-	var change := deg_to_rad(delta.y * sensitivity) * (1.0 if tune.invert else -1.0)
+	yaw = wrapf(yaw - deg_to_rad(delta.x * tune.sensitivity), -PI, PI)
+	var change := deg_to_rad(delta.y * tune.sensitivity) * (1.0 if tune.invert else -1.0)
 	if change < 0:
 		var paid := minf(recoil, -change)
 		recoil -= paid
 		change += paid
 	pitch = clampf(pitch + change, -1.37, 1.37)
 	place()
+
+# strength runs from 0 to 1. Repeated hits build up to the strongest, not past it.
+func shake(strength: float) -> void:
+	_shake = maxf(_shake, clampf(strength, 0.0, 1.0))
+
+func _settle_shake(tune: Setup, dt: float) -> void:
+	_shake_time += dt
+	_shake = maxf(0.0, _shake - dt * lerpf(2.4, 4.2, _shake))
+	var wave := sin(_shake_time * 71.0) * .65 + sin(_shake_time * 43.0 + 1.3) * .35
+	_shake_roll = deg_to_rad(SHAKE_ROLL) * _shake * _shake * wave * tune.shake
 
 # Apply the kick after the trace. Downward input in look() pays off the same offset.
 func apply_recoil(shotgun: bool, strength := 1.0) -> void:
@@ -106,7 +119,7 @@ func _recover_recoil(dt: float) -> void:
 func place() -> void:
 	# Roll only the image. Keep the shoulder, wall probe and aim ray stable.
 	aim = Basis.from_euler(Vector3(minf(pitch + recoil, 1.42), yaw, 0))
-	basis = aim * Basis(Vector3.BACK, _roll)
+	basis = aim * Basis(Vector3.BACK, _roll + _shake_roll)
 	position = _pivot + camera_arm(_shoulder, _distance)
 
 func camera_arm(shoulder: float, distance: float) -> Vector3:
@@ -116,18 +129,19 @@ func camera_arm(shoulder: float, distance: float) -> Vector3:
 	arm.y = lerpf(arm.y, clampf(arm.y, -.60, 0.0), smoothstep(0.0, 1.0, _duck))
 	return arm
 
-func follow(body: Walker, zooming: bool, tune: Setup, dt: float) -> void:
+func follow(body: Walker, tune: Setup, dt: float) -> void:
 	var velocity := body.velocity
 	var swinging := body.hook.taut
 	_recover_recoil(dt)
+	_settle_shake(tune, dt)
 	var turn := 0.0
 	if swinging and dt > 0.0 and velocity.length_squared() > 64.0:
 		var sideways := (velocity - _last_velocity).slide(velocity.normalized()).dot(aim.x)
 		turn = clampf(sideways / (dt * 70.0), -1.0, 1.0) * smoothstep(8.0, 26.0, velocity.length())
-	if body.skim_gain > 0.0 and not zooming:
+	if body.skim_gain > 0.0:
 		_skim_side = body.push_normal.dot(aim.x)
 		_skim_time = .24
-	if zooming or swinging:
+	if swinging:
 		_skim_time = 0.0
 	var bank_rate := 8.0
 	if _skim_time > 0.0:
@@ -137,13 +151,12 @@ func follow(body: Walker, zooming: bool, tune: Setup, dt: float) -> void:
 	_last_velocity = velocity
 	_roll = lerpf(_roll, -turn * deg_to_rad(tune.bank), 1.0 - exp(-dt * bank_rate))
 	_speed_blend = lerpf(_speed_blend, smoothstep(13.0, 40.0, velocity.length()), 1.0 - exp(-dt * 7.0))
-	_magnification = move_toward(_magnification, ZOOM if zooming else 1.0, dt * (ZOOM - 1.0) / ZOOM_SECONDS)
 	update_fov(tune)
 	fit_posture(body, tune, dt)
 
 func update_fov(tune: Setup) -> void:
-	var horizontal := tune.fov + tune.speed_fov * _speed_blend
-	fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(horizontal) * 0.5) * 9.0 / 16.0 / _magnification))
+	var horizontal := tune.fov + tune.speed_fov * _speed_blend + SHAKE_FOV * _shake * _shake * tune.shake
+	fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(horizontal) * 0.5) * 9.0 / 16.0))
 
 # Lower the camera only for a low passage. Look ahead on entry, then wait
 # for the full boom to clear the beam before lifting the camera again.

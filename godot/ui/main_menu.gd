@@ -3,8 +3,8 @@ extends Control
 # The front end. It draws over the live title shot and uses the same typeface,
 # colors and leaning shapes as the HUD.
 const Kit = preload("res://art/kit.gd")
-const Weapon = preload("res://combat/weapon.gd")
 const Pause = preload("res://ui/pause.gd")
+const Weapon = preload("res://combat/weapon.gd")
 const Wordmark = preload("res://ui/wordmark.gd")
 const HEADING = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
 const BODY = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
@@ -31,6 +31,7 @@ var choosing_mode: bool:
 	get: return _modes[0].visible or _solo.visible
 var preferred_mode := 0
 var _solo := VBoxContainer.new()
+var format := OptionButton.new()
 var difficulty := OptionButton.new()
 var starting_weapon := OptionButton.new()
 var _start := Button.new()
@@ -146,6 +147,9 @@ func _build_solo() -> void:
 		difficulty.add_item(Pause.DifficultyProfile.label(tier))
 	for title in Weapon.NAMES:
 		starting_weapon.add_item(title)
+	format.add_item("Agent hunt")
+	format.add_item("Ten waves")
+	_solo_field("Run", format)
 	_solo_field("Enemy difficulty", difficulty)
 	_solo_field("Starting weapon", starting_weapon)
 	var actions := HBoxContainer.new()
@@ -179,6 +183,7 @@ func _solo_field(caption: String, picker: OptionButton) -> void:
 func configure_solo(settings: Pause) -> void:
 	# Share the native-size dropdown, popup and focus styles with Settings.
 	_solo.theme = settings.theme
+	format.select(settings.solo_format)
 	difficulty.select(settings.practice_tier)
 	_aids.visible = settings.immortal or settings.unlimited or settings.unlimited_hover
 
@@ -214,7 +219,7 @@ func _layout() -> void:
 	for row in _solo.get_children():
 		if row is HBoxContainer:
 			row.add_theme_constant_override("separation", _px(16))
-	for picker in [difficulty, starting_weapon]:
+	for picker in [format, difficulty, starting_weapon]:
 		picker.custom_minimum_size = Vector2(_px(310), _px(50))
 	_start.custom_minimum_size.y = _px(54)
 	_solo.size = Vector2(_px(530), 0)

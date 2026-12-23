@@ -13,7 +13,7 @@ const Target = preload("res://combat/target.gd")
 const Constable = preload("res://combat/enemies/constable.gd")
 const DT := 1.0 / 120.0
 # Each test runs to completion, so a script error cannot look like a pass.
-const TESTS := ["offers", "seeds", "air_attacks", "tricks", "momentum", "falloff", "passives", "triggers", "shots", "salvage",
+const TESTS := ["offers", "seeds", "air_attacks", "tricks", "momentum", "falloff", "weapon_lock", "passives", "triggers", "shots", "levels", "combos", "salvage",
 	"constable", "win", "loss", "cleanup"]
 
 var game: Practice
@@ -32,11 +32,15 @@ func begin() -> void:
 	game.set_physics_process(false)
 	game.set_process_input(false)
 	await physics_frame
-	for test: String in TESTS:
+	# Name tests after -- to run only those.
+	var chosen := OS.get_cmdline_user_args()
+	if chosen.is_empty():
+		chosen = PackedStringArray(TESTS)
+	for test in chosen:
 		await call("test_" + test)
 	game.fx.audio.clear()
-	var ok := failures.is_empty() and finished == TESTS.size()
-	print("ARENA_RUN_CHECK ", "PASS" if ok else "FAIL", " (%d of %d tests finished)" % [finished, TESTS.size()])
+	var ok := failures.is_empty() and finished == chosen.size()
+	print("ARENA_RUN_CHECK ", "PASS" if ok else "FAIL", " (%d of %d tests finished)" % [finished, chosen.size()])
 	quit(0 if ok else 1)
 
 func expect(ok: bool, label: String) -> void:
@@ -97,9 +101,10 @@ func test_offers() -> void:
 	expect(not run.halted() and not game.screen.visible, "fight starts after the choice")
 	var rng := RandomNumberGenerator.new()
 	for id: String in Build.UPGRADES:
-		run.build.add(id)
-		expect(not run.build.offer(rng).has(id), "never offers an owned upgrade")
-	expect(run.build.offer(rng).is_empty(), "no cards left once everything is owned")
+		while run.build.level(id) < Build.top_level(id):
+			run.build.add(id)
+		expect(not run.build.offer(rng).has(id), "never offers a finished upgrade")
+	expect(run.build.offer(rng).is_empty(), "no cards left once everything is at the top")
 	finished += 1
 
 func test_seeds() -> void:
@@ -219,6 +224,48 @@ func test_momentum() -> void:
 	clear_enemies()
 	finished += 1
 
+func test_weapon_lock() -> void:
+	await quiet_run()
+	clear_enemies()
+	var run := game.run
+	expect(game.pads.all(func(pad: Node3D) -> bool: return not pad.visible), "no floor guns in a run")
+	var cmd := Command.new()
+	cmd.weapon_slot = 2
+	await step(cmd)
+	cmd = Command.new()
+	cmd.weapon_steps = 1
+	await step(cmd)
+	hold(game.pads[1].position)
+	for i in 5:
+		await step()
+	expect(game.weapon.kind == Weapon.Kind.CARBINE and not game.weapon.switching, "a run keeps its weapon")
+
+	# Precision and hover shots support Momentum.
+	var far := spawn("WEAVER", Vector3(0, 10, -60))
+	run.after_shot(shot_at(far, 24.0, false))
+	expect(run.momentum.value == 0.0, "a body hit builds nothing")
+	run.after_shot(shot_at(far, 48.0, true))
+	expect(is_equal_approx(run.momentum.value, Momentum.CORE_CARBINE), "a core hit builds Momentum at range")
+	var m := Momentum.new()
+	m.value = 0.5
+	m._slow_time = 2.0
+	m.hover_hit()
+	for i in 60:
+		m.tick(DT, 3.0, 20.0)
+	expect(m.value == 0.5, "landing hover shots holds the drain")
+	for i in 60:
+		m.tick(DT, 3.0, 20.0)
+	expect(m.value < 0.5, "but only briefly")
+	clear_enemies()
+	game.menu.select_mode(Pause.PracticeMode.FREE)
+	game.reset()
+	await physics_frame
+	cmd = Command.new()
+	cmd.weapon_slot = 2
+	await step(cmd)
+	expect(game.weapon.kind == Weapon.Kind.SHOTGUN and game.pads[0].visible, "Free Practice still swaps")
+	finished += 1
+
 func carbine_damage(distance: float) -> float:
 	var impact := Weapon.Impact.new()
 	impact.victim = game.enemies[0]
@@ -230,10 +277,10 @@ func test_falloff() -> void:
 	await quiet_run()
 	clear_enemies()
 	spawn("WEAVER", Vector3(0, 10, 0))
-	expect(is_equal_approx(carbine_damage(30.0), 20.0), "full carbine damage at 30 m")
-	expect(is_equal_approx(carbine_damage(90.0), 8.0), "40% carbine damage beyond 80 m")
+	expect(is_equal_approx(carbine_damage(30.0), 24.0), "full carbine damage inside 38 m")
+	expect(is_equal_approx(carbine_damage(90.0), 9.6), "40% carbine damage beyond 72 m")
 	game.weapon.carbine_falloff = false
-	expect(is_equal_approx(carbine_damage(90.0), 20.0), "no falloff outside Loitering")
+	expect(is_equal_approx(carbine_damage(90.0), 24.0), "no falloff outside Loitering")
 	clear_enemies()
 	finished += 1
 
@@ -325,7 +372,7 @@ func shot_at(victim: Enemy, raw: float, core: bool) -> Weapon.Shot:
 	return shot
 
 func test_shots() -> void:
-	var expected := {"bank_shot": [60, 1], "chain_reaction": [35, 3], "split_round": [35, 2]}
+	var expected := {"bank_shot": [60, 1], "split_round": [35, 2]}
 	for id: String in expected:
 		await quiet_run()
 		clear_enemies()
@@ -356,7 +403,168 @@ func test_shots() -> void:
 	expect(still == 1.0 and is_equal_approx(game.weapon.damage_scale, 1.6), "No Fixed Address scales with speed")
 	finished += 1
 
+func test_levels() -> void:
+	expect(Build.UPGRADES.size() >= 20, "at least twenty upgrades")
+	var families := {}
+	for id: String in Build.UPGRADES:
+		expect(Build.RARITY.has(Build.rarity(id)) and Build.top_level(id) in [1, 2, 3], id + " is well formed")
+		families[Build.family(id)] = families.get(Build.family(id), 0) + 1
+	expect(families.values().all(func(count: int) -> bool: return count >= 2), "every family has company")
+	# Rarer cards come up less, and a family you own comes up more.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var seen := {}
+	var blasts := [0, 0]
+	var build := Build.new()
+	for owned in 2:
+		if owned:
+			build.add("backdraft")
+			build.add("hard_landing")
+		for i in 1500:
+			for id in build.offer(rng):
+				if owned == 0:
+					seen[id] = seen.get(id, 0) + 1
+				if Build.family(id) == "Blasts":
+					blasts[owned] += 1
+	expect(seen.size() == Build.UPGRADES.size(), "every upgrade can appear")
+	expect(seen["backdraft"] > seen["chain_reaction"] and seen["chain_reaction"] > seen["aftershock"], "rarity orders the odds")
+	expect(blasts[1] > blasts[0] * 1.3, "owned families come up more (%d, %d)" % blasts)
+	await quiet_run()
+	give("bank_shot")
+	give("bank_shot")
+	expect(game.run.build.level("bank_shot") == 2 and game.run.build.upgrades.size() == 1, "a second copy raises the level")
+	expect(game.run.notice_detail == "They bounce twice.", "and says what changed")
+	give("second_wind")
+	give("second_wind")
+	expect(game.player.extra_dashes == 2, "Second Wind reaches three dashes")
+	give("adrenaline")
+	game.run.momentum.value = 1.0
+	expect(is_equal_approx(game.run.momentum.damage_bonus(), 0.65), "Adrenaline raises the Momentum bonus")
+	finished += 1
+
+func scale_now() -> float:
+	game.run.before_shot()
+	return game.weapon.damage_scale
+
+func test_combos() -> void:
+	await quiet_run()
+	clear_enemies()
+	var run := game.run
+	var p := game.player
+	hold(Vector3(0, 30, 40))
+	# Shot bonuses arm, multiply and are spent by one shot.
+	give("whiplash")
+	give("trick_shot")
+	give("last_call")
+	expect(scale_now() == 1.0, "nothing is loaded yet")
+	p.hook.timed_release = true
+	run.after_move(false, DT)
+	p.hook.timed_release = false
+	expect(run.whip and scale_now() >= 2.0, "Whiplash doubles the next shot")
+	run.shot_fired()
+	run.momentum.reset()
+	run.hot_rounds = 0
+	expect(scale_now() == 1.0, "and only that one")
+	game.weapon._magazines[0] = 0
+	p.slide_gain = 2.0
+	run._check_trick()
+	p.slide_gain = 0.0
+	run.momentum.reset()
+	expect(run.hot_rounds == 14 and is_equal_approx(scale_now(), 1.35), "trick rounds hit harder")
+	game.weapon._magazines[0] = 7
+	expect(is_equal_approx(scale_now(), 1.35 * 1.6), "Last Call multiplies with them")
+	expect(run.loaded().contains("14"), "the HUD counts them")
+
+	# Wall kicks.
+	await quiet_run()
+	clear_enemies()
+	give("wall_tax")
+	give("rebound")
+	hold(Vector3(12, 20, 40))
+	var near := spawn("WEAVER", Vector3(12, 20, 34))
+	await step()
+	near.position = Vector3(12, 20, 34)
+	p.jump_number = p.Jump.WALL
+	for i in 7:
+		run._check_kicks()
+	expect(run.kicks == run.MAX_KICKS and is_equal_approx(scale_now(), 2.0), "Wall Tax stacks to five")
+	expect(near.hp < near.maximum, "Rebound shocks nearby enemies")
+	p.jump_number = p.Jump.NONE
+	clear_enemies()
+
+	# A chain of deaths travels, repeats with Aftershock, and always ends.
+	await quiet_run()
+	clear_enemies()
+	give("chain_reaction")
+	give("aftershock")
+	give("static_charge")
+	give("clean_getaway")
+	hold(Vector3(0, 40, 60))
+	var crowd: Array[Enemy] = []
+	for i in 12:
+		var each := spawn("SKITTERER", Vector3(i * 4.0 - 22.0, 0.02, 0))
+		each.hp = 30
+		crowd.append(each)
+	var large := spawn("WARDEN", Vector3(-22, 0.02, 4))
+	await physics_frame
+	p.dash_ready = false
+	var shot := shot_at(crowd[0], 100.0, false)
+	var victim: Target = crowd[0]
+	shot.hits[victim].lethal = victim.damage(100)
+	run.after_shot(shot)
+	expect(p.dash_ready, "Clean Getaway returns the dash")
+	for i in 200:
+		run._budget = run.STRIKES_PER_TICK
+		run._run_blasts(DT)
+	var dead := crowd.filter(func(each: Enemy) -> bool: return each.hp <= 0).size()
+	expect(dead >= 4 and dead < 12, "a chain spreads but is capped (%d of 12)" % dead)
+	expect(run._blasts.is_empty(), "and burns out")
+	expect(large.hp < large.maximum and run._charged.has(large), "blasts leave survivors charged")
+	var before := large.hp
+	run.after_shot(shot_at(large, 100.0, false))
+	expect(before - large.hp == 60 and not run._charged.has(large), "a shot sets the charge off once (%d)" % (before - large.hp))
+	# The budget holds even if everything goes off together.
+	run._budget = 5
+	before = large.hp
+	for i in 20:
+		run.strike(large, 1.0, Vector3.ZERO)
+	expect(before - large.hp == 5, "strikes per tick are limited")
+	clear_enemies()
+
+	# Speed and the grapple line.
+	await quiet_run()
+	clear_enemies()
+	give("sonic_boom")
+	give("live_wire")
+	hold(Vector3(0, 30, 40))
+	near = spawn("WEAVER", Vector3(0, 30, 35))
+	await physics_frame
+	p.velocity = Vector3(0, 0, -36)
+	run._check_boom(DT)
+	var hurt := near.maximum - near.hp
+	expect(hurt > 0, "Sonic Boom breaks at speed")
+	run._check_boom(DT)
+	expect(near.maximum - near.hp == hurt, "and not again while cruising")
+	p.velocity = Vector3.ZERO
+	for i in 90:
+		var cmd := Command.new()
+		cmd.hook = true
+		cmd.hook_pressed = i == 0
+		p.position = Vector3(0, 12, 0)
+		p.velocity = Vector3.ZERO
+		game.cam.yaw = 0.0
+		game.cam.pitch = 0.9
+		near.position = Vector3(0, 19, -1)
+		near.hp = near.maximum
+		await step(cmd)
+		if near.hp < near.maximum:
+			break
+	expect(p.hook.active and near.hp < near.maximum, "Live Wire shocks along the line")
+	clear_enemies()
+	finished += 1
+
 func test_salvage() -> void:
+	game.menu.select_mode(Pause.PracticeMode.ARENA)
 	game.reset()
 	await physics_frame
 	await pick()

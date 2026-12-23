@@ -15,13 +15,13 @@ The goal is a fast, athletic run with a clear push-off and a relaxed recovery. T
 | Situation | Intended movement |
 | --- | --- |
 | Free run or sprint | Turn the hips, chest and carried weapon toward travel. Let the head follow the camera within 72° of the chest. |
-| Fire or zoom on a forward diagonal | Keep the full 45° leg turn. Align the gun immediately. Let the spine absorb the difference as the chest returns toward the camera. |
+| Fire or hover on a forward diagonal | Keep the full 45° leg turn. Align the gun immediately. Let the spine absorb the difference as the chest returns toward the camera. |
 | Move sideways while aiming | Face the camera and take shorter side steps. Keep the hips steady near 90° so small direction changes cannot flip the knees. |
 | Move backward while aiming | Turn the hips toward the opposite diagonal and backpedal. Keep the weapon on target. |
 
 For a steady W+D sprint, the camera sees 45° of travel to the right. The pelvis also turns 45° to the right. In the pelvis frame, the step goes straight forward. This is why the diagonal preserves heel lift. Apply the side-step corrections in `pose_leg` **after** this rotation. Use the same frame for the boot path, knee bend direction, shin guards and planted foot.
 
-Firing leaves sprint speed available. Zoom disables automatic sprint in [controls.gd](../godot/player/controls.gd). Keep this distinction when changing the pose. [Walker](../godot/player/walker.gd) owns physical movement.
+Firing leaves sprint speed available. Hovering also keeps the gun raised. [Walker](../godot/player/walker.gd) owns physical movement.
 
 ## What to tune
 
@@ -77,7 +77,7 @@ Compare early and late roll cancels. For each vault, compare a press during the 
 Change one setting at a time. Use the same camera, terrain and input for each comparison. The [record and replay instructions](../README.md#traversal--combat) describe how to repeat an input sequence. Review the run at normal speed first. Slow it down to locate a problem.
 
 - Alternate W, W+A and W+D. Compare heel height, push-off, shoulder swing and the time each foot stays on the ground.
-- Hold a diagonal. Tap fire, hold fire, zoom and release. Check the first shot, the return to carry and a queued shotgun shot near cover.
+- Hold a diagonal. Tap fire, hold fire, hover and release. Check the first shot, the return to carry and a queued shotgun shot near cover.
 - While aiming, move from a forward diagonal through a sidestep into a backward diagonal. Repeat on the other side. Watch for a sudden knee or head turn.
 - Brake on a ramp, reverse, jump, land and roll. Check for sliding soles, locked knees and a leftover turn when the player stops.
 

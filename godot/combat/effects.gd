@@ -3,8 +3,10 @@ extends Node3D
 const Kit = preload("res://art/kit.gd")
 const Sound = preload("res://combat/sound.gd")
 const GroundDust = preload("res://art/ground_dust.gd")
+const Wreckage = preload("res://combat/wreckage.gd")
 var audio := Sound.new()
 var dust := GroundDust.new()
+var wreckage := Wreckage.new()
 var streaks: Array[Tracer] = []
 var _bullet := ImmediateMesh.new()
 var rng := RandomNumberGenerator.new()
@@ -27,7 +29,7 @@ class Tracer extends MeshInstance3D:
 			hide()
 			return
 		# Preserve the firing offset when strafing. Only the projected
-		# length changes with zoom. The nose still points at the same hit.
+		# length changes with the view. The nose still points at the same hit.
 		var from := origin + (camera_position - camera_at_fire)
 		sight = camera_position.lerp(contact, depth_fraction)
 		var head := lerpf(start, 1.0, smoothstep(0.0, .028, age))
@@ -47,6 +49,12 @@ var cursor := 0
 func _ready() -> void:
 	add_child(audio)
 	add_child(dust)
+	add_child(wreckage)
+	wreckage.sparked.connect(func(at: Vector3, count: int) -> void: burst(at, Vector3.UP, Kit.GOLD, count, true))
+	wreckage.broke.connect(func(grade: Wreckage.Grade, at: Vector3) -> void:
+		if grade != Wreckage.Grade.LIGHT:
+			audio.spatial("breakup", at, -7, &"Impacts", .86 if grade == Wreckage.Grade.HEAVY else .62)
+			audio.spatial("blast", at, -9 if grade == Wreckage.Grade.HEAVY else -1, &"Enemies", 1.1 if grade == Wreckage.Grade.HEAVY else .7))
 	# Kit.span maps the nose to local -Z. Fade the copper tail to zero.
 	var paint := StandardMaterial3D.new()
 	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -67,7 +75,7 @@ func _ready() -> void:
 			_bullet.surface_add_vertex(a + Vector3.FORWARD * .25)
 			_bullet.surface_add_vertex(b + Vector3.FORWARD * .25)
 	_bullet.surface_end()
-	for i in range(84):
+	for i in range(220):
 		var chip := Chip.new()
 		chip.part = Kit.box(self, Vector3.ZERO, Vector3.ONE, Kit.WHITE)
 		chip.part.hide()
@@ -118,6 +126,7 @@ func burst(at: Vector3, normal: Vector3, color: Color, count: int, sparks := fal
 
 func tick(dt: float) -> void:
 	dust.tick(dt)
+	wreckage.tick(dt)
 	for chip in pool:
 		if chip.life > 0:
 			chip.life -= dt
@@ -129,6 +138,7 @@ func tick(dt: float) -> void:
 
 func clear() -> void:
 	dust.clear()
+	wreckage.clear()
 	for streak in streaks:
 		streak.hide()
 	audio.clear()

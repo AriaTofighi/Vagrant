@@ -196,7 +196,7 @@ func dismiss(fx: Effects) -> void:
 		if not is_instance_valid(enemy):
 			continue
 		if enemy.hp > 0 and fx:
-			fx.burst(enemy.position + Vector3.UP, Vector3.UP, Kit.STEEL, 12)
+			fx.wreckage.scatter(enemy.position + Vector3.UP, enemy.marker_height)
 		if prune_callback.is_valid():
 			prune_callback.call(enemy)
 	live_enemies.clear()

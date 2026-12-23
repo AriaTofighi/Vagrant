@@ -25,10 +25,11 @@ extends Resource
 @export var fov := 85.0
 @export var speed_fov := 10.0
 @export var bank := 4.0
+@export_range(0.0, 1.0, 0.05) var shake := 0.8
 
 @export_group("Carbine")
 @export var rate := 9.0
-@export var damage := 20
+@export var damage := 24
 @export var weak_multiplier := 2.0
 
 @export_group("Opposition")
