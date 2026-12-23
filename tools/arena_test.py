@@ -42,7 +42,7 @@ def main():
         rows = [r for each in rounds.values() for r in each]
         last = json.loads(base.with_suffix('.json').read_text(encoding='utf-8'))
         cleared += result.returncode == 0
-        print(f"{last['profile']}   seed {seed}   round {int(last['round'])}   kills {int(last['kills'])}   "
+        print(f"{last['profile']}   seed {seed}   cleared {int(last['cleared'])}   kills {int(last['kills'])}   "
               f"peak crowd {int(max(r['visible'] for r in rows))}   "
               f"hits {last['hits']/max(1,last['shots']):.1%}   {summary[0]}", flush=True)
     print(f'Cleared {args.goal} rounds in {cleared}/{len(args.seeds)} runs')
