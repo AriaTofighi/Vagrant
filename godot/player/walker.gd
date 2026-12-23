@@ -7,7 +7,7 @@ const Grapple = preload("res://player/grapple.gd")
 const Kit = preload("res://art/kit.gd")
 const START := Vector3(0, 4.02, 8)
 const HEIGHT := 1.85
-const STRIKE_COVER := 0.4
+const STRIKE_COVER := 0.15
 # Drop that earns a dive slide. A plain jump peaks at 2.6 m.
 const DIVE_DROP := 3.4
 const LOW_HEIGHT := 1.10
@@ -824,11 +824,8 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			pump_strength = smoothstep(0.0, 18.0, -velocity.slide(axis).y)
 	if hook.struck:
 		restore_dash()
-		# Time to turn around before anything beside it hits back.
+		# Enough to bounce clear of the machine itself, and no more.
 		protection = maxf(protection, STRIKE_COVER)
-	if hook.reeling:
-		# Nothing lands on the way in.
-		protection = maxf(protection, 0.1)
 	if not is_on_floor() and hook.take_dash_charge():
 		restore_dash()
 	if hook.active or mantling:

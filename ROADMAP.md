@@ -17,7 +17,7 @@ A first full playthrough went well. It also showed that air dashes beat everythi
 ### Settled
 
 - **Movement:** you always run. Hover has its own key, which you can hold or toggle. There is no walk and no zoom.
-- **The grapple is the strongest way in.** A strike finishes small machines and cracks large ones. Air dashes come back slowly by themselves, and at once from a strike or a kick.
+- **The grapple is the strongest way in.** A strike finishes small machines and cracks large ones. You hold one, and earn it back with a gun kill, a kick off a machine or a gold ring. This is a prototype to playtest. Air dashes come back slowly by themselves, and at once from a strike or a kick.
 - **Kicks work off machines as well as walls,** and so do the upgrades for them.
 - **Every Space can be turned on the machines.** Hook a gold ring to ring a bell, turn the light, drop a safe or move the walls.
 - **Weapons:** one gun for the whole run, chosen before it starts. The four are the Carbine, Shotgun, Locator and Blaster.

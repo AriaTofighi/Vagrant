@@ -149,6 +149,10 @@ func trespass(index := 1) -> void:
 	await physics_frame
 
 func check_trespass() -> void:
+	# Aiming at a breakable wall on the way out used to stop the next Space.
+	game.weapon.focus = hunt.districts.barriers[0]
+	game.load_space(1)
+	expect(game.weapon.focus == null, "the gun lets go of a wall that is left behind")
 	var began := Time.get_ticks_msec()
 	await trespass()
 	print("  Trespass opens in %d ms" % (Time.get_ticks_msec() - began))
@@ -1076,6 +1080,7 @@ func check_rings() -> void:
 	var out: Vector3 = bell.global_position.slide(Vector3.UP).normalized()
 	p.position = bell.global_position.slide(Vector3.UP) - out * 22.0 + Vector3.UP * 0.02
 	p.reset_physics_interpolation()
+	p.hook.strike_ready = false
 	for i in 60:
 		var look: Vector3 = (bell.global_position - game.cam.global_position).normalized()
 		game.cam.yaw = atan2(-look.x, -look.z)
@@ -1087,4 +1092,5 @@ func check_rings() -> void:
 		game.step_local(cmd, DT)
 		await physics_frame
 	expect(not bell.charged and p.hook.active, "hooking a bell rings it, and it holds the swing")
+	expect(p.hook.strike_ready, "and earns a grapple strike")
 	finished += 1

@@ -65,6 +65,11 @@ var struck: Node3D
 var prey: Array = []
 var quarry: Node3D
 var marked: Node3D
+# One strike at a time. Catching a machine spends it, and a gun kill, a kick off
+# a machine or a gold ring brings it back.
+var strike_ready := true
+# The machine the hook would catch if a strike were ready.
+var barred: Node3D
 var _reel_left := 0.0
 var _spent: Node3D
 var _rest := 0.0
@@ -150,6 +155,7 @@ class State:
 	var reel_left: float
 	var spent: Node3D
 	var rest: float
+	var strike_ready: bool
 
 func capture(body: CharacterBody3D) -> State:
 	var state := State.new()
@@ -186,6 +192,7 @@ func capture(body: CharacterBody3D) -> State:
 	state.reel_left = _reel_left
 	state.spent = _spent
 	state.rest = _rest
+	state.strike_ready = strike_ready
 	return state
 
 func restore(body: CharacterBody3D, state: State) -> void:
@@ -223,6 +230,8 @@ func restore(body: CharacterBody3D, state: State) -> void:
 	_reel_left = state.reel_left
 	_spent = state.spent if is_instance_valid(state.spent) else null
 	_rest = state.rest
+	strike_ready = state.strike_ready
+	barred = null
 	if not quarry and not _anchor and deployed:
 		phase = Phase.DISARMED
 
@@ -245,6 +254,8 @@ func reset() -> void:
 	_next = null
 	quarry = null
 	marked = null
+	strike_ready = true
+	barred = null
 	_spent = null
 	_rest = 0.0
 	_reel_left = 0.0
@@ -314,6 +325,12 @@ static func middle(enemy: Node3D) -> Vector3:
 func catchable(enemy: Variant) -> bool:
 	return is_instance_valid(enemy) and not enemy.is_queued_for_deletion() and enemy.hp > 0 and enemy.arriving <= 0.0
 
+# Bring the strike back. True if it was spent.
+func ready_strike() -> bool:
+	var spent := not strike_ready
+	strike_ready = true
+	return spent
+
 # The enemy closest to the crosshair, if one is clearly being aimed at.
 func prey_candidate(space: PhysicsDirectSpaceState3D, view: Transform3D, origin: Vector3, tune: Setup) -> Node3D:
 	if tune.reel_speed <= 0.0:
@@ -329,7 +346,7 @@ func prey_candidate(space: PhysicsDirectSpaceState3D, view: Transform3D, origin:
 			continue
 		# A large or close machine fills more of the view, so allow for its size.
 		var error := (-view.basis.z).angle_to(at - view.origin) - atan(enemy.marker_height * 0.4 / distance)
-		if enemy == marked:
+		if enemy == marked or enemy == barred:
 			error -= deg_to_rad(1.5)
 		if error < minf(best, PREY_CONE) and visible_from(space, origin, at) and visible_from(space, view.origin, at):
 			best = error
@@ -469,6 +486,8 @@ func update(body: CharacterBody3D, origin: Vector3, cmd: Command, tune: Setup, d
 	_rest = maxf(0.0, _rest - dt)
 	if not catchable(marked):
 		marked = null
+	if not catchable(barred):
+		barred = null
 	# A release and a new press can both occur between physics ticks.
 	if phase != Phase.ARMED and (not cmd.hook or cmd.hook_pressed):
 		detach(body, true)
@@ -480,7 +499,9 @@ func update(body: CharacterBody3D, origin: Vector3, cmd: Command, tune: Setup, d
 		var had_candidate := has_candidate
 		var space := body.get_world_3d().direct_space_state
 		acquire(space, cmd.view, origin, body.velocity, tune)
-		marked = prey_candidate(space, cmd.view, origin, tune) if not prey.is_empty() else null
+		var aimed_at := prey_candidate(space, cmd.view, origin, tune) if not prey.is_empty() else null
+		marked = aimed_at if strike_ready else null
+		barred = null if strike_ready else aimed_at
 		_scan_timer = 1.0 / 40.0
 		preview_acquired = not had_candidate and candidate_fresh
 	if not latch or not has_candidate or tune.hook_speed <= 0.0:
@@ -508,6 +529,7 @@ func advance_flight(body: CharacterBody3D, origin: Vector3, tune: Setup, dt: flo
 		_tip = _tip.move_toward(at, _flight_speed * dt)
 		if _tip.is_equal_approx(at):
 			phase = Phase.REEL
+			strike_ready = false
 			attached = true
 			_scan_timer = 0.0
 			length = origin.distance_to(at)
@@ -542,6 +564,9 @@ func _miss() -> void:
 func reel(body: CharacterBody3D, origin: Vector3, tune: Setup, dt: float) -> Vector3:
 	_reel_left -= dt
 	if not catchable(quarry) or _reel_left <= 0.0:
+		# Someone else finished it first, so the strike was never used.
+		if not catchable(quarry):
+			strike_ready = true
 		detach(body)
 		return body.velocity
 	_tip = middle(quarry)

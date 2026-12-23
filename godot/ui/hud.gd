@@ -284,6 +284,8 @@ func draw_vitals(bottom: float) -> void:
 		words(Vector2(GUTTER + after, bottom - 23), "+%d" % run.momentum.healed, TITLE,
 			Color(Kit.WHITE, smoothstep(0.0, .3, run.momentum.healed_left)))
 	draw_dashes(Vector2(GUTTER + WIDTH, bottom - 31))
+	if combat_active:
+		draw_strike(Vector2(GUTTER + WIDTH + 28, bottom - 31))
 
 # Momentum sits between health and ammunition. The number is its damage bonus.
 func draw_momentum(middle: float, bottom: float) -> void:
@@ -293,6 +295,20 @@ func draw_momentum(middle: float, bottom: float) -> void:
 	words(Vector2(middle - WIDTH * .5, bottom - 18), "Momentum", LABEL, Kit.WHITE)
 	words(Vector2(middle + WIDTH * .5, bottom - 18), "+%d%%" % bonus, TITLE, Kit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
 	meter(Rect2(Vector2(middle - WIDTH * .5, bottom - 10) * _unit, Vector2(WIDTH, 10) * _unit), run.momentum.value, Kit.GOLD)
+
+# The bracket from around a machine. Gold while a grapple strike is ready.
+func draw_strike(at: Vector2) -> void:
+	var ready := player.hook.strike_ready
+	bracket((at * _unit).round(), 14.0, Kit.GOLD if ready else Color(MUTED, .55))
+	if ready:
+		draw_circle((at * _unit).round(), 6.5 * _unit, SHADOW)
+		draw_circle((at * _unit).round(), 5.0 * _unit, Kit.GOLD)
+
+func bracket(at: Vector2, extent: float, tint: Color) -> void:
+	for i in 4:
+		var out := Vector2.ONE.rotated(i * PI / 2) * extent * _unit
+		stroke(at + out, at + out - Vector2(out.x * .5, 0), tint, 2.0)
+		stroke(at + out, at + out - Vector2(0, out.y * .5), tint, 2.0)
 
 # One arrow per dash you can use now. A spent dash leaves its outline.
 func draw_dashes(at: Vector2) -> void:
@@ -696,6 +712,10 @@ func _draw() -> void:
 				var dot := preview + Vector2.UP * 7.0
 				draw_circle(dot, 4.0, SHADOW)
 				draw_circle(dot, 3.0 if hook.launch_ready else 1.7, tint)
+	if is_instance_valid(hook.barred) and not hook.deployed:
+		var spent_on: Vector3 = hook.middle(hook.barred)
+		if not camera.is_position_behind(spent_on):
+			bracket(camera.unproject_position(spent_on), 13.0, Color(MUTED, .7))
 	if hook.flying and not camera.is_position_behind(hook.point):
 		var destination := camera.unproject_position(hook.point)
 		draw_arc(destination, 7, 0, TAU, 24, SHADOW, 4, true)

@@ -401,6 +401,8 @@ func load_space(index: int) -> void:
 		return
 	wave_spawner.stop()
 	clear_enemies()
+	# It may be aimed at a wall that goes with the arena.
+	weapon.focus = null
 	remove_child(arena)
 	arena.queue_free()
 	_build_arena(index)
@@ -1062,7 +1064,10 @@ func step_local(cmd: Command, dt: float) -> void:
 		_hook_strike(player.hook.struck)
 	if player.kicked:
 		_kick_off(player.kicked)
+		_ready_strike()
 	if player.hook.attached and player.hook.arch != 0 and wave_spawner:
+		if player.hook.gold.has(player.hook.arch):
+			_ready_strike()
 		wave_spawner.catch_ring(player.hook.arch, fx)
 	if run:
 		run.after_move(diving, dt)
@@ -1160,6 +1165,11 @@ func step_local(cmd: Command, dt: float) -> void:
 		var along := offset.dot(bolt.velocity)
 		if along <= 0 and along > -dt * bolt.velocity.length_squared() and offset.length_squared() < 12:
 			fx.audio.crossfire(bolt.position)
+
+# Something the player did has earned the next grapple strike.
+func _ready_strike() -> void:
+	if player.hook.ready_strike():
+		fx.audio.play("anchor", -15, &"Movement", 1.6)
 
 # The end of a grapple into an enemy.
 func _hook_strike(enemy: Enemy) -> void:
@@ -1348,6 +1358,8 @@ func reward_hits(shot: Weapon.Shot) -> void:
 			dealt += total.amount
 			if total.lethal:
 				kills += 1
+				if victim is Enemy:
+					_ready_strike()
 		var refund := minf(motion.hover_damage_cap, dealt * motion.hover_damage_rate) + kills * motion.hover_kill_bonus
 		player.add_hover_charge(refund)
 		if run:

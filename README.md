@@ -46,7 +46,8 @@ A Space is three waves and then one Agent. A run is five Spaces: Loitering, Tres
 3. **After the third wave, the Agent drops in.** It wears a crown in the world, on the radar and on its health bar.
 4. **At half health it calls guards.** Bright lines join it to them, and nothing hurts it until they fall. Then it is stunned and open.
 
-- **Grapple into machines.** A strike destroys anything small and cracks the larger ones open: they are stunned, and take 50% more damage while they glow gold. Nothing hurts you on the way in, and you get your air dash back.
+- **Grapple into machines.** A strike destroys anything small and cracks the larger ones open: they are stunned, and take 50% more damage while they glow gold. You get your air dash back, but you can be hit on the way in.
+- **Earn each strike.** You hold one at a time. Killing with your gun, kicking off a machine or hooking a gold ring brings it back. The gold bracket beside your health shows it is ready.
 - **Kick off anything.** Press jump in the air beside a wall or a machine to kick off it. It launches you, hurts the machine and gives your air dash back.
 - **Air dashes take a moment to return.** Landing gives one back 1.8 seconds after you used it. A strike or a kick gives it back at once.
 - **Gold rings do the Space's work for you.** Hook one and it goes off, holds your swing, then takes 15 to 24 seconds to come back.
@@ -227,7 +228,7 @@ Look above your health bar for the move name. If the speed display is on, you al
 
 ### Grappling
 
-Aim at a machine and grapple to reel yourself in. You strike it, bounce clear and get your air dash back. Speed adds damage. The bracket around an enemy shows when it is in reach.
+Aim at a machine and grapple to reel yourself in. You strike it, bounce clear and get your air dash back. Speed adds damage. The gold bracket around an enemy shows when it is in reach. A gray one means your strike is spent: kill with your gun, kick off a machine or hook a gold ring to earn it back. Until then the hook goes past machines to whatever is behind them.
 
 The hook flies to the point selected when you fire. A 30 m shot takes about 0.06 seconds. You can look away during flight. Release the grapple to cancel. The cable only pulls after the hook arrives.
 

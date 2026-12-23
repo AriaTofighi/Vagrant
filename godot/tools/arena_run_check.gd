@@ -166,7 +166,40 @@ func test_grapple() -> void:
 		expect(at > 0 and at * DT < 1.0, "a grapple reaches a %s quickly (%d steps)" % [kind, at])
 		expect(enemy.hp < enemy.maximum and p.dash_ready and p.velocity.y > 5.0, "and strikes it, gives back a dash and throws you up")
 		expect(p.hook._spent == enemy and not p.hook.deployed, "and lets go")
+		expect(not p.hook.strike_ready, "and spends the strike")
+		p.hook.ready_strike()
 		expect(await grapple_into(enemy, 60) == -1, "the same one cannot be struck again at once")
+	# A spent strike cannot catch another machine until something earns it back.
+	await quiet_run()
+	clear_enemies()
+	hold(Vector3(0, 12, 26))
+	var first := spawn("SKITTERER", Vector3(0, 0.02, 0))
+	first.dormant = true
+	expect(await grapple_into(first) > 0 and first.hp <= 0, "a strike kills")
+	expect(not p.hook.strike_ready, "but its own kill does not bring it back")
+	var second := spawn("WARDEN", Vector3(0, 0.02, -4))
+	second.dormant = true
+	hold(Vector3(0, 12, 26))
+	expect(await grapple_into(second, 60) == -1 and second.hp == second.maximum, "nothing else can be struck meanwhile")
+	var shot := Weapon.Shot.new()
+	var victim: Target = second
+	shot.hits[victim] = Weapon.Damage.new()
+	game.reward_hits(shot)
+	expect(not p.hook.strike_ready, "a hit is not enough")
+	shot.hits[victim].lethal = true
+	game.reward_hits(shot)
+	expect(p.hook.strike_ready, "a gun kill earns it back")
+	hold(Vector3(0, 12, 26))
+	expect(await grapple_into(second) > 0, "and it works again")
+	# The way in is open to harm.
+	await quiet_run()
+	clear_enemies()
+	hold(Vector3(0, 12, 26))
+	var far := spawn("WARDEN", Vector3(0, 0.02, -12))
+	far.dormant = true
+	p.protection = 0.0
+	await grapple_into(far, 12)
+	expect(p.hook.reeling and p.protection <= 0.0, "reeling in does not protect you")
 	# Right of Entry, and the gun coming back from a kill.
 	await quiet_run()
 	clear_enemies()
@@ -1096,6 +1129,7 @@ func test_kicks() -> void:
 		await step()
 		p._grace = 0.0
 		p.dash_ready = false
+		p.hook.strike_ready = false
 		var jump := Command.new()
 		jump.jump = true
 		jump.jump_held = true
@@ -1103,13 +1137,14 @@ func test_kicks() -> void:
 		await step(jump)
 		expect(p.kicked == machine and p.jump_number == p.Jump.WALL, "kicks off a " + kind)
 		expect(p.dash_ready and p.velocity.y > 5.0 and p.velocity.length() > 18.0, "which launches and gives a dash back (%s)" % p.velocity)
-		expect(machine.hp < machine.maximum, "and hurts it")
+		expect(machine.hp < machine.maximum and p.hook.strike_ready, "hurts it and earns a strike")
 		await step()
 		await step(jump)
 		expect(p.kicked != machine, "but not twice in a row")
 	for kind: String in ["SKITTERER", "STRIDER"]:
 		clear_enemies()
 		hold(Vector3(0, 10, 24))
+		p.hook.ready_strike()
 		var target := spawn(kind, Vector3(0, 0.02, 0))
 		target.dormant = true
 		expect(await grapple_into(target) > 0, "reaches a " + kind)
