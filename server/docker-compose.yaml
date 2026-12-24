@@ -1,0 +1,53 @@
+services:
+  # Hands out join codes. Coolify's proxy puts HTTPS in front of port 8080.
+  signaling:
+    build: .
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      STUN_URL: "stun:${TURN_HOST:-vagrant.tofighi.cloud}:3478"
+      TURN_URL: "turn:${TURN_HOST:-vagrant.tofighi.cloud}:3478"
+      TURN_SECRET: "${TURN_SECRET:?}"
+    mem_limit: 256m
+
+  # Tells players their public address, and carries the game for the few who
+  # cannot connect directly. It needs the server's own network, because Docker
+  # would hide the addresses it reports. Open UDP 3478 and 49160-49259.
+  relay:
+    image: coturn/coturn:4.7-alpine
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 256m
+    # The image runs each option through a shell, so keep them plain.
+    command:
+      - --log-file=stdout
+      - --use-auth-secret
+      - "--static-auth-secret=${TURN_SECRET:?}"
+      - "--realm=${TURN_HOST:-vagrant.tofighi.cloud}"
+      - --listening-port=3478
+      - --min-port=49160
+      - --max-port=49259
+      - --fingerprint
+      - --no-cli
+      - --no-tls
+      - --no-dtls
+      - --no-tcp
+      - --no-tcp-relay
+      - --no-multicast-peers
+      # Bytes per second, for each connection and in total.
+      - --max-bps=250000
+      - --bps-capacity=5000000
+      - --user-quota=4
+      - --total-quota=100
+      # Never relay into the server's private networks.
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --denied-peer-ip=::1
+      - --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff

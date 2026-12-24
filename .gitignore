@@ -5,3 +5,6 @@ build/
 art/__pycache__/
 tools/__pycache__/
 .DS_Store
+server/node_modules/
+server/.env
+godot/addons/webrtc_native/lib/~*

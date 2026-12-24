@@ -6,6 +6,7 @@ const MAX_PLAYERS := 4
 # Use the scene's MultiplayerAPI for connection signals and get_peers().
 # Starting a join only initiates the handshake.
 var _peer: MultiplayerPeer
+var _transport: Transport
 
 func host(transport: Transport) -> Error:
 	return _start(transport, true)
@@ -22,10 +23,27 @@ func _start(transport: Transport, hosting: bool) -> Error:
 	if error != OK:
 		return error
 	_peer = transport.peer
+	_transport = transport
 	multiplayer.multiplayer_peer = _peer
 	multiplayer.connection_failed.connect(stop)
 	multiplayer.server_disconnected.connect(stop)
 	return OK
+
+func _process(_dt: float) -> void:
+	if _transport:
+		_transport.poll()
+
+# What friends type to join, if there is one.
+func code() -> String:
+	return _transport.code if _transport else ""
+
+# Why the session ended, if the transport knows.
+func failure() -> String:
+	return _transport.failure if _transport else ""
+
+func lock() -> void:
+	if _transport:
+		_transport.lock()
 
 func remove_peer(id: int) -> Error:
 	if not _peer or not multiplayer.is_server():
@@ -42,6 +60,8 @@ func stop() -> void:
 	multiplayer.server_disconnected.disconnect(stop)
 	if multiplayer.multiplayer_peer == _peer:
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	_transport.close()
+	_transport = null
 	_peer.close()
 	_peer = null
 

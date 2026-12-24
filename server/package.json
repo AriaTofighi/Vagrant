@@ -1,0 +1,13 @@
+{
+  "name": "vagrant-signaling",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Introduces Vagrant co-op players to each other",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node signaling.mjs",
+    "test": "node --test"
+  },
+  "dependencies": { "ws": "8.23.4" }
+}

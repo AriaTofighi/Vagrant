@@ -7,6 +7,7 @@ const Pause = preload("res://ui/pause.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Unlocks = preload("res://run/unlocks.gd")
 const Coop = preload("res://network/coop.gd")
+const WebRTCTransport = preload("res://network/webrtc_transport.gd")
 
 signal back
 
@@ -20,6 +21,7 @@ var join_button := Button.new()
 var back_button := Button.new()
 var start_button := Button.new()
 var leave_button := Button.new()
+var copy_button := Button.new()
 var _joining := HBoxContainer.new()
 var _entry := HBoxContainer.new()
 var _tier_row: HBoxContainer
@@ -40,7 +42,7 @@ func setup(world) -> void:
 		picker.fit_to_longest_item = false
 	_field("Starting weapon", weapon)
 	_tier_row = _field("Enemy difficulty", tier)
-	address.placeholder_text = "Host's address"
+	address.placeholder_text = "Code or address"
 	address.max_length = 64
 	_address_row = _field("Join", address)
 	for i in Coop.Connection.MAX_PLAYERS:
@@ -55,6 +57,7 @@ func setup(world) -> void:
 	_action(_entry, join_button, "Join", _join)
 	_action(_entry, back_button, "Back    Esc", go_back)
 	_action(_joining, start_button, "Start run", func() -> void: coop.launch(), true)
+	_action(_joining, copy_button, "Copy code", _copy)
 	_action(_joining, leave_button, "Leave    Esc", go_back)
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_note.add_theme_color_override("font_color", Kit.GOLD)
@@ -134,7 +137,7 @@ func _host() -> void:
 func _join() -> void:
 	var to := address.text.strip_edges()
 	if to == "":
-		_note.text = "Type the address that the host sees on this page."
+		_note.text = "Type the code that the host sees on this page."
 		address.grab_focus()
 		return
 	_choose()
@@ -144,6 +147,10 @@ func _join() -> void:
 	_waiting = true
 	refresh()
 	leave_button.grab_focus()
+
+func _copy() -> void:
+	DisplayServer.clipboard_set(WebRTCTransport.show_code(coop.code()))
+	copy_button.text = "COPIED"
 
 func _choose() -> void:
 	game.starting_weapon = maxi(0, weapon.selected) as Weapon.Kind
@@ -156,6 +163,8 @@ func refresh() -> void:
 	_address_row.visible = not inside
 	_tier_row.visible = not inside or coop.hosting
 	start_button.visible = coop.hosting
+	copy_button.visible = coop.hosting and coop.code() != ""
+	copy_button.text = "COPY CODE"
 	_party.visible = inside
 	if inside and not coop.slots.is_empty():
 		_waiting = false
@@ -168,9 +177,12 @@ func refresh() -> void:
 		return
 	if _waiting:
 		_note.text = "Connecting…"
+	elif coop.hosting and coop.code() != "":
+		_note.text = "Your code: %s\nFriends type it on this page to join." % WebRTCTransport.show_code(coop.code())
+	elif coop.hosting and not coop.by_address:
+		_note.text = "Getting a code…"
 	elif coop.hosting:
-		_note.text = "Your address: %s\nOver the internet, forward UDP port %d to this computer and share your public address." % [
-			"  or  ".join(local_addresses()), Coop.PORT]
+		_note.text = "No code, because the join server did not answer. On the same network, friends can join at %s" % "  or  ".join(local_addresses())
 	else:
 		_note.text = "Waiting for the host to start."
 
@@ -190,7 +202,7 @@ func layout(px: Callable) -> void:
 			row.add_theme_constant_override("separation", px.call(16))
 	for picker: Control in [weapon, tier, address]:
 		picker.custom_minimum_size = Vector2(px.call(310), px.call(50))
-	for button: Button in [host_button, join_button, back_button, start_button, leave_button]:
+	for button: Button in [host_button, join_button, back_button, start_button, copy_button, leave_button]:
 		button.custom_minimum_size.y = px.call(54)
 	_note.custom_minimum_size.x = px.call(530)
 	size = Vector2(px.call(530), 0)

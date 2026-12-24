@@ -32,6 +32,10 @@ window/size/min_height=600
 3d_physics/layer_3="Cores"
 3d_physics/layer_4="Player"
 
+[network]
+
+co_op/signaling_url="wss://vagrant.tofighi.cloud"
+
 [physics]
 
 common/physics_ticks_per_second=120

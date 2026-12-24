@@ -31,11 +31,13 @@ Select **Solo**, choose **Enemy difficulty** and **Starting weapon**, then selec
 
 One player hosts and up to three join. Everyone needs the same version of the game.
 
-1. The host opens **Co-op**, chooses a weapon and **Enemy difficulty**, and selects **Host**. The page shows the addresses to share.
-2. Everyone else opens **Co-op**, chooses a weapon, types that address and selects **Join**.
+1. The host opens **Co-op**, chooses a weapon and **Enemy difficulty**, and selects **Host**. The page shows a code to share.
+2. Everyone else opens **Co-op**, chooses a weapon, types that code and selects **Join**.
 3. The host selects **Start run**. Nobody can join once it has started.
 
-On the same network, use the address on the host's page. Over the internet, the host forwards UDP port 27641 to their computer and shares their public address. A private network such as a VPN also works.
+Nobody needs to forward a port. The game asks a [small server](server/README.md) to introduce the players, then they connect directly. If their routers do not allow that, the server passes the game along. Directly connected players can see each other's IP address.
+
+If the server does not answer, the host's page shows an address instead. Friends on the same network or VPN type that in place of a code.
 
 - **Upgrades:** everyone gets their own choices and builds their own loadout. The fight waits until everybody has chosen. Salvage goes to the whole group.
 - **Contracts:** everyone votes. The host settles a tie.
@@ -373,6 +375,8 @@ Raise `VERSION` in `godot/network/coop.gd` whenever a message between players ch
 
 ## Main menu check
 
+`online_check.gd` joins with codes over WebRTC, through a signaling server on this computer. It needs Node. Run `npm ci` in `server` once, then `python tools/check.py online`.
+
 Run `godot --headless --path godot --script res://tools/title_check.gd` to check navigation, text layout and the framing of the title shot at five window sizes.
 
 ## Settings check
@@ -443,7 +447,7 @@ Each shot records hit counts and unrounded damage by target ID and location. The
 
 Open `godot/project.godot` in Godot 4.8 stable, press **F5**, then select **Solo** and **Start run**.
 
-To make a standalone build, install the matching export templates and create a `build` folder at the repository root. Export with the **Windows x64** or **macOS** preset. The project uses Forward+, Jolt and 120 physics ticks per second.
+To make a standalone build, install the matching export templates and create a `build` folder at the repository root. Export with the **Windows x64** or **macOS** preset. On Windows, keep `libwebrtc_native.windows.template_release.x86_64.dll` beside `Vagrant.exe`. Without it, co-op only works by address. The project uses Forward+, Jolt and 120 physics ticks per second.
 
 The four player weapons use edited OpenAI Sound recordings in `godot/audio`, named after each gun. Solo, Co-op, Free Practice and Traversal Trial use the same 60-second stereo loop, `practice.ogg`, on the Ambience channel. The menu breeze and machinery fade out when play starts. The original `shot` and `blast` clips still play for enemy attacks and explosions.
 
@@ -457,7 +461,7 @@ The Skitterer and Weaver models come from `blender -b -t 0 -P art/build_enemies.
 
 ## License and credits
 
-The [MIT license](LICENSE) covers the original code and assets. [Chakra Petch](godot/art/fonts/OFL.txt) and [Barlow Semi Condensed](godot/art/fonts/Barlow-OFL.txt) use the SIL Open Font License. The following Freesound excerpts in `art/foley` are CC0.
+The [MIT license](LICENSE) covers the original code and assets. [Chakra Petch](godot/art/fonts/OFL.txt) and [Barlow Semi Condensed](godot/art/fonts/Barlow-OFL.txt) use the SIL Open Font License. Online co-op uses [webrtc-native](https://github.com/godotengine/webrtc-native) 1.2.2 under the MIT license. Its license and those of its libraries are in `godot/addons/webrtc_native`. The following Freesound excerpts in `art/foley` are CC0.
 
 - [Ar15-Real Recording.wav by SuperPhat](https://freesound.org/people/SuperPhat/sounds/432366/) supplied report.wav (75–135 ms). This is the first attack of the processed rifle burst.
 - [carbine single.wav by cognito perceptu](https://freesound.org/people/cognito%20perceptu/sounds/46655/) supplied carbine.wav (400–1400 ms) for the crack and outdoor reflections.

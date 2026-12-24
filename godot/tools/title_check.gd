@@ -107,7 +107,7 @@ func lobby() -> void:
 	var page := home.coop_page
 	expect(home.choosing_mode and page.visible and not home._solo.visible, "Co-op opens its page")
 	page.join_button.pressed.emit()
-	expect(page._note.text != "" and not game.coop.online, "joining needs an address")
+	expect(page._note.text != "" and not game.coop.online, "joining needs a code or an address")
 	page.weapon.select(1)
 	page.tier.select(2)
 	page._choose()
@@ -142,7 +142,8 @@ func shot() -> void:
 					row.hide()
 				home.coop_page._party.show()
 				home.coop_page._joining.show()
-				home.coop_page.say("Your address: 192.168.100.100  or  192.168.200.200\nOver the internet, forward UDP port 27641 to this computer and share your public address.")
+				home.coop_page.copy_button.show()
+				home.coop_page.say("No code, because the join server did not answer. On the same network, friends can join at 192.168.100.100  or  192.168.200.200  or  192.168.300.300")
 			for i in 3:
 				await process_frame
 			expect(Rect2(Vector2.ZERO, Vector2(window)).encloses(home.coop_page.get_global_rect()), "Co-op fits %s %s" % [window, home.coop_page.get_global_rect()])

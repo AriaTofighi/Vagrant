@@ -12,6 +12,7 @@ extends Node
 # The world stands still for everybody while anyone has a choice to make.
 const Connection = preload("res://network/connection.gd")
 const ENetTransport = preload("res://network/enet_transport.gd")
+const WebRTCTransport = preload("res://network/webrtc_transport.gd")
 const Transport = preload("res://network/transport.gd")
 const Feed = preload("res://network/feed.gd")
 const StandIn = preload("res://player/stand_in.gd")
@@ -24,7 +25,7 @@ const Weapon = preload("res://combat/weapon.gd")
 const Barrier = preload("res://combat/barrier.gd")
 
 # Raise this whenever a message changes. Both sides have to match.
-const VERSION := 4
+const VERSION := 5
 const PORT := 27641
 const FRAME_STEPS := 6
 const STATE_STEPS := 4
@@ -50,6 +51,8 @@ var game
 var connection := Connection.new()
 var online := false
 var hosting := false
+# This session is found by address, because there is no code for it.
+var by_address := false
 # A run is on.
 var active := false
 # Someone is still choosing.
@@ -73,6 +76,8 @@ var _steps := 0
 var _told := true
 var _busy: Dictionary[int, bool] = {}
 var _arrived: Dictionary[int, int] = {}
+# The last step heard from each player. Movement can arrive out of order.
+var _heard: Dictionary[int, int] = {}
 var _votes: Dictionary[int, int] = {}
 var _offered: Array = []
 var _all_down := 0.0
@@ -99,7 +104,9 @@ func _ready() -> void:
 	add_child(connection)
 	multiplayer.peer_disconnected.connect(_peer_left)
 	multiplayer.connected_to_server.connect(func() -> void: hello.rpc_id(1, VERSION))
-	multiplayer.connection_failed.connect(_ended.bind("Could not reach that address."))
+	multiplayer.connection_failed.connect(func() -> void:
+		var reason := connection.failure()
+		_ended(reason if reason != "" else "Could not reach that address."))
 	multiplayer.server_disconnected.connect(_ended.bind("The host left."))
 	game.projectiles.fired.connect(func(from: Vector3, velocity: Vector3, damage: int, radius: float, ttl: float) -> void:
 		_note(["bolt", from, velocity, damage, radius, ttl]))
@@ -109,8 +116,14 @@ func _ready() -> void:
 
 # --- Joining -------------------------------------------------------------
 
+# Without a transport, friends join with a code from the signaling server.
 func host(transport: Transport = null) -> Error:
+	if not transport and WebRTCTransport.available():
+		transport = WebRTCTransport.new(WebRTCTransport.address())
+	by_address = not transport is WebRTCTransport
 	var error := connection.host(transport if transport else ENetTransport.new("*", PORT))
+	if error == OK and not by_address:
+		transport.changed.connect(_code_changed, CONNECT_DEFERRED)
 	if error == OK:
 		online = true
 		hosting = true
@@ -118,7 +131,28 @@ func host(transport: Transport = null) -> Error:
 		lobby_changed.emit()
 	return error
 
+# The server never answered, so fall back to a session that friends on the same
+# network can still find.
+func _code_changed() -> void:
+	var transport := connection._transport as WebRTCTransport
+	if not transport or not hosting:
+		return
+	if transport.unreachable and not active:
+		connection.stop()
+		by_address = true
+		if connection.host(ENetTransport.new("*", PORT)) != OK:
+			_ended("Could not host. Another program may be using port %d." % PORT)
+			return
+	lobby_changed.emit()
+
+func code() -> String:
+	return connection.code()
+
+# Takes a code or an address.
 func join(address: String, transport: Transport = null) -> Error:
+	var typed := WebRTCTransport.read_code(address)
+	if not transport and typed != "" and WebRTCTransport.available():
+		transport = WebRTCTransport.new(WebRTCTransport.address(), typed)
 	var error := connection.join(transport if transport else ENetTransport.new(address, PORT))
 	if error == OK:
 		online = true
@@ -137,6 +171,7 @@ func _ended(reason: String) -> void:
 	online = false
 	_close_run()
 	slots.clear()
+	_heard.clear()
 	hosting = false
 	connection.stop()
 	if playing and reason != "" and game.home:
@@ -193,6 +228,7 @@ func lobby(everyone: Array) -> void:
 
 func _peer_left(id: int) -> void:
 	slots.erase(id)
+	_heard.erase(id)
 	_drop_friend(id)
 	if hosting:
 		for record: Dictionary in [_busy, _arrived, _votes]:
@@ -209,6 +245,7 @@ func _peer_left(id: int) -> void:
 # Host only. Also starts the next run from the results screen.
 func launch(value := randi()) -> void:
 	if hosting:
+		connection.lock()
 		open_run.rpc(_number + 1, value, game.unlocks.pool(), mini(wanted_tier, game.tier_limit()), slots)
 
 @rpc("authority", "call_local", "reliable")
@@ -489,16 +526,18 @@ func go_on(space: int, contract: Array) -> void:
 
 func _send_state() -> void:
 	var p: Walker = game.player
-	state.rpc(StandIn.describe(p, game.cam.aim, game.cam.yaw, game.weapon.kind, false,
+	state.rpc(_steps, StandIn.describe(p, game.cam.aim, game.cam.yaw, game.weapon.kind, false,
 		[_dashed, _jumped, _landed], rescue))
 	_dashed = false
 	_jumped = 0
 	_landed = 0.0
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)
-func state(data: Array) -> void:
-	var body: StandIn = friends.get(multiplayer.get_remote_sender_id())
-	if body:
+func state(step: int, data: Array) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	var body: StandIn = friends.get(id)
+	if body and step > _heard.get(id, -1):
+		_heard[id] = step
 		body.receive(data)
 
 func _shot(shot: Weapon.Shot) -> void:

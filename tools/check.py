@@ -35,15 +35,17 @@ PARTS = {
         "swarm party_line locator_mods sinkhole break_clause blaster_mods",
         "soak:Carbine", "soak:Shotgun", "soak:Locator", "soak:Blaster"],
     "coop_check": ["session leaving", "fight rescue", "world", "spaces", "finale", "copies0", "copies1", "copies2"],
+    "online_check": ["session", "lobby", "away"],
     "arsenal_check": ["selection model damage_rates seeking crowd", "blast flak cover flight kills"],
 }
 # What "changed" runs for each file. The first match wins, and a file with no
 # match runs everything. A check's own script always runs that check. This is a
 # shortcut for working on something, so finish with a full run.
 AREAS = [
-    ("network/*", "coop"),
+    ("network/*", "coop online"),
     ("player/stand_in.gd", "coop"),
     ("ui/coop_page.gd", "title"),
+    ("addons/webrtc_native/*", "online"),
     ("ui/pause.gd", "settings title hunt_check:dev"),
     ("ui/main_menu.gd", "title settings"),
     ("ui/title_stage.gd", "title"),

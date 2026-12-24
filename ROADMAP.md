@@ -11,7 +11,7 @@ Frequent grapples made it too easy to leave the fight. The next playthrough shou
 | | Step | Why |
 | --- | --- | --- |
 | **Now** | Play full runs with the six-second grapple cooldown | Can you dodge ordinary attacks on foot and save the hook for an escape? |
-| **Next** | Steam invites for co-op, so nobody forwards a port | See [Co-op](#co-op) |
+| **Next** | Play co-op over a real connection, using join codes | See [Co-op](#co-op) |
 | **Then** | The polish list under [Milestone 7](#7--polish--next) | What the review asked for that is not built |
 
 ### Settled
@@ -134,7 +134,7 @@ They react to what you do:
 
 One player hosts up to three others. Offline play never needs a connection.
 
-- **Joining:** by address for now, so an online host has to forward a port. Steam lobbies and invites replace that next. Steam relays the connection, so nobody touches their router.
+- **Joining:** with a code. A small server introduces the players and they connect directly, so nobody touches their router. It relays the connection when that fails. An address still works on the same network.
 - **Upgrades:** each player builds their own. The fight waits for everyone's choice, salvage goes to all, and contracts go to a vote.
 - **Revives:** no lives and no timer. Stand next to someone who is down for 3 seconds. A fallen Agent gets everyone up. The run ends when nobody is standing.
 - **Difficulty:** more health on Agents, a bigger crowd and more attacks at once. The attacks themselves stay the same.
@@ -230,7 +230,7 @@ Each milestone ends with something playable. Move on when its question has a goo
 
 - [x] Synchronize players, Agents, upgrades and contracts.
 - [x] Decide how upgrades, revives and difficulty work for a group.
-- [ ] Join through Steam invites, with no port forwarding.
+- [x] Join with a code, with no port forwarding.
 - [ ] Play it over a real connection. Tune the scaling, revives and how it feels with delay.
 
 ### 7 · Polish — next
