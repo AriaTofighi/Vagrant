@@ -1,42 +1,21 @@
 extends Node3D
 
-const Kit = preload("res://art/kit.gd")
 var jets: Array[MeshInstance3D] = []
 
 func _ready() -> void:
 	var exhaust := make_exhaust()
-	Kit.box(self, Vector3(0, .142, .15), Vector3(.29, .09, .065), Kit.INK)
 	for side: int in [-1, 1]:
 		var pod := Node3D.new()
 		add_child(pod)
-		pod.position = Vector3(side * .123, .14, .194)
-		# The outlets point down and back, clear of the hips and scarf.
+		# The jets leave the back of the vest, down and away from the hips.
+		pod.position = Vector3(side * .085, .06, .135)
 		pod.rotation = Vector3(-.82, side * .28, 0)
-		sleeve(pod, .022, .146, .047, .064, Kit.STEEL)
-		sleeve(pod, -.044, .022, .066, .066, Kit.COPPER)
-		sleeve(pod, -.078, .048, .046, .057, Kit.INK)
-		sleeve(pod, -.101, .012, .058, .058, Kit.STEEL)
-		sleeve(pod, -.107, .004, .044, .044, Kit.INK)
 		var jet := MeshInstance3D.new()
 		jet.mesh = exhaust
-		jet.position.y = -.11
 		jet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		jet.hide()
 		pod.add_child(jet)
 		jets.append(jet)
-
-func sleeve(pod: Node3D, offset: float, height: float, top: float, bottom: float, tint: Color) -> void:
-	var shell := CylinderMesh.new()
-	shell.radial_segments = 12
-	shell.rings = 0
-	shell.height = height
-	shell.top_radius = top
-	shell.bottom_radius = bottom
-	shell.material = Kit.material(tint)
-	var part := MeshInstance3D.new()
-	part.mesh = shell
-	part.position.y = offset
-	pod.add_child(part)
 
 func make_exhaust() -> ImmediateMesh:
 	var paint := StandardMaterial3D.new()

@@ -1,9 +1,11 @@
 """Rigid weapon meshes. Dimensions in mm from the shared shoulder mount."""
-from math import sin, cos, tau
+from math import sin, cos, tan, pi, tau
 import bpy
 from mathutils import Matrix, Vector
-from surfaces import (group, panel, lathe, pipe, rings, curve, material,
-                      rubber, build_mesh, bake, pivots)
+import surfaces
+from surfaces import (group, lathe, pipe, rings, curve, store, material, chamfers,
+                      rubber, build_mesh, pivots)
+from gunsmith import finish, dress
 
 steel = material('Parkerized steel', '333b43', .72, .37)
 black = material('Oxide', '191f26', .55, .43)
@@ -16,29 +18,127 @@ red = material('Oxide red', '9b3021', .26, .48)
 dot = material('Tritium', 'ffb553', .12, .24, 1.3)
 
 
+def rounded(points, radius, arc):
+    """Round the corners of an outline, less where its edges are short."""
+    out = []
+    for i,p in enumerate(points):
+        a, b = points[i-1]-p, points[(i+1)%len(points)]-p
+        turn = pi-a.angle(b)
+        if turn < .22:
+            out.append(p)
+            continue
+        cut = min(radius*tan(min(turn,2.4)/2), .32*a.length, .32*b.length)
+        p0, p1 = p+a.normalized()*cut, p+b.normalized()*cut
+        steps = max(1, round(arc*turn/1.6))
+        for j in range(steps+1):
+            t = j/steps
+            out.append(p0*(1-t)**2+p*2*t*(1-t)+p1*t*t)
+    return out
+
+
 def side(points, width, mat, bevel=1.2, x=0):
-    panel([(x*.001, h*.001, -d*.001) for d,h in points], mat, width*.001, bevel*.001)
+    """A machined plate: a rounded outline with rounded rims on both faces."""
+    points = [Vector((d,h)) for d,h in points]
+    n = len(points)
+    if sum(p.cross(points[(i+1)%n]) for i,p in enumerate(points)) < 0:
+        points.reverse()
+    low = [min(p[k] for p in points) for k in (0,1)]
+    high = [max(p[k] for p in points) for k in (0,1)]
+    small = min(high[0]-low[0], high[1]-low[1])
+    shortest = min((p-points[i-1]).length for i,p in enumerate(points))
+    bevel = min(bevel, .24*width, .24*small, .45*shortest)
+    # Small fittings need fewer steps to look round.
+    fine = max(high[0]-low[0], high[1]-low[1]) > 34
+    outline = rounded(points, max(1.2*bevel, min(4.5, .10*small)), 4 if fine else 2)
+    n = len(outline)
+    steps = 3 if fine else 2
+    inward = []
+    for i,p in enumerate(outline):
+        e, f = (p-outline[i-1]).normalized(), (outline[(i+1)%n]-p).normalized()
+        e, f = Vector((-e.y,e.x)), Vector((-f.y,f.x))
+        inward.append((e+f)/max(.4,1+e.dot(f)))
+    rows = []
+    for s in (-1,1):
+        for j in range(steps+1):
+            a = pi/2*(j if s < 0 else steps-j)/steps
+            rows.append([((x+s*(width/2-bevel*(1-cos(a))))*.001, q.y*.001, -q.x*.001)
+                         for q in (p+m*bevel*(1-sin(a)) for p,m in zip(outline,inward))])
+    # Ordered from one face to the other. The band in the middle is the wall.
+    verts = [v for row in rows for v in row]
+    faces = [list(range(n)), list(range(len(verts)-n,len(verts)))]
+    for r in range(len(rows)-1):
+        faces += [[r*n+i, r*n+(i+1)%n, (r+1)*n+(i+1)%n, (r+1)*n+i] for i in range(n)]
+    first, start = len(surfaces.groups[surfaces.current][1]), len(surfaces.groups[surfaces.current][0])
+    store(verts, faces, mat)
+    rims = [r for r in range(len(rows)-1) if r != steps]
+    chamfers[surfaces.current].update(first+2+r*n+i for r in rims for i in range(n))
+    surfaces.groups[surfaces.current][4].update(range(start,start+len(verts)))
 
 
 def slab(a, b, bottom, top, width, mat, bevel=1.2, x=0):
     side([(a,bottom),(b,bottom),(b,top),(a,top)],width,mat,bevel,x)
 
 
-def tube(rows, mat, height=14, n=32, hollow=False):
+def tube(rows, mat, height=14, n=56, hollow=False):
     lathe((0,height*.001,0),(0,0,-1),[(d*.001,r*.001) for d,r in rows],mat,n,hollow)
 
 
 def pin(d, h, x, r, mat=edge):
-    # Stepped heads with a recessed hex socket on either side.
+    # Domed heads with a recessed hex socket on either side.
     for s in (-1,1):
         origin = (s*x*.001,h*.001,-d*.001)
         radius = .001*r
-        lathe(origin,(s,0,0),[(0,radius),(.0016,radius),(.0022,.83*radius)],mat,16)
-        lathe(origin,(s,0,0),[(.0021,radius*.48),(.0024,radius*.48)],black,6)
+        lathe(origin,(s,0,0),[(0,1.12*radius),(.0005,1.12*radius),(.0007,radius),(.0015,.97*radius),(.0021,.86*radius),(.0023,.62*radius)],mat,28)
+        lathe(origin,(s,0,0),[(.0021,radius*.50),(.00245,radius*.50)],black,6)
 
 
-def sweep(points, radius, mat, x=0, n=12):
-    pipe([(x*.001,h*.001,-d*.001) for d,h in points],radius*.001,mat,n)
+def bent(points, rounds=2):
+    """Ease the corners of a path, as a bent rod or a cast bow would have."""
+    points = [Vector(p) for p in points]
+    if len(points) < 3:
+        return points
+    for _ in range(rounds):
+        cut = [points[0]]
+        for a,b in zip(points,points[1:]):
+            cut += [a.lerp(b,.25), a.lerp(b,.75)]
+        points = cut+[points[-1]]
+    return points
+
+
+def sweep(points, radius, mat, x=0, n=14):
+    pipe([(x*.001,h*.001,-d*.001) for d,h in bent(points)],radius*.001,mat,n)
+
+
+def grip():
+    """A moulded pistol grip with a palm swell, finger relief and ribbed sides."""
+    back = [(0,(172,-20)),(.16,(175,-42)),(.34,(176,-66)),(.68,(162,-104)),(1,(150,-139))]
+    front = [(0,(242,-28)),(.30,(233,-66)),(1,(208,-155))]
+    def at(knots, t):
+        for (a,p),(b,q) in zip(knots,knots[1:]):
+            if t <= b:
+                return Vector(p).lerp(Vector(q),(t-a)/(b-a))
+    rows = []
+    count = 72
+    for i in range(count+5):
+        t = min(1,i/count)
+        r, f = at(back,t), at(front,t)
+        # The heel closes over a small radius.
+        close = max(0,i-count)/4
+        shrink = 1-.20*(1-cos(close*pi/2))
+        f = f+Vector((-1.6*(.5-.5*cos(tau*3*max(0,t-.22)/.78))*(t > .22),0))
+        middle, reach = (r+f)/2, (f-r)/2
+        drop = Vector((-.25,-1)).normalized()*5*sin(close*pi/2)
+        ribs = .75*max(0,sin(tau*(t-.34)*16))**.6 if .34 < t < .90 and close == 0 else 0
+        half = (21.0+2.4*sin(pi*min(1,t*1.15))+ribs)*shrink
+        row = []
+        for j in range(44):
+            a = tau*j/44
+            q = middle+drop+reach*shrink*curve(cos(a),.80)
+            row.append((half*curve(sin(a),.86)*.001, q.y*.001, -q.x*.001))
+        rows.append(row)
+    rings(rows, rubber)
+    sweep([(289,-44),(284,-76),(274,-90),(226,-90)], 4.4, alloy)
+    sweep([(253,-32),(248,-46),(249,-62),(257,-72)], 3.3, edge)
 
 
 def carbine():
@@ -59,12 +159,7 @@ def carbine():
     # Faceted lower, magwell, grip and trigger.
     side([(171,30),(185,44),(437,42),(454,16),(420,-48),(395,-67),
           (286,-64),(272,-36),(191,-39),(168,-18)],72,steel,2)
-    side([(177,-23),(242,-31),(208,-154),(159,-148),(148,-137),(180,-62)],45,rubber,3)
-    for i in range(7):
-        d,h = 176-i*3,-64-i*11
-        side([(d,h),(d+46,h-5),(d+44,h-10),(d-3,h-5)],48,black,1)
-    sweep([(289,-47),(281,-81),(273,-90),(220,-90)],5,alloy)
-    sweep([(253,-32),(249,-49),(250,-63),(257,-71)],3.5,edge)
+    grip()
     for s in (-1,1):
         side([(287,-16),(395,-12),(403,-63),(293,-69)],7,black,1.5,s*37)
         for j in range(3):
@@ -110,7 +205,7 @@ def carbine():
             slab(d,d+11,-43+i*.8,-24,7,rubber,1,s*33)
     pin(459,29,36,4)
     pin(710,30,36,4)
-    tube([(742,32),(747,37),(765,37),(773,23),(783,23),(787,17)],steel,n=12)
+    tube([(742,32),(747,37),(765,37),(773,23),(783,23),(787,17)],steel)
     tube([(787,18),(791,18)],brass)
     slab(735,759,40,63,21,black)
     slab(741,752,60,83,7,edge)
@@ -144,18 +239,6 @@ def walnut(rows):
     profile.append(rows[-1])
     rings([[(w*curve(cos(tau*i/64),.78)*.001, (y+h*curve(sin(tau*i/64),.78))*.001,
              -d*.001) for i in range(64)] for d,y,w,h in profile],wood)
-
-
-def stain(mesh):
-    # Apply subtle variations only to the walnut vertices, over the AO bake.
-    colors = mesh.color_attributes['Occlusion'].data
-    index = mesh.materials.find(wood)
-    for i in {v for f in mesh.polygons if f.material_index == index for v in f.vertices}:
-        x,d,h = mesh.vertices[i].co
-        line = h*746 + x*87 + 3.5*sin(24*d + 18*h) + 1.3*sin(49*d + 90*h)
-        tone = .83 + .10*sin(line) + .06*sin(1.68*line + 2*sin(62*d))
-        r,g,b,a = colors[i].color
-        colors[i].color = r*tone, g*tone**1.4, b*tone**1.7, a
 
 
 def shotgun():
@@ -248,15 +331,14 @@ def shotgun():
         sweep([(d-2,h),(d+2,h)],9,brass,n=16)
 
 
-def build_weapons():
+def build_weapons(folder):
     carbine()
     shotgun()
     rifle, frame, bolt, lever = [build_mesh(k) for k in ('Carbine','Shotgun','Bolt','Lever')]
     magazine = build_mesh('Magazine')
-    bake([rifle,magazine],.055)
+    finish('Carbine',[rifle,magazine],folder)
     magazine.parent = rifle
-    bake([frame,bolt,lever],.045)
-    stain(frame.data)
+    finish('Shotgun',[frame,bolt,lever],folder)
     for part in (bolt,lever):
         part.parent = frame
         part.location = pivots[part.name]
@@ -266,18 +348,8 @@ def build_weapons():
 
 def preview(rifle, shotgun, folder, name='weapons.png'):
     scene = bpy.context.scene
-    # Show the baked vertex shading in the studio as well as in Godot.
-    for mat in {m for ob in [rifle,*rifle.children,shotgun,*shotgun.children] for m in ob.data.materials}:
-        nodes = mat.node_tree.nodes
-        tint = nodes.get('Principled BSDF').inputs['Base Color']
-        color = nodes.new('ShaderNodeVertexColor')
-        color.layer_name = 'Occlusion'
-        mix = nodes.new('ShaderNodeMixRGB')
-        mix.blend_type = 'MULTIPLY'
-        mix.inputs[0].default_value = 1
-        mix.inputs[1].default_value = tint.default_value
-        mat.node_tree.links.new(color.outputs[0],mix.inputs[2])
-        mat.node_tree.links.new(mix.outputs[0],tint)
+    # Show the baked maps in the studio as well as in Godot.
+    dress(folder.parent/'godot'/'art')
     for ob in scene.objects:
         ob.hide_render = True
     scene.world = bpy.data.worlds.new('Armory')

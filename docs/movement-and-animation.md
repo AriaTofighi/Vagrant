@@ -68,6 +68,7 @@ Use the [Practice controls](../README.md#advanced-movement) and compare the pose
 | Roll cancel | The body unfolds from the current roll angle onto the left hip. The left shin folds under the body as the right heel kicks forward. | [DashPose](../godot/player/dash_pose.gd) releases the roll over 0.11 s. [SlidePose](../godot/player/slide_pose.gd) controls the hip, palm and boots. |
 | Vault hop | The left hand pushes off, both knees tuck up and the left boot reaches down first. | [Wanderer](../godot/player/wanderer.gd) starts the tuck during a buffered climb and unfolds the legs after takeoff. |
 | Vault slide | The right heel clears the edge first. The hips drop behind it as the left hand sweeps back to brace the slide. | [Wanderer](../godot/player/wanderer.gd) starts the leg swing. [SlidePose](../godot/player/slide_pose.gd) continues it into the slide. |
+| Swing | The trunk hangs in line with the cable under load. The legs trail as a second, looser link, stretch at the bottom and tuck when the weight comes off. Chest and hips turn into the direction of travel, and the body carries its momentum for a moment after release. | [SwingPose](../godot/player/swing_pose.gd) works out the pull from the player's real acceleration. `hang_from_cable` in [Wanderer](../godot/player/wanderer.gd) moves the body with it. Aiming limits the lean. |
 
 Compare early and late roll cancels. For each vault, compare a press during the climb with a press just after landing. A late input skips the preparation at the edge.
 

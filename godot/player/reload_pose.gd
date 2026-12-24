@@ -55,7 +55,7 @@ func sample(elapsed: float, duration: float, kind: Weapon.Kind) -> void:
 		shell.position += Vector3(-.31, .22, .09) * (1 - feed)
 		shell.rotation.y = -.32 * (1 - press)
 		shell.visible = t < .74
-		grip = shell.position + Vector3(.002, .033, .034)
+		grip = shell.position + Vector3(-.052, -.040, .072)
 		hand = smoothstep(0, .17, t) - smoothstep(.75, 1.0, t)
 	else:
 		var t := elapsed / duration
@@ -63,5 +63,5 @@ func sample(elapsed: float, duration: float, kind: Weapon.Kind) -> void:
 		var drop := smoothstep(.23, .43, t) - smoothstep(.49, .72, t)
 		magazine.position = Vector3(-.06, -.34, .04) * drop
 		magazine.rotation.x = -.18 * drop
-		grip = magazine.transform * Vector3(-.05, -.14, -.37)
+		grip = magazine.transform * Vector3(-.05, -.166, -.374)
 		hand = smoothstep(.05, .22, t) - smoothstep(.77, .95, t)

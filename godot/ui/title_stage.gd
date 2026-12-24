@@ -18,7 +18,6 @@ const DISTANCE := 4.4
 const ACROSS := .52
 const FACING := 1.30
 const LOW_READY := -.42
-const BREEZE := 8.0
 # Only the Wanderer sits on this layer, so the lights never touch the deck.
 const HERO_LAYER := 1 << 9
 
@@ -107,9 +106,6 @@ func _pose(dt: float) -> void:
 	model.helmet.rotation.x -= LOW_READY * .55 - .04
 	model.helmet.rotation.y += -.20 + .17 * glance
 	model.apply_pose()
-	# A steady breeze off the edge. Changing its speed would jump the ripple,
-	# so gusts only bend the cloth.
-	model.streamers(Vector3(1.6 * sin(_time * .9), 1.8 * sin(_time * .63 + 1.0), 0), BREEZE)
 	game.course.contacts(game.player.position, Vector3.DOWN * 100, model.sole_center(0), model.sole_center(1))
 
 func _frame() -> void:

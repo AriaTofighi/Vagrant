@@ -14,23 +14,15 @@ from mathutils import Matrix, Vector
 here = Path(__file__).resolve().parent
 sys.path.insert(0, str(here))
 bpy.ops.wm.read_factory_settings(use_empty=True)
-from surfaces import (bake, build_mesh, cyan, glass, group, ivory, lathe, material,
-                      pivots, rings, rubber, rust)
-from weapons import alloy, black, brass, edge, pin, side, slab, steel, sweep, tube
+from surfaces import (build_mesh, cyan, glass, group, ivory, lathe, material,
+                      pivots, rings, rubber, rust, use_gpu)
+from gunsmith import finish
+from weapons import alloy, black, brass, edge, grip, pin, side, slab, steel, sweep, tube
 
 plasma = material('Plasma', '9465ff', .1, .24, 2.0)
 frost = material('Hot plasma', 'e2d3ff', .05, .2, 2.6)
 output = here.parent / 'godot' / 'art'
 AXIS = 14
-
-
-def grip():
-    side([(177,-23),(242,-31),(208,-154),(159,-148),(148,-137),(180,-62)], 45, rubber, 3)
-    for i in range(7):
-        d, h = 176-i*3, -64-i*11
-        side([(d,h),(d+46,h-5),(d+44,h-10),(d-3,h-5)], 48, black, 1)
-    sweep([(289,-47),(281,-81),(273,-90),(220,-90)], 5, alloy)
-    sweep([(253,-32),(249,-49),(250,-63),(257,-71)], 3.5, edge)
 
 
 def spoke(d0, d1, inner, outer, angle, width, mat, height=AXIS, bevel=.9):
@@ -44,7 +36,7 @@ def spoke(d0, d1, inner, outer, angle, width, mat, height=AXIS, bevel=.9):
     rings(rows, mat)
 
 
-def hoop(d, radius, thick, deep, mat, n=48, height=AXIS):
+def hoop(d, radius, thick, deep, mat, n=72, height=AXIS):
     """A closed band around the bore with softened corners."""
     c = min(thick, deep)*.28
     section = [(d+c,radius-thick), (d+deep-c,radius-thick), (d+deep,radius-thick+c), (d+deep,radius-c),
@@ -120,8 +112,8 @@ def locator():
     # The ring spins up while the gun fires.
     group('Gyro', (0,AXIS*.001,-.676))
     hoop(661, 31, 5, 30, black)
-    hoop(664, 57, 8, 24, ivory, 60)
-    hoop(671, 57.8, 3, 10, cyan, 60)
+    hoop(664, 57, 8, 24, ivory, 96)
+    hoop(671, 57.8, 3, 10, cyan, 96)
     for i in range(3):
         a = tau*i/3 + pi/2
         spoke(668, 684, 29, 51, a, 9, alloy)
@@ -189,16 +181,16 @@ def blaster():
     for i in range(3):
         d = 397+i*63
         tube([(d,27),(d+6,29.4),(d+12,27)], frost, BORE, 32)
-    hoop(370, 52, 26, 12, black, 48, BORE)
-    hoop(552, 52, 26, 14, black, 48, BORE)
+    hoop(370, 52, 26, 12, black, 72, BORE)
+    hoop(552, 52, 26, 14, black, 72, BORE)
     # Support-hand grip under the chamber.
     side([(376,-38),(566,-38),(572,-52),(548,-74),(470,-80),(404,-74),(376,-58)], 54, rubber, 3)
     for i in range(7):
         slab(412+i*20, 422+i*20, -72, -46, 57, black, 1)
     side([(560,-34),(600,-20),(604,-34),(570,-62)], 46, steel, 2)
     # Fixed inner barrel and the collar that takes the recoil.
-    tube([(560,46),(566,50),(598,50),(606,44),(606,30),(560,30)], steel, BORE, 12, hollow=True)
-    hoop(577, 51.5, 4, 8, plasma, 48, BORE)
+    tube([(560,46),(566,50),(598,50),(606,44),(606,30),(560,30)], steel, BORE, 56, hollow=True)
+    hoop(577, 51.5, 4, 8, plasma, 72, BORE)
     tube([(596,35),(806,35),(806,27),(596,27)], black, BORE, 40, hollow=True)
     for i in range(5):
         tube([(612+i*7,35.6),(613+i*7,37),(616+i*7,37),(617+i*7,35.6)], alloy, BORE, 40)
@@ -206,8 +198,8 @@ def blaster():
     # Magnets turn one station after each shot.
     group('Rotor', (0,BORE*.001,-.462))
     for d in (386, 526):
-        hoop(d, 47, 10, 14, steel, 48, BORE)
-        hoop(d+4, 47.8, 2, 6, brass, 48, BORE)
+        hoop(d, 47, 10, 14, steel, 72, BORE)
+        hoop(d+4, 47.8, 2, 6, brass, 72, BORE)
     for i in range(6):
         a = tau*(i+.5)/6
         spoke(392, 534, 37, 46, a, 11, alloy, BORE)
@@ -218,10 +210,10 @@ def blaster():
     group('Sleeve', (0,BORE*.001,-.75))
     tube([(652,45),(660,51),(708,51),(716,47),(782,47),(792,54),(832,57),(842,54),(842,43),(826,38),(652,38)],
          steel, BORE, 48, hollow=True)
-    hoop(664, 52.6, 5, 34, rust, 48, BORE)
+    hoop(664, 52.6, 5, 34, rust, 72, BORE)
     for d in (722, 740, 758):
-        hoop(d, 48.6, 4, 8, black, 48, BORE)
-    hoop(774, 48.2, 4, 5, plasma, 48, BORE)
+        hoop(d, 48.6, 4, 8, black, 72, BORE)
+    hoop(774, 48.2, 4, 5, plasma, 72, BORE)
     for i in range(4):
         a = tau*(i+.5)/4
         spoke(700, 800, 46, 59, a, 10, alloy, BORE)
@@ -232,7 +224,7 @@ def blaster():
             spoke(d0, d1, r0, r1, a, w, steel if d0 < 850 else black, BORE)
         spoke(822, 856, 61, 63.5, a, 10, rust, BORE)
         spoke(862, 908, 43, 46.5, a, 6, plasma, BORE)
-    hoop(834, 44, 4, 5, frost, 48, BORE)
+    hoop(834, 44, 4, 5, frost, 72, BORE)
 
     group('Cell')
     side([(290,-50),(374,-50),(380,-166),(296,-172)], 58, steel, 4)
@@ -244,6 +236,7 @@ def blaster():
         slab(326, 344, -181, -164, 3, black, .7, s*33)
 
 
+use_gpu()
 locator()
 blaster()
 names = {'Locator': ('Gyro','Magazine'), 'Blaster': ('Rotor','Sleeve','Cell')}
@@ -251,7 +244,7 @@ guns = {}
 for root, children in names.items():
     frame = build_mesh(root)
     parts = [build_mesh(name) for name in children]
-    bake([frame, *parts], .05)
+    finish(root, [frame, *parts], output)
     for part in parts:
         part.parent = frame
         part.location = pivots[part.name]

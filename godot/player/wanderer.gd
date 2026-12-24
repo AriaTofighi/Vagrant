@@ -7,6 +7,7 @@ const Finishes = preload("res://art/finishes.gd")
 const Suit = preload("res://art/wanderer.glb")
 const RunPose = preload("res://player/run_pose.gd")
 const DashPose = preload("res://player/dash_pose.gd")
+const SwingPose = preload("res://player/swing_pose.gd")
 const DivePose = preload("res://player/dive_pose.gd")
 const SlidePose = preload("res://player/slide_pose.gd")
 const WallPose = preload("res://player/wall_pose.gd")
@@ -40,7 +41,21 @@ var _handling: Array[Handling] = [
 	Handling.new(.078, .034, .046, .15, .055, Vector3(0, .014, -.94)),
 	Handling.new(.31, .112, .15, .42, .055, Vector3(0, .018, -.89)),
 ]
-const GRIPS: Array[Vector3] = [Vector3(-0.041, -0.042, -0.463), Vector3(0, -0.049, -0.212)]
+# Wrist positions on the gun, left then right, and how each hand turns to hold it.
+# Fingers point down a hand's own Y axis. The left palm faces +X and the right -X.
+const GRIPS: Array[Vector3] = [Vector3(-0.042, -0.068, -0.467), Vector3(0.065, -0.085, -0.150)]
+const HOLDS: Array[Basis] = [
+	Basis(Vector3(-.25, .94, .18), Vector3(-.62, -.30, .72), Vector3(.73, .07, .66)),
+	Basis(Vector3(.86, 0, -.507), Vector3(.504, .135, .853), Vector3(.068, -.991, .116)),
+]
+const PALM := Vector3(.018, -.070, 0)
+# Joint spacing of the model, in metres.
+const SOCKET := 0.106
+const SHOULDER := 0.205
+const HIP := 0.090
+# Helpers turn half as far as the joint they sit on, so cloth bends in two steps.
+const HELPERS := {"Shoulder": ["Clavicle", "Arm"], "Elbow": ["Arm", "Forearm"],
+	"Hip": ["Belt", "Thigh"], "Knee": ["Thigh", "Shin"]}
 # Forward reach, sole clearance in metres, boot pitch in radians. The foot rolls
 # around its contact point. Ankle height depends on the sole and toe angles.
 const HEEL := Vector3(0, -.103, .082)
@@ -103,7 +118,6 @@ var _prints: Array[Footprint] = [Footprint.new(), Footprint.new()]
 var rig: Node3D
 var skeleton: Skeleton3D
 var joints: Array[Node3D] = []
-var drum: Node3D
 var gun := Node3D.new()
 var loading: ReloadPose
 var carbine: Node3D
@@ -135,9 +149,8 @@ var clavicles: Array[Node3D] = []
 var arms: Array[Node3D] = []
 var forearms: Array[Node3D] = []
 var gloves: Array[Node3D] = []
-var scarf := ImmediateMesh.new()
-var tails := MeshInstance3D.new()
-var twill := StandardMaterial3D.new()
+var _helpers: Array[Array] = []
+var _rests: Dictionary[Node3D, Basis] = {}
 var cable := GrappleLine.new()
 var stride := 0.0
 var flash := MuzzleFlash.new()
@@ -177,9 +190,7 @@ var _push_side := 0.0
 var _push_feet: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _flinch := 0.0
 var _cable_axis := Vector3.UP
-var _inertia := Vector3.ZERO
 var _last_velocity := Vector3.ZERO
-var _wind := Vector3.ZERO
 var _shooting := 0.0
 var _aim_hold := 0.0
 var _brake := 0.0
@@ -190,8 +201,8 @@ var _sprint := 0.0
 var _turn_bank := 0.0
 var _recent_travel := Vector3.ZERO
 var _plant_weight := 0.0
-var _tension := 0.0
-var _swing_legs := Vector3.ZERO
+var _swing := SwingPose.new()
+var _swing_weight := 0.0
 var _vibration := 0.0
 var _fade_parts: Array[GeometryInstance3D] = []
 var _camera_fade := 0.0
@@ -208,12 +219,12 @@ func _ready() -> void:
 		add_child(driver)
 		driver.transform = skeleton.get_bone_global_rest(i)
 		joints.append(driver)
+		_rests[driver] = driver.basis.orthonormalized()
 	spine = joint("Spine")
 	torso = joint("Torso")
 	torso.add_child(boosters)
 	helmet = joint("Helmet")
 	belt = joint("Belt")
-	drum = joint("Drum")
 	rig.add_child(gun)
 	carbine = rig.get_node("Carbine")
 	carbine.reparent(gun, false)
@@ -238,14 +249,11 @@ func _ready() -> void:
 		arms.append(joint("Arm" + suffix))
 		forearms.append(joint("Forearm" + suffix))
 		gloves.append(joint("Glove" + suffix))
-	tails.mesh = scarf
-	twill.vertex_color_use_as_albedo = true
-	twill.cull_mode = BaseMaterial3D.CULL_DISABLED
-	twill.roughness = 0.85
-	# Let the low sun pass through the thin cloth at the ends of the scarf.
-	twill.backlight_enabled = true
-	twill.backlight = Color("e68439")
-	add_child(tails)
+		for key: String in HELPERS:
+			var between: Array = HELPERS[key]
+			var above: String = between[0] if between[0] == "Belt" else between[0] + suffix
+			_helpers.append([joint(key + suffix), joint(above), joint(between[1] + suffix)])
+	_helpers.append([joint("Neck"), torso, helmet])
 	gun.add_child(flash)
 	flash.position = _handling[held].muzzle
 	get_parent().add_child(cable)
@@ -342,6 +350,11 @@ func joint(bone: String) -> Node3D:
 	return joints[skeleton.find_bone(bone)]
 
 func apply_pose() -> void:
+	for part in _helpers:
+		var above: Node3D = part[1]
+		var below: Node3D = part[2]
+		var half := above.basis.orthonormalized().slerp(below.basis.orthonormalized(), 0.5)
+		(part[0] as Node3D).transform = Transform3D(half, below.position)
 	# Solve in character space, then write parent-local transforms once.
 	for i in range(joints.size()):
 		var parent := skeleton.get_bone_parent(i)
@@ -413,7 +426,6 @@ func _run_mechanism(dt: float) -> void:
 		_rotor.rotation.z = lerpf(_rotor.rotation.z, _rotor_goal, smoothstep(.10, .44, _shot_age))
 
 func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void:
-	var speed := body.velocity.length()
 	advance_recoil(dt)
 	flash.advance(dt)
 	position = body.position
@@ -440,8 +452,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 		_flinch = 0.0
 		_sprint = 0.0
 		_turn_bank = 0.0
-		_tension = 0.0
-		_swing_legs = Vector3.ZERO
+		_swing.reset()
 		_vibration = 0.0
 		_shooting = 0.0
 		_aim_hold = 0.0
@@ -449,9 +460,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 		_sprint_stop = 0.0
 		_was_sprinting = false
 		_sprint_push = 0.0
-		_wind = Vector3.ZERO
 		_last_velocity = body.velocity
-		_inertia = Vector3.ZERO
 		_time = 0.0
 	_time += dt
 	_hover = move_toward(_hover, float(body.hovering), dt * (16.0 if body.hovering else 10.0))
@@ -495,13 +504,8 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 	_shooting = move_toward(_shooting, float(aiming), dt * (12.0 if aiming else 3.8))
 	var shoulder_aim := smoothstep(0.0, 1.0, _shooting)
 	var raised_weight := 1.0 if _aim_hold > 0.0 else shoulder_aim
-	_tension = move_toward(_tension, float(body.hook.taut), dt * 12)
 	_vibration = move_toward(_vibration, 0.0, dt * 4.6) if body.hook.taut else 0.0
-	# Follow world acceleration, including braking, while the torso aims freely.
-	var trail := (_last_velocity - body.velocity) / maxf(dt, 0.001)
-	trail.y = 0.0
-	trail = (trail * 0.009).limit_length(0.48) * float(body.hook.active)
-	_swing_legs = _swing_legs.lerp(trail, 1.0 - exp(-dt * 10.0))
+	_swing.advance(body, basis, _last_velocity, raised_weight, dt)
 	var reaching := body.hook.deployed
 	if reaching:
 		_cable_axis = body.chest().direction_to(body.hook.point)
@@ -519,6 +523,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 	var skim := _wall.skim
 	_skim_hand = skim * (1.0 - busy)
 	var brace := _wall.weight
+	_swing_weight = _hang * _swing.weight * (1.0 - maxf(maxf(dash, _mantle), maxf(slide, maxf(brace, 0.55 * dive))))
 	var hover_pose := _hover * (1.0 - maxf(maxf(dash, dive), maxf(_mantle, maxf(slide, brace))))
 	var wall_turn := _wall.frame.get_euler().y
 	var wall_carry := brace * (1.0 - busy)
@@ -554,7 +559,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 		for i in 2:
 			if _prints[i].planted:
 				var ankle := to_local(_prints[i].center).rotated(Vector3.UP, -legs_yaw)
-				var hip_x := -0.108 if i == 0 else 0.108
+				var hip_x := -HIP if i == 0 else HIP
 				var span := Vector2(ankle.x - hip_x, ankle.z)
 				var ceiling := ankle.y + 0.02 + sqrt(maxf(0.0, LEG_REACH * LEG_REACH - span.length_squared()))
 				# Wait for the other boot to take the load before stepping back in.
@@ -585,8 +590,9 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 	tilt = lerpf(tilt, .18 + .35 * _slide.lean, seated)
 	hip_turn = lerpf(hip_turn, .22 + _slide.turn, seated)
 	hip_roll = lerpf(hip_roll, .46 * _slide.bank, seated)
+	hip_turn += _swing.hip_turn * _swing_weight
 	belt.rotation = Vector3(tilt, hip_turn - 0.16 * swing + turn, hip_roll - turn * 0.07)
-	var lean := -0.16 * gait - 0.13 * _sprint * gait - 0.035 * compression + 0.29 * _hang * _tension
+	var lean := -0.16 * gait - 0.13 * _sprint * gait - 0.035 * compression
 	lean -= (0.155 + 0.085 * _sprint + 0.032 * sin(2.0 * stride - 0.2)) * drive
 	# Peak on the first step, then ease back to the sustained sprint pose.
 	var push := (1.0 - smoothstep(0.27, 0.42, _sprint_push)) * smoothstep(0.0, 0.27, _sprint_push)
@@ -614,7 +620,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 		0.028 * weight + 0.04 * rock - turn * lean * 0.42 + 0.6 * sprint_bank)
 	torso.position = spine.transform * Vector3(0, 0.21, 0)
 	var across := travel.rotated(Vector3.UP, -chest_yaw).x
-	var bank := -clampf(across * 0.009, -0.32, 0.32) * (1.0 - shoulder_aim * gait)
+	var bank := -clampf(across * 0.009, -0.32, 0.32) * (1.0 - shoulder_aim * gait) * (1.0 - _swing_weight)
 	bank += -0.035 * weight + 0.125 * rock + _flinch * 0.15
 	bank += sprint_bank
 	bank = lerpf(bank, (.33 - .32 * _wall.extension) * _wall.away, wall_carry)
@@ -626,6 +632,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 	chest_turn -= .54 * _dive.twist * dive
 	chest_turn += .29 * _wall.skim_away.x * _skim_hand
 	chest_turn += (.18 * _slide.turn - .12) * slide
+	chest_turn += _swing.chest_turn * _swing_weight
 	# Lead with the support shoulder to leave room for the stock and forearm.
 	var mount := shoulder_aim * (1.0 - maxf(dash, maxf(loading.weight, _spin_weight)))
 	chest_turn -= .40 * mount
@@ -642,6 +649,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 	look = lerp_angle(look, wall_turn - .54 * _wall.away, wall_carry)
 	helmet.rotation = Vector3(nod,
 		look + 0.035 * breath + turn * 0.13, torso.rotation.z * (0.65 - 0.36 * free_run))
+	var hang := hang_from_cable()
 	var lowered := (1.0 - raised_weight) * 0.09
 	lowered += (0.17 + 0.025 * _sprint + 0.085 * cos(stride - 0.25)) * carry_weight
 	var weapon_frame := aim.rotated(aim.x, _muzzle_rise - lowered + lever.rotation.x * .09)
@@ -661,15 +669,22 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 		chest.y += .60 * (1.0 - slide)
 	gun.global_transform = Transform3D(weapon_frame, chest + basis.x * (0.212 - 0.24 * bank) +
 		aim.z * (0.05 + setback) + Vector3.UP * bob)
+	# A gun that is not aimed hangs with the arm that carries it.
+	gun.transform = Transform3D.IDENTITY.interpolate_with(hang, 1.0 - raised_weight) * gun.transform
 	for i in range(2):
 		pose_leg(i, step_direction, gait, stride_scale, body.is_on_floor(), dt)
 		var side := -1.0 if i == 0 else 1.0
-		var socket := Vector3(side * 0.106, 0.24, 0)
+		var socket := Vector3(side * SOCKET, 0.24, 0)
 		var shoulder := Vector3(0, 0.035 * swing + 0.065 * shoulder_drive, 0.022 * weight)
 		if i == _wall.limb:
 			var lift := _wall.hand * (1.0 - _wall.release)
 			shoulder.z += side * .58 * lift
 			socket.y += .035 * lift
+		if i == 0:
+			# The shoulder rides up when the cable pulls the arm overhead.
+			var overhead := maxf(0.0, (torso.basis.inverse() * basis.inverse() * _cable_axis).y) * _reach * _hang
+			shoulder.z += side * .42 * overhead
+			socket.y += .03 * overhead
 		clavicles[i].transform = torso.transform * Transform3D(Basis.from_euler(shoulder), socket)
 	var stock_position := torso.transform * Vector3(0.182, 0.217, 0.016)
 	gun.position = gun.position.lerp(stock_position + gun.basis.z * setback, gait)
@@ -725,16 +740,30 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 	var cable_direction := basis.inverse() * _cable_axis
 	for i in range(2):
 		pose_arm(i, cable_direction, free_run, carry_weight)
-	drum.transform = forearms[0].transform.translated_local(Vector3(-0.114, -0.121, 0))
 	apply_pose()
-	_wind = _wind.lerp(local_velocity, 1.0 - exp(-dt * 9.0))
-	# Filter world acceleration before converting to character space.
-	var impulse := basis.inverse() * (_last_velocity - body.velocity)
-	_inertia = (_inertia * exp(-dt * 6.0) + impulse * 0.034).limit_length(0.48)
-	_inertia.z = maxf(_inertia.z, -0.05)
 	_last_velocity = body.velocity
-	streamers(_wind, speed)
-	draw_cable(body, forearms[0].to_global(Vector3(-0.074, -0.339, -0.06)))
+	draw_cable(body, gloves[0].to_global(PALM))
+
+# Swing the hips, spine and head around the chest. Returns the same motion, so
+# whatever the body carries can move with it.
+func hang_from_cable() -> Transform3D:
+	if _swing_weight <= 0.0:
+		return Transform3D.IDENTITY
+	var turn := Basis.IDENTITY.slerp(_swing.trunk, _swing_weight)
+	var chest := torso.transform * Vector3(0, 0.2, 0)
+	var frame := Transform3D(turn, chest - turn * chest)
+	for part: Node3D in [belt, spine, torso]:
+		part.transform = frame * part.transform
+	# Curl the spine a little, so the hips follow the chest instead of a stiff board.
+	var trail := Basis.IDENTITY.slerp(_swing.legs, _swing_weight)
+	belt.basis = belt.basis.slerp(trail * turn.inverse() * belt.basis, 0.45)
+	spine.basis = spine.basis.slerp(trail * turn.inverse() * spine.basis, 0.2)
+	spine.position = torso.position - spine.basis * Vector3(0, 0.21, 0)
+	belt.position = spine.position
+	# Keep the eyes close to level, as anyone watching where they are going would.
+	helmet.position = torso.transform * Vector3(0, 0.39, 0)
+	helmet.basis = Basis.IDENTITY.slerp(turn, 0.45) * helmet.basis
+	return frame
 
 # Solve a two-link limb with fixed segment lengths and a preferred bend direction.
 func limb(upper: Node3D, lower: Node3D, start: Vector3, end: Vector3,
@@ -851,7 +880,7 @@ func pose_leg(i: int, travel: Vector3, gait: float, stride_scale: float, grounde
 	var k := floori(key)
 	var step: Vector3 = STRIDE_KEYS[k].cubic_interpolate(STRIDE_KEYS[(k+1) % n],
 		STRIDE_KEYS[(k+n-1) % n], STRIDE_KEYS[(k+2) % n], key - k)
-	var hip := belt.transform * Vector3(side * 0.108, -0.02, 0)
+	var hip := belt.transform * Vector3(side * HIP, -0.02, 0)
 	# Work in the direction of the pelvis. Only the remaining sideways
 	# motion is a strafe. A diagonal run gets the complete forward stride.
 	var heading := Basis(Vector3.UP, _running.legs)
@@ -932,12 +961,18 @@ func pose_leg(i: int, travel: Vector3, gait: float, stride_scale: float, grounde
 			contact.planted = true
 			contact.center = to_global(foot - slope * roll)
 			contact.heading = yaw + rotation.y
-	var air := Vector3(side * 0.165, 0.29 + side * 0.08, 0.11 + side * 0.17 - _tension * 0.20)
-	air += basis.inverse() * _swing_legs
+	var air := Vector3(side * 0.165, 0.29 + side * 0.08, 0.11 + side * 0.17)
 	air.y += (0.14 - side * 0.07) * _jump
 	air.z += 0.15 * _jump
-	foot = foot.lerp(air, _hang)
 	var pole := heading * Vector3(side * 0.12 + travel.x * gait * 0.52, 0, -1)
+	var hang := Basis.IDENTITY
+	if _swing_weight > 0.0:
+		# Stretch out under load and tuck the knees again as the weight comes off.
+		hang = Basis.IDENTITY.slerp(_swing.legs, _swing_weight) * Basis(Vector3.UP, _swing.hip_turn * _swing_weight)
+		var drop := Vector3(side * 0.03, lerpf(-0.60, -0.755, _swing.strain) + side * 0.05, 0.05 + side * lerpf(0.17, 0.10, _swing.strain))
+		air = air.lerp(hip + hang * drop, _swing_weight)
+		pole = hang * pole
+	foot = foot.lerp(air, _hang)
 	pitch += -0.38 * _hang
 	var hover_leg := _hover * (1.0 - maxf(maxf(_dash.weight, _dive.weight), maxf(_mantle, maxf(_slide.weight, _wall.weight))))
 	if hover_leg > 0.0:
@@ -984,7 +1019,7 @@ func pose_leg(i: int, travel: Vector3, gait: float, stride_scale: float, grounde
 		var trail := Vector3(.16, .22, .38).lerp(Vector3(.16, .31, .13), _step_over)
 		foot = foot.lerp(lead_boot if i == 0 else trail, _mantle)
 		pitch = lerpf(pitch, -.32 * (1.0 - _press) if i == 0 else -.75, _mantle)
-	var boot_frame := slope.slerp(Basis.IDENTITY, transition) * Basis.from_euler(Vector3(pitch, yaw, 0))
+	var boot_frame := hang * slope.slerp(Basis.IDENTITY, transition) * Basis.from_euler(Vector3(pitch, yaw, 0))
 	if _slide.weight > 0.0:
 		var key_pose := _slide.step(side)
 		var turn := Basis(Vector3.UP, _slide.turn)
@@ -1085,7 +1120,7 @@ func wall_sole() -> Vector3:
 	return toes[_wall.limb].to_global(TOE_TIP)
 
 func shoulder_position(i: int) -> Vector3:
-	return clavicles[i].transform * Vector3(-0.149 if i == 0 else 0.149, 0.015, 0)
+	return clavicles[i].transform * Vector3((SHOULDER - SOCKET) * (-1.0 if i == 0 else 1.0), 0.015, 0)
 
 func pose_arm(i: int, cable_direction: Vector3, free_run: float, carry_weight: float) -> void:
 	var side := -1.0 if i == 0 else 1.0
@@ -1094,9 +1129,15 @@ func pose_arm(i: int, cable_direction: Vector3, free_run: float, carry_weight: f
 	if i == 0:
 		wrist = wrist.lerp(gun.transform * loading.grip, loading.hand)
 		wrist = wrist.lerp(shoulder + Vector3(-.08, -.32, -.25), _spin_weight)
+	var grip_frame := (gun.basis * HOLDS[i]).orthonormalized()
 	if i == 1 and shotgun.visible:
 		wrist = gun.transform * (lever.transform * (GRIPS[i] - lever.position))
-		wrist = wrist.lerp(gun.transform * loop_center() + Vector3(.02, .065, 0), _spin_weight)
+	if _spin_weight > 0.0:
+		# The hand stays level while the gun turns around it.
+		grip_frame = (gun.basis * Basis(Vector3.RIGHT, -_spin_angle) * HOLDS[i]).orthonormalized()
+		if i == 1:
+			var palm := grip_frame * (PALM * Vector3(-1, 1, 1))
+			wrist = wrist.lerp(gun.transform * loop_center() - palm, _spin_weight)
 	if i == 0 and _dive.sweep > 0.0:
 		wrist = wrist.lerp(shoulder + _dive.hand(), _dive.sweep)
 	if i == 0 and _slide.brace > 0.0:
@@ -1109,9 +1150,13 @@ func pose_arm(i: int, cable_direction: Vector3, free_run: float, carry_weight: f
 		wrist = wrist.lerp(contact, _brace)
 	# Let the trigger elbow open as the stock comes across the ribs.
 	var tucked := Vector3(-0.86, -1, -0.22) if i == 0 else Vector3(0.28, -1, 0.55)
-	var pole := Vector3(0.74 * side, -1, 0.55).lerp(tucked, free_run)
+	var relaxed := Vector3(-0.74, -1, 0.55) if i == 0 else Vector3(0.38, -1, 0.85)
+	var pole := relaxed.lerp(tucked, free_run)
 	var elbow_swing := sin(stride + 0.16)
 	pole.x += carry_weight * (0.18 * elbow_swing if i == 0 else 0.83 - 0.40 * elbow_swing)
+	if i == 0:
+		# Reach around the chest to the receiver, with the elbow out in front.
+		pole = pole.lerp(Vector3(-1, -.35, -.75), loading.hand)
 	pole = clavicles[i].basis * pole
 	if i == _wall.limb and _wall.hand > 0.0:
 		# Open the arm in front of the chest. A straight blend to the
@@ -1131,17 +1176,20 @@ func pose_arm(i: int, cable_direction: Vector3, free_run: float, carry_weight: f
 		wrist = wrist.lerp(shoulder + _wall.skim_hand(), _skim_hand)
 		pole = pole.lerp(Vector3(-.68, -.4, .25), _skim_hand)
 	gloves[i].position = limb(arms[i], forearms[i], shoulder, wrist, pole, 0.303, 0.286)
+	# Swing each segment from the one above it, so sleeves never wring at a joint.
+	var above := clavicles[i]
+	for part: Node3D in [arms[i], forearms[i]]:
+		var loose := above.basis.orthonormalized() * _rests[above].inverse() * _rests[part]
+		part.basis = Basis(Quaternion(-loose.y, -part.basis.y.normalized())) * loose
+		above = part
 	var free := maxf(_reach, _brace) if i == 0 else 0.0
 	if i == 0:
 		free = maxf(free, maxf(_skim_hand, maxf(_dive.sweep, _slide.brace)))
-	var grip_frame := gun.basis
-	if _spin_weight > 0.0:
-		grip_frame *= Basis(Vector3.RIGHT, -_spin_angle)
-		if i == 0:
-			free = maxf(free, _spin_weight)
+	if i == 0:
+		free = maxf(free, _spin_weight)
 	# Blend rotations only. A rolled weapon and a nearly straight arm can
 	# accumulate enough scale error to invalidate the quaternion conversion.
-	gloves[i].basis = grip_frame.orthonormalized().slerp(forearms[i].basis.orthonormalized(), free)
+	gloves[i].basis = grip_frame.slerp(forearms[i].basis.orthonormalized(), free)
 	if i == _wall.limb and _wall.weight > 0.0:
 		# The glove mesh points down its local Y axis. Follow the forearm
 		# through the release instead of folding the wrist back to face the wall.
@@ -1149,66 +1197,6 @@ func pose_arm(i: int, cable_direction: Vector3, free_run: float, carry_weight: f
 		var aligned := Basis(Quaternion(plant.y, forearms[i].basis.y.normalized())) * plant
 		aligned = aligned.slerp(plant, _wall.hand * (1.0 - _wall.release) * .82)
 		gloves[i].basis = gloves[i].basis.slerp(aligned, _wall.weight * (1.0 - _shooting))
-
-func streamers(v: Vector3, speed: float) -> void:
-	scarf.clear_surfaces()
-	scarf.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, twill)
-	var knot := torso.transform * Vector3(-0.115, 0.316, 0.171)
-	var flow := clampf(speed / 21.0, 0.0, 1.0)
-	for side: int in [-1, 1]:
-		var center := knot
-		var tint := Color("cd6029") if side == 1 else Color("a44221")
-		var edge := tint.lerp(Color("ee8b4d"), 0.18)
-		var hem := Vector3.ZERO
-		var middle := Vector3.ZERO
-		var edge_point := Vector3.ZERO
-		var last_normal := Vector3.BACK
-		var pace := _time * (3.6 + flow * 9.0)
-		var wind := Vector3(-0.09 + side * (0.15 + flow * 0.09) - v.x * 0.034,
-			-1.0 + flow * 0.95 - v.y * 0.023, 0.12 + flow * 0.81)
-		wind += Vector3(side * .18, 1.38 - .75 * _dive.brace, .44) * _dive.weight
-		wind += Vector3(side * .26, .48, .70) * _slide.weight
-		wind += Vector3(side * .12, .28, .42) * _hover
-		for i in 17:
-			var t := i / 16.0
-			var phase := t * 8.5 - pace + side * 0.72
-			var wave := sin(phase)
-			var tangent := wind + _inertia * t
-			tangent += Vector3(0.08 * wave, (0.12 + flow * 0.24) * cos(phase), 0.1 * wave)
-			tangent.z += (0.55 + side * 0.23) * exp(-t * 8.0)
-			tangent += torso.basis.z * (_dash.weight * 3.4 * exp(-t * 5.0))
-			tangent = tangent.normalized()
-			if i > 0:
-				center += tangent * ((0.77 + side * 0.085) / 16.0)
-				center.y = maxf(center.y, 0.075)
-			var across := Vector3.RIGHT.slide(tangent).normalized().rotated(tangent, wave * 0.45 + side * 0.19)
-			var normal := tangent.cross(across)
-			var span := across * (0.055 - 0.013 * t) + tangent * (0.034 * side * pow(t, 9))
-			var ridge := center + normal * (0.014 * cos(phase * 0.38))
-			# Two triangles on each side of a raised fold. Join successive rows
-			# with degenerate triangles so both tails share a single surface.
-			if i > 0:
-				scarf.surface_set_color(tint)
-				scarf.surface_set_normal(last_normal)
-				scarf.surface_add_vertex(hem)
-				scarf.surface_add_vertex(hem)
-				scarf.surface_set_normal(normal)
-				scarf.surface_add_vertex(center - span)
-				scarf.surface_set_normal(last_normal)
-				scarf.surface_add_vertex(middle)
-				scarf.surface_set_normal(normal)
-				scarf.surface_add_vertex(ridge)
-				scarf.surface_set_color(edge)
-				scarf.surface_set_normal(last_normal)
-				scarf.surface_add_vertex(edge_point)
-				scarf.surface_set_normal(normal)
-				scarf.surface_add_vertex(center + span)
-				scarf.surface_add_vertex(center + span)
-			hem = center - span
-			middle = ridge
-			edge_point = center + span
-			last_normal = normal
-	scarf.surface_end()
 
 func draw_cable(body: Walker, wrist: Vector3) -> void:
 	var hook := body.hook

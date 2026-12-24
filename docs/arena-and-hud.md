@@ -83,6 +83,6 @@ Build it in [pause.gd](../godot/ui/pause.gd) with the HUD's typeface and colors.
 - Skip key prompts while the menu is mouse and keyboard only. Revisit this when controllers are supported.
 - Keep the left half for text and the right half for the Wanderer. The shade fades out before it reaches them.
 - Set the framing in screen fractions so it survives any window shape. The sun belongs inside the first arch, beside the Wanderer's head. If you move that arch or the sun, run the title check and find a new mark.
-- Keep everything moving slowly: scarf, breath, a glance, a drifting camera that follows the pointer a little. Nothing should pull the eye off the menu.
+- Keep everything moving slowly: breath, a glance, a drifting camera that follows the pointer a little. Nothing should pull the eye off the menu.
 - The two title lights affect only the Wanderer. Turn them and the lens off when play starts.
 - Cover each cut between the menu and the game with a short fade.

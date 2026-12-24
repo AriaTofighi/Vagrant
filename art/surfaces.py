@@ -11,6 +11,8 @@ palette = {}
 crease = 58
 groups = {}
 pivots = {}
+# Faces on a rounded edge, by group. The guns wear through there first.
+chamfers = {}
 
 
 def xyz(v):
@@ -47,10 +49,27 @@ copper = material('Sienna', 'ce6029', 0, .8)
 shade = material('Sienna shadow', '883a1e', 0, .82)
 
 
+def use_gpu():
+    """Bake and render on the graphics card when there is one."""
+    prefs = bpy.context.preferences.addons['cycles'].preferences
+    for kind in ('OPTIX', 'CUDA', 'HIP', 'METAL', 'ONEAPI'):
+        try:
+            prefs.compute_device_type = kind
+        except TypeError:
+            continue
+        prefs.get_devices()
+        if any(d.type == kind for d in prefs.devices):
+            for d in prefs.devices:
+                d.use = d.type == kind
+            bpy.context.scene.cycles.device = 'GPU'
+            return
+
+
 def group(name, pivot=(0,0,0)):
     global current
     current = name
     groups[name] = ([], [], [], set(), set())
+    chamfers[name] = set()
     pivots[name] = xyz(pivot)
 
 
@@ -164,6 +183,9 @@ def build_mesh(name):
     mats = list(dict.fromkeys(ids))
     for m in mats:
         mesh.materials.append(palette[m])
+    if chamfers[name]:
+        mesh.attributes.new('Edge','FLOAT','FACE').data.foreach_set(
+            'value',[float(i in chamfers[name]) for i in range(len(faces))])
     for face, key in zip(mesh.polygons,ids):
         face.material_index = mats.index(key)
     bm = bmesh.new()

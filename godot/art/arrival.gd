@@ -70,8 +70,8 @@ func prepare(model: Wanderer, feet: Vector3, chase: Chase, arena: Arena) -> void
 	_scan.set_shader_parameter("feet", feet)
 	# Use instance overrides. The title screen and weapon pads share meshes.
 	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		# Keep the scarf in the scan but leave muzzle and jet effects alone.
-		if part.mesh is ImmediateMesh and part != model.tails:
+		# Leave muzzle and jet effects alone.
+		if part.mesh is ImmediateMesh:
 			continue
 		_parts.append(part)
 		_original.append(part.material_override)
