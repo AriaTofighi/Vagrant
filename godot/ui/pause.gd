@@ -39,7 +39,8 @@ const HINTS := {
 	"distance": "How far the camera sits behind you.",
 	"shoulder": "Moves the camera left or right of center.",
 	"toggle_hook": "Press once to grapple and again to release.",
-	"toggle_hover": "Press once to hover and again to drop. Landing also ends it.",
+	"toggle_hover": "Press the Hover key once to hover and again to drop. Landing also ends it.",
+	"jump_hover": "Press and hold Jump in midair to hover. The Hover key works too.",
 	"pad_speed": "How fast the right stick turns the camera.",
 	"pad_assist": "Turning with a stick slows near an enemy. It never moves your aim for you.",
 	"auto_hop": "Hold Jump to keep hopping as you land.",
@@ -315,6 +316,7 @@ func _build_controls(keys: VBoxContainer) -> void:
 	section(keys, "Hold or toggle")
 	check(keys, "Toggle grapple", controls, "toggle_hook")
 	check(keys, "Toggle hover", controls, "toggle_hover")
+	check(keys, "Hover with Jump", controls, "jump_hover")
 	check(keys, "Automatic hopping", controls, "auto_hop")
 	section(keys, "Controller")
 	slider(keys, "Stick turn speed", controls, "pad_speed", 0.4, 2.0, 0.05, "%d%%", 100.0)

@@ -118,7 +118,7 @@ func values() -> void:
 		menu.restore_defaults(tab)
 	var sliders := menu.find_children("*", "HSlider", true, false)
 	var toggles := menu.find_children("*", "CheckButton", true, false)
-	expect(sliders.size() == 18 and toggles.size() == 15, "every setting has a row (%d sliders, %d switches)" % [sliders.size(), toggles.size()])
+	expect(sliders.size() == 18 and toggles.size() == 16, "every setting has a row (%d sliders, %d switches)" % [sliders.size(), toggles.size()])
 	var before := [menu.tune.fov, menu.tune.sensitivity, menu.master, menu.render_scale, menu.motion.steering, menu.vsync, menu.controls.auto_hop, menu.tune.invert]
 	for track: HSlider in sliders:
 		expect(not track.scrollable, "the wheel cannot change a slider")
@@ -150,6 +150,9 @@ func hover_key() -> void:
 	key.pressed = false
 	c.sample(key)
 	expect(not c.snapshot().hover, "which ends it")
+	expect(c.jump_hover and c.label("Hover") == "Space", "prompts name Jump, which hovers by default")
+	c.jump_hover = false
+	expect(c.label("Hover") == "V", "or the Hover key without it")
 	c.toggle_hover = true
 	for wanted: bool in [true, false, true]:
 		key.pressed = true

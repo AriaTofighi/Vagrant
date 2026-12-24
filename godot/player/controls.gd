@@ -13,7 +13,7 @@ const DEFAULTS := {
 const SLOTS := ["Carbine", "Shotgun", "Locator", "Blaster"]
 const WHEEL_ACTIONS := ["Previous", "Carbine", "Shotgun", "Locator", "Blaster", "Cycle up", "Cycle down",
 	"Dodge", "Reload", "Reset", "Diagnostics"]
-const OPTIONS := ["toggle_hook", "toggle_hover", "auto_hop", "pad_speed", "pad_assist"]
+const OPTIONS := ["toggle_hook", "toggle_hover", "jump_hover", "auto_hop", "pad_speed", "pad_assist"]
 # The controller layout. Everything a fight needs sits under the fingers that
 # are not on the sticks.
 const PAD := {
@@ -38,6 +38,8 @@ const LOOK_CURVE := 1.9
 var bindings := DEFAULTS.duplicate()
 var toggle_hook := false
 var toggle_hover := false
+# Jump also hovers in midair. The Hover key works either way.
+var jump_hover := true
 var auto_hop := false
 var pad_speed := 1.0
 var pad_assist := true
@@ -118,6 +120,8 @@ func event_code(event: InputEvent) -> int:
 	return 0
 
 func label(action: String) -> String:
+	if action == "Hover" and jump_hover:
+		action = "Jump"
 	return PAD_NAMES[action] if pad and PAD_NAMES.has(action) else key_label(action)
 
 func key_label(action: String) -> String:
@@ -239,6 +243,7 @@ func snapshot() -> Command:
 	cmd.jump = edges.has("Jump")
 	cmd.jump_held = held.has("Jump")
 	cmd.auto_hop = auto_hop
+	cmd.jump_hover = jump_hover
 	cmd.dash_pressed = edges.has("Dodge")
 	cmd.slide_pressed = edges.has("Slide")
 	cmd.slide_held = held.has("Slide")

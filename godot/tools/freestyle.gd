@@ -10,7 +10,7 @@ const Route = preload("res://tools/freestyle_route.gd")
 const HZ := 120
 const ACTIONS := ["jump", "jump_held", "sprint", "dash_pressed", "auto_hop",
 	"hook", "hook_pressed", "fire", "fire_pressed", "reload_pressed", "slide_pressed", "slide_held",
-	"hover", "hover_pressed"]
+	"hover", "hover_pressed", "jump_hover"]
 
 var game: Practice
 var warden: Enemy

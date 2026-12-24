@@ -134,7 +134,7 @@ To practice one swing at a time, land on each deck and jump again at the gold st
 | --- | --- |
 | Left, high lane | Climb the 3.0, 3.3 and 3.6 m steps. Turn toward the arches. Use the final hanging socket to swing onto the left side of the combat deck. |
 | Left, low lane | Turn at **WALL KICKS**. Jump between the two walls, then grapple the cyan socket at the exit. Jump and air dash across the two 17 m gaps. |
-| Right, hover lane | Jump toward the first landing. Near the top of the jump, hold F to hover and shoot the two raised plates. Hits restore hover charge. Release F to land. |
+| Right, hover lane | Jump toward the first landing. Near the top of the jump, press Space again and hold it to hover, then shoot the two raised plates. Hits restore hover charge. Release Space to land. |
 | Right, slide lane | Follow the arrows to the 32 m ramp. Slide between the cyan lines and under the beam. Fire at the plates beyond it. |
 | Right, dive lane | Jump from the 8 m drop beside the ramp. Press Ctrl in the air and hold it through landing. Aim for the staggered dash platforms and follow the ramp up to combat. |
 
@@ -191,7 +191,7 @@ The **Blaster** fires an orb every 0.62 seconds at 85 m/s. It bursts on contact 
 | Jump, climb and mantle | Press Space to jump, or to jump off a wall. Push into a wall in the air to climb it and mantle. |
 | Booster dash | Press Shift on the ground or in the air for the same 0.17-second burst. A ground dash stays flat on the deck and has a 0.85-second cooldown. In the air, Shift spends one dash charge. With the cable attached, it boosts your swing. |
 | Slide and dive | Hold Ctrl to slide. Press Ctrl in the air to dive. Keep it down through landing to slide. A dive only pays off after a 3.4 m drop or an air dash. |
-| Hover | Hold F in the air. Hover starts once you stop rising. Turn on **Toggle hover** in the settings to press once instead. |
+| Hover | Press Space in the air and hold it, or hold F. Hover starts once you stop rising. Holding Space from the ground is only a jump. Beside a wall, Space jumps off it instead. Turn off **Hover with Jump** in the settings to use only F, or turn on **Toggle hover** to press F once. |
 | Change weapons | In Free Practice, Q or mouse wheel to swap. Press 1 for the carbine, 2 for the shotgun, 3 for the Locator or 4 for the Blaster. |
 | Reload | R |
 | See your build | Hold Tab. Solo play pauses. |
@@ -203,7 +203,7 @@ On a controller, the sticks move and look:
 | --- | --- |
 | LT / RT | Grapple / fire |
 | LB / RB | Booster dash / hover |
-| A / B | Jump / slide and dive |
+| A / B | Jump, and hover in the air / slide and dive |
 | X / Y | Reload / next weapon in Free Practice |
 | Right stick press | See your build |
 | Start / Back | Pause / restart |
@@ -259,7 +259,7 @@ Jump as you land from a swing or dash to carry your speed. Repeated jumps gradua
 
 Use **Settings → Controls** to change bindings, set grapple and aim independently to hold or toggle, and enable automatic hopping. Wheel inputs work for discrete actions.
 
-**Coming from v0.1.0?** Hold the right mouse button to grapple. Hold F to hover, Shift to dash and Q to switch weapons.
+**Coming from v0.1.0?** Hold the right mouse button to grapple. Hold Space in the air to hover, Shift to dash and Q to switch weapons.
 
 ## Progress
 

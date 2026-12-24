@@ -67,6 +67,7 @@ func _physics_process(_dt: float) -> bool:
 		test_tech()
 		test_interrupts()
 		test_toggle()
+		test_jump_hover()
 		# Prepare real-tick combat check so Jolt broadphase updates between shots.
 		place_player(Vector3(0, 7.0, -64.0))
 		game.player.hover_charge = 0.40
@@ -318,6 +319,51 @@ func test_toggle() -> void:
 	check(not body.hovering, "a second press drops")
 	game.controls.clear()
 	game.controls.toggle_hover = false
+
+# Jump, pressed in midair and held, hovers. A jump held from the ground does not.
+func test_jump_hover() -> void:
+	var body := game.player
+	var jump := func(at: int) -> Callable:
+		return func(i: int) -> Command:
+			var cmd := Command.new()
+			cmd.jump_hover = true
+			cmd.jump = i == 0 or i == at
+			cmd.jump_held = i < 4 or i >= at
+			return cmd
+	place_player(Vector3(200, 10.02, 20.0))
+	run_ticks(5, func(_i: int) -> Command: return Command.new())
+	run_ticks(70, func(i: int) -> Command:
+		var cmd := Command.new()
+		cmd.jump_hover = true
+		cmd.jump = i == 0
+		cmd.jump_held = true
+		return cmd
+	)
+	check(not body.is_on_floor() and not body.hovering, "a jump held from the ground does not hover")
+	place_player(Vector3(200, 10.02, 20.0))
+	run_ticks(5, func(_i: int) -> Command: return Command.new())
+	run_ticks(70, jump.call(20))
+	check(body.hovering, "a second press in midair does")
+	run_ticks(2, func(_i: int) -> Command: return Command.new())
+	check(not body.hovering, "until it is released")
+	# Fall, press just above the deck, and it is an early jump.
+	place_player(Vector3(200, 10.02, 20.0))
+	run_ticks(5, func(_i: int) -> Command: return Command.new())
+	body.position.y += 6.0
+	var state := {"pressed": false, "hovered": false, "jumped": false}
+	for i in 240:
+		var cmd := Command.new()
+		cmd.jump_hover = true
+		if not state.pressed and i > 2 and body.velocity.y < -8.0 and body.position.y - 10.0 < -body.velocity.y * 0.06:
+			cmd.jump = true
+			state.pressed = true
+		cmd.jump_held = state.pressed
+		game.step_local(cmd, DT)
+		state.hovered = state.hovered or body.hovering
+		state.jumped = state.jumped or body.jump_number == body.Jump.GROUND
+		if state.jumped:
+			break
+	check(state.pressed and state.jumped and not state.hovered, "a press just before landing jumps %s" % state)
 
 func test_interrupts() -> void:
 	var body := game.player

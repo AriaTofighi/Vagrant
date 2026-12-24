@@ -21,6 +21,7 @@ var hook := false
 var hook_pressed := false
 var hover := false
 var hover_pressed := false
+var jump_hover := false # Holding a jump pressed in midair hovers.
 var fire := false
 var fire_pressed := false
 var reload_pressed := false

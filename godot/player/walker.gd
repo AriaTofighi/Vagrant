@@ -65,6 +65,8 @@ var hover_recharge_rate := 0.0
 var _hover_delay := 0.0
 # An empty tank stays shut until the player lets go of aim or lands.
 var _hover_spent := false
+# The jump held now was pressed in midair with nothing to jump from.
+var _jump_hover := false
 # A low ceiling can keep the capsule short after a slide ends.
 var low := false
 var eye_height: float:
@@ -199,6 +201,7 @@ func reset() -> void:
 	hover_recharge_rate = 0.0
 	_hover_delay = 0.0
 	_hover_spent = false
+	_jump_hover = false
 	hook.reset()
 	reset_physics_interpolation()
 
@@ -257,6 +260,7 @@ func can_stand() -> bool:
 
 func clear_requests() -> void:
 	_jump_buffer = 0.0
+	_jump_hover = false
 	_mantle_hold = false
 	# A pause or lost focus clears the held input without a manual release.
 	if hook.deployed:
@@ -630,6 +634,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	if mantling:
 		_jump_buffer = 0.0
 		_mantle_hold = cmd.jump_held
+		_jump_hover = false
 		advance_mantle(dt, cmd.slide_held)
 		if is_on_floor() and not sliding:
 			land()
@@ -674,6 +679,10 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 				mode = Mode.DASH
 	elif takeoff:
 		mode = Mode.DASH if dash_time > 0.0 else Mode.AIR
+	if takeoff or grounded or not cmd.jump_held:
+		_jump_hover = false
+	elif cmd.jump and cmd.jump_hover:
+		_jump_hover = true
 	if takeoff or dash_started:
 		_mantle_ready = true
 		_grace = 0.0
@@ -681,13 +690,17 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	climbing = braced and not grounded and not takeoff and not dash_started and can_climb(face, wish, motion)
 	var airborne_now := not grounded or takeoff
 	var can_hover := airborne_now and not climbing and not mantling and not diving and not dash_started and dash_time <= 0.0 and not hook.active
-	if not cmd.hover or grounded:
+	# A press just short of a floor or wall is an early jump, so let it land.
+	var jump_floats := _jump_hover and (was_hovering or _jump_buffer <= 0.0
+			or not test_move(global_transform, velocity * _jump_buffer + Vector3.DOWN * 0.2))
+	var hold_hover := cmd.hover or jump_floats
+	if not (cmd.hover or _jump_hover) or grounded:
 		_hover_spent = false
 	# Aiming floats a fall. It never stretches a jump, so holding aim from the
 	# ground costs nothing until the top of the arc.
 	var can_start := velocity.y <= motion.hover_start_rise and not _hover_spent \
 			and (hover_unlimited or hover_charge >= motion.hover_min_start)
-	var wants_hover := cmd.hover and (can_start or (was_hovering and (hover_unlimited or hover_charge > 0.0)))
+	var wants_hover := hold_hover and (can_start or (was_hovering and (hover_unlimited or hover_charge > 0.0)))
 	if can_hover and wants_hover:
 		mode = Mode.HOVER
 	elif mode == Mode.HOVER:
