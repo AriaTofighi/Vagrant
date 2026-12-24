@@ -206,6 +206,7 @@ var _swing_weight := 0.0
 var _vibration := 0.0
 var _fade_parts: Array[GeometryInstance3D] = []
 var _camera_fade := 0.0
+var _preparing := 0
 
 func _ready() -> void:
 	rig = Suit.instantiate()
@@ -292,6 +293,19 @@ func fade_near_camera(distance: float) -> void:
 	visible = fade < 1.0
 	for part in _fade_parts:
 		part.transparency = fade
+
+# Godot builds the see-through shaders the first time the suit is drawn faded,
+# which can stop the game for seconds. Draw a few frames with a fade too faint to
+# see, so that happens outside a fight.
+func prepare_fade() -> void:
+	_preparing = 4
+
+func _process(_dt: float) -> void:
+	if _preparing <= 0:
+		return
+	_preparing -= 1
+	for part in _fade_parts:
+		part.transparency = maxf(_camera_fade, 0.01) if _preparing > 0 else _camera_fade
 
 func muzzle() -> Vector3:
 	return flash.global_position

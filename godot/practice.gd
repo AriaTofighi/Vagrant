@@ -626,6 +626,8 @@ func apply_settings() -> void:
 	dust_node.emitting = menu.quality >= 1
 	env_node.volumetric_fog_enabled = false
 	get_viewport().msaa_3d = Viewport.MSAA_4X if menu.quality == 2 else (Viewport.MSAA_2X if menu.quality == 1 else Viewport.MSAA_DISABLED)
+	# A change of quality needs new shaders.
+	model.prepare_fade()
 
 func _notification(what: int) -> void:
 	if not is_node_ready() or automated:
