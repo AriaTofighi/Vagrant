@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Vagrant"
-config/version="0.3.0"
+config/version="0.4.0"
 run/main_scene="res://update/boot.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 boot_splash/bg_color=Color(0.055, 0.075, 0.105, 1)
