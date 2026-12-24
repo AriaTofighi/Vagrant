@@ -204,6 +204,7 @@ func _ready() -> void:
 			_recording_status.add_theme_color_override("font_color", Hud.DANGER if failed else Kit.GOLD))
 		shot_fired.connect(training.fired)
 		rounds.landed.connect(training.landed)
+		RenderingServer.frame_post_draw.connect(_record_game_frame)
 	screen.picked.connect(func(index: int) -> void: _choice = index + 1)
 	screen.retry.connect(new_run)
 	screen.replay.connect(func() -> void:
@@ -244,6 +245,11 @@ func _ready() -> void:
 	apply_settings()
 	fx.audio.start_background()
 	show_home()
+
+func _record_game_frame() -> void:
+	# A benchmark or the AI viewer can temporarily own the same viewport.
+	if is_inside_tree() and training.active():
+		training.capture(get_viewport())
 
 func _layout_recording_status() -> void:
 	var unit := maxf(.8, minf(hud.size.x / 1440.0, hud.size.y / 810.0))

@@ -2,17 +2,23 @@
 
 1. Start **Play Vagrant.cmd**. In an exported build, start the game with `-- --dev-tools`.
 2. Select **Solo** and switch **Record for AI** to **ON**. For a baseline, use a random seed, leave practice aids off and play as usual. Keep losses as well as wins.
-3. Choose **Start Run**. **AI REC** shows the run ID and elapsed time. The switch stays on for subsequent Solo runs until you turn it off or quit the game.
-4. After a win or loss, look for **AI DATA SAVED**. A reset, a return to the main menu or a normal quit also saves the attempt with its own end reason. Each retry gets a new ID.
+3. Choose **Start Run**. **AI REC + VIDEO** shows the run ID and elapsed time. The switch stays on for subsequent Solo runs until you turn it off or quit the game.
+4. After a win or loss, look for **AI DATA + VIDEO SAVED**. A reset, a return to the main menu or a normal quit also saves the attempt with its own end reason. Each retry gets a new ID.
 5. Use **Solo → Open folder** to see the files. The Windows location is `%APPDATA%\Godot\app_userdata\Vagrant\human_runs`.
 
-Only human Solo runs are recorded. No data leaves the computer. The recorder saves game commands and state. It does not capture desktop input, video or audio. It does not change scores or unlocks. These files are separate from the AI Pilot replay list.
+Only human Solo runs are recorded. Each attempt produces a pair of files with the same name. The `.jsonl` file contains game commands and state. The silent `.mp4` shows the game and its HUD, including upgrade choices and the pause menu. Desktop windows, microphone input and system audio are excluded. Both files stay on this computer. Recording does not change scores or unlocks. These files are separate from the AI Pilot replay list.
 
-Each attempt streams to a new `.partial` file. A successful close renames it to `.jsonl`. A crash or failed write can leave a partial file. **AI RECORDING FAILED** means the game could not save the data. Check space and write access in the folder.
+## Video setup
+
+Use a build of FFmpeg with the `libx264` encoder. Put FFmpeg on your PATH or set the `FFMPEG` environment variable to the full path of the executable before starting Vagrant. **NO VIDEO** means the recorder is saving data only. Check FFmpeg and free disk space before the next run.
+
+The recorder fits the entire view inside 1280 × 720 at 30 frames per second. It adds black bars if necessary. Capturing frames can affect game performance. If rendering or encoding falls behind, the video holds the previous image to keep the clock in sync. A benchmark started while the game is paused also holds the last game image.
+
+The recorder writes to `.partial` and `.partial.mp4` files until each file closes successfully. A crash or failed write can leave a partial file. **AI RECORDING FAILED** means the game could not save the data. Check space and write access in the folder.
 
 ## Compare a video with the data
 
-For visual review, record the game window separately. Keep the upper right corner visible. The six-character ID matches the end of the data filename. Use the **AI REC** time to find an action even if the video starts early or contains several runs. The clock includes pauses and time spent choosing upgrades.
+The six-character ID in the upper right matches the end of both filenames. Seek to a timeline entry in the MP4 to review the corresponding move. The clock includes pauses and time spent choosing upgrades.
 
 From the repository root, use Python 3.10 or later to list attempts or print a timeline. Replace `A1B2C3` with the ID on screen. Add `--folder PATH` for a copied folder.
 
@@ -33,7 +39,7 @@ Each line is a JSON object. One file contains one attempt.
 | `frame` | Observation, first tick, up to eight consecutive commands and their outcome events |
 | `choice` | Upgrade IDs or contracts in display order, current build and zero-based selection |
 | `pause` | Break in gameplay for the pause menu or build sheet |
-| `end` | End reason, counts, final build, kills, damage, result statistics and whether the run used assistance |
+| `end` | End reason, counts, final build, kills, damage, result statistics, assistance flag and video status |
 
 Ticks start at zero. Each command advances the game by one physics tick, normally 1/120 second. Waiting on menus does not advance this counter. The `ms` field measures real milliseconds from the start of the recording. Several ticks can run in one rendered frame.
 

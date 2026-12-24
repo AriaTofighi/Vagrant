@@ -382,7 +382,7 @@ Run `godot --headless --path godot --script res://tools/benchmark_check.gd` to c
 
 ## Developer tools
 
-To collect your own gameplay for AI training, open **Solo**, turn on **Record for AI** and start a run. **Open folder** shows the local data files. The [human recording guide](docs/human-runs.md) explains how to match them to separately captured footage.
+To collect your own gameplay for AI training, open **Solo**, turn on **Record for AI** and start a run. With FFmpeg on your PATH, each attempt automatically saves a silent MP4 and a matching data file. Select **Open folder** to see both. See the [human recording guide](docs/human-runs.md) for setup and timing.
 
 Debug builds include **Settings → Dev**. To enable it in other builds, start the game with `-- --dev-tools`.
 

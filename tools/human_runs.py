@@ -82,10 +82,17 @@ def inspect_run(path, timeline=False):
         raise ValueError("missing or inconsistent end record")
     seconds = play_ticks / start["hz"]
     flag = " assisted" if end["assisted"] else ""
+    video = end.get("video", {})
+    footage = "data only"
+    if video.get("saved"):
+        movie = path.with_suffix(".mp4")
+        footage = movie.name if movie.is_file() else "MP4 missing"
+    elif path.with_suffix(".partial.mp4").is_file():
+        footage = "incomplete MP4"
     print(f"{start['id']}  {start['code']}  Tier {start['tier']}  {start['weapon']}  "
           f"{end['reason']}{flag}  Space {end['space']}  {seconds:.1f}s play  {choices} choices  "
           f"{counts['fire']} shots  {counts['air_dash']} air dashes  {counts['launch']} grapples  "
-          f"{end['kills']} kills  {end['damage_taken']} damage taken")
+          f"{end['kills']} kills  {end['damage_taken']} damage taken  {footage}")
 
 
 def main():

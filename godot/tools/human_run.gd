@@ -7,6 +7,7 @@ const Enemy = preload("res://combat/enemy.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Walker = preload("res://player/walker.gd")
 const Observation = preload("res://tools/human_observation.gd")
+const Video = preload("res://tools/human_video.gd")
 const DIRECTORY := "user://human_runs"
 const STRIDE := 8
 const BUTTONS := ["jump", "jump_held", "sprint", "dash_pressed", "auto_hop",
@@ -16,6 +17,7 @@ const BUTTONS := ["jump", "jump_held", "sprint", "dash_pressed", "auto_hop",
 signal status(message: String, failed: bool)
 
 var _file: FileAccess
+var _video: Video
 var _path := ""
 var _id := ""
 var _started_ms := 0
@@ -49,13 +51,19 @@ func active() -> bool:
 func _ms() -> int:
 	return Time.get_ticks_msec() - _started_ms
 
+func capture(view: Viewport) -> void:
+	if _video:
+		_video.capture(view, _ms())
+
 # Real time, including menus, so the overlay stays in sync with a screen capture.
 func show_time() -> void:
 	var tenths := floori(_ms() / 100.0)
 	if tenths != _shown:
 		_shown = tenths
-		status.emit("AI REC   %s    %02d:%02d.%d" % [_id, floori(tenths / 600.0),
-			floori(tenths / 10.0) % 60, tenths % 10], false)
+		var filming := _video != null and _video.running()
+		var mode := "AI REC + VIDEO" if filming else "AI REC   NO VIDEO"
+		status.emit("%s   %s    %02d:%02d.%d" % [mode, _id, floori(tenths / 600.0),
+			floori(tenths / 10.0) % 60, tenths % 10], not filming)
 
 func start(game) -> void:
 	_tick = 0
@@ -98,6 +106,10 @@ func start(game) -> void:
 		"buttons": BUTTONS, "columns": ["move_x", "move_y", "buttons", "yaw", "pitch",
 			"recoil", "weapon_slot", "weapon_steps", "turn", "tilt", "pad", "ms"]}, true)
 	if active():
+		_video = Video.new()
+		if not _video.begin(_path, _started_ms):
+			_video = null
+			push_warning("AI video unavailable. Check that FFmpeg is on PATH or set FFMPEG.")
 		show_time()
 
 func _angles(game) -> Vector2:
@@ -210,8 +222,13 @@ func finish(game, reason: String) -> void:
 	if not active():
 		return
 	_commit()
+	if not active():
+		return
+	var ms := _ms()
+	var video := _video.finish(ms) if _video else {"saved": false}
+	_video = null
 	var run = game.run
-	_write({"type": "end", "reason": reason, "ms": _ms(), "ticks": _tick, "frames": _frames,
+	_write({"type": "end", "reason": reason, "ms": ms, "video": video, "ticks": _tick, "frames": _frames,
 		"choices": _choices, "assisted": _assisted or run.assisted(), "space": run.space,
 		"elapsed": run.elapsed, "hp": game.player.health, "kills": run.kills,
 		"damage_dealt": _damage, "damage_taken": run.damage_taken, "killer": run.killer,
@@ -223,8 +240,10 @@ func finish(game, reason: String) -> void:
 	_file = null
 	if DirAccess.rename_absolute(_path + ".partial", _path + ".jsonl") != OK:
 		_failed()
+	elif video.saved:
+		status.emit("AI DATA + VIDEO SAVED    " + _id, false)
 	else:
-		status.emit("AI DATA SAVED    " + _id, false)
+		status.emit("AI DATA SAVED   NO VIDEO    " + _id, true)
 
 func _write(row: Dictionary, flush := false) -> void:
 	if not active():
@@ -238,6 +257,9 @@ func _write(row: Dictionary, flush := false) -> void:
 		_failed()
 
 func _failed() -> void:
+	if _video:
+		_video.finish(_ms())
+		_video = null
 	if _file:
 		_file.close()
 		_file = null
