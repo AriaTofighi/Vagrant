@@ -305,7 +305,7 @@ func traverse(cmd: Command) -> void:
 	var hook := p.hook
 	var want_hook := (not wide or p.position.slide(UP).length() < 40
 			or v.length() < 14 or p.hover_charge < 0.32)
-	if want_hook and tick >= next_hook and not hook.deployed and not p.mantling and not p.low and above < 19:
+	if want_hook and tick >= next_hook and not hook.cooling and not hook.deployed and not p.mantling and not p.low and above < 19:
 		pick_anchor()
 	var swing := hook.deployed
 	if swing:

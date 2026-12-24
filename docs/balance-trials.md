@@ -81,7 +81,6 @@ These describe the game before kicks off machines were removed, walls could be c
 - It uses the Carbine only and picks upgrades at random.
 - The same seed can play out differently. The physics engine sometimes rounds the last digit another way, and a long fight magnifies it. Judge averages, not single fights.
 - It knows the map and reads projectile paths better than a person can.
-- It takes gold rings only by accident, so this says nothing about each Space's own rule.
 - It finds what is strong, not what is fun. Playtests decide that.
 
 ## Watch a trained pilot

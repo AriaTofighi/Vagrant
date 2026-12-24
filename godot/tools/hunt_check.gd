@@ -8,6 +8,7 @@ extends SceneTree
 const Practice = preload("res://practice.gd")
 const Pause = preload("res://ui/pause.gd")
 const Command = preload("res://player/command.gd")
+const Grapple = preload("res://player/grapple.gd")
 const Enemy = preload("res://combat/enemy.gd")
 const Hunt = preload("res://combat/hunt.gd")
 const Cache = preload("res://combat/cache.gd")
@@ -103,7 +104,7 @@ func begin() -> void:
 	var parts := OS.get_cmdline_user_args()
 	if parts.is_empty():
 		parts = PackedStringArray(["start", "lessons", "waves", "guards", "scrap", "cards", "map", "crates", "dev", "run", "contracts", "unlocks",
-			"trespass", "rings", "paths", "breaking", "resisting", "routes2", "routes3", "eviction"])
+			"trespass", "paths", "breaking", "resisting", "routes2", "routes3", "eviction"])
 		for id: String in Contract.EARLY + Contract.LATE:
 			parts.append_array([id + "0", id + "1"])
 	for part in parts:
@@ -121,7 +122,6 @@ func begin() -> void:
 			"scrap": await check_scrap()
 			"run": await check_run()
 			"trespass": await check_trespass()
-			"rings": await check_rings()
 			"paths": await check_paths()
 			"breaking": await check_breaking_in()
 			"resisting": await check_resisting()
@@ -334,11 +334,11 @@ func check_resisting() -> void:
 	expect(up.all(func(w) -> bool: return w.raised == 0.0 and w.shape.disabled) and riser.raised == 1.0, "one set down, the other up")
 	expect(game.arena.chase_obstacles.size() == before, "and machines know the new layout")
 	# A hook on a wall lets go when it sinks.
-	p.hook.active = true
-	p.hook.attached = true
-	p.hook.point = riser.at + Vector3.UP * 5.0
+	p.hook.phase = Grapple.Phase.TAUT
+	p.hook._anchor = Grapple.Anchor.new(riser.at + Vector3.UP * 5.0, 0)
+	p.hook.cooldown_left = game.tune.hook_cooldown
 	walls._let_go(riser, game.players)
-	expect(not p.hook.active, "a hook does not hold on to a wall in the floor")
+	expect(p.hook.cooling, "a sinking wall releases the hook and starts its cooldown")
 	finished += 1
 
 func check_eviction() -> void:
@@ -523,18 +523,22 @@ func check_unlocks() -> void:
 	expect(unlocks.has("blaster") and unlocks.has("thick_coat"), "a clear Space earns the Blaster, and a clean one the coat")
 	expect(not unlocks.has("transfers") and not unlocks.has("aftershock"), "and nothing else %s" % [unlocks.open])
 	await fresh()
-	var p := game.player
-	p.velocity = Vector3(60, 0, 0)
-	run._check_feats(DT)
-	expect(unlocks.has("sonic_boom"), "speed")
-	run.chain = 5
-	run.momentum.value = 1.0
-	for i in 970:
-		run._check_feats(DT)
-	expect(unlocks.has("static_charge") and unlocks.has("adrenaline"), "tricks and Momentum")
+	for i in 8:
+		run.near_miss()
+	expect(unlocks.has("sonic_boom"), "eight close dodges")
 	var it := await bring("CONSTABLE")
+	it.position = game.player.position + Vector3.RIGHT * 6
+	var hit := Practice.Weapon.Impact.new()
+	hit.victim = it
+	hit.zone = Practice.Weapon.Zone.CORE
+	var shot := Practice.Weapon.Shot.new()
+	shot.add(hit, 1.0)
+	for i in 12:
+		run.after_shot(shot)
+	expect(unlocks.has("static_charge"), "twelve core hits")
 	for i in 5:
 		run._count_kill(it)
+	expect(unlocks.has("wall_tax"), "five kills at close range")
 	expect(unlocks.has("aftershock"), "quick kills")
 	run._finish(run.State.WON)
 	expect(unlocks.has("transfers") and run.earned.size() == 5, "winning earns transfers %s" % [run.earned])
@@ -563,11 +567,11 @@ func check_start() -> void:
 	game.player.protection = 0.0
 	game.hurt(game.player, 20, "STRIDER")
 	expect(game.player.health == 60, "in which nothing can hurt you")
-	# A few machines to begin with, and never the whole wave at once.
+	# All five opening beacons give the same warning. A second group overlaps later.
 	hunt.preparation_left = 0.0
 	var most := 0
 	var first := -1
-	for i in 120 * 9:
+	for i in 120 * 4:
 		game.player.position = Vector3(0, 0.02, 24)
 		hunt.idle = 0.0
 		await step()
@@ -599,7 +603,7 @@ func check_lessons() -> void:
 	expect(not lessons.now.is_empty() and lessons.now[0] != "dash", "then the next")
 	finished += 1
 
-# Groups come when the last is nearly gone, waves pay, and then the Agent lands.
+# Groups overlap, waves pay, and then the Agent lands.
 func check_waves() -> void:
 	for wave in range(1, 4):
 		var groups: Array = Hunt.SPACE_WAVES[0][wave - 1]
@@ -618,14 +622,21 @@ func check_waves() -> void:
 			for enemy in hunt.live_enemies:
 				# They may have run a little already.
 				expect(enemy.position.distance_to(game.player.position) > 8.0, "nothing lands on top of the player")
-			# One left over does not hold up the next group.
 			var left := hunt.live_enemies.duplicate()
-			for enemy: Enemy in left.slice(0 if i == groups.size() - 1 else 1):
+			if i < groups.size() - 1:
+				var threshold := floori(groups[i].length() * Hunt.REINFORCE_AT)
+				var waiting := hunt._groups.size()
+				for enemy: Enemy in left.slice(threshold + 1):
+					kill(enemy)
+				await step(2)
+				expect(hunt._groups.size() == waiting, "hold while more than 65 percent remain")
+				kill(left[threshold])
+				await step(2)
+				expect(hunt._groups.size() == waiting - 1, "reinforce with most of the group still alive")
+				left = left.slice(0, threshold)
+			for enemy: Enemy in left:
 				kill(enemy)
 			await step(2)
-			if i < groups.size() - 1:
-				for enemy: Enemy in left.slice(0, 1):
-					kill(enemy)
 		expect(is_equal_approx(hunt.progress(), 1.0) and hunt.beat == Hunt.Beat.REST, "wave %d is over" % wave)
 		await to_choice()
 		expect(game.run.state == game.run.State.CHOOSING, "which pays an upgrade")
@@ -687,6 +698,10 @@ func check_guards() -> void:
 func check_scrap() -> void:
 	var p := game.player
 	hunt._groups.clear()
+	# Keep the wave open so its end-of-wave heal cannot affect either result.
+	var guard := game._spawn_wave_enemy("SKITTERER", p.position + Vector3(0, 0, -20))
+	guard.dormant = true
+	hunt.live_enemies.append(guard)
 	var it := game._spawn_wave_enemy("SKITTERER", p.position + Vector3(0, 0, -8))
 	hunt.live_enemies.append(it)
 	await step(4)
@@ -695,7 +710,14 @@ func check_scrap() -> void:
 	kill(it)
 	expect(p.health == 40, "a kill does not heal at once")
 	await step(360, false)
-	expect(p.health > 40 and p.health < 60, "its scrap flies in and does (%d)" % p.health)
+	expect(p.health == 41, "ordinary Skitterer scrap restores one point (%d)" % p.health)
+	hunt.idle = 0.0
+	p.health = 30
+	var close := game._spawn_wave_enemy("SKITTERER", p.position + Vector3(0, 0, -5))
+	hunt.live_enemies.append(close)
+	kill(close)
+	await step(360, false)
+	expect(p.health == 33, "a close kill at low health earns two extra scrap (%d)" % p.health)
 	finished += 1
 
 func check_cards() -> void:
@@ -721,7 +743,7 @@ func check_cards() -> void:
 					var card := screen._cards[i]
 					var tag := "%s %s level %d" % [window, offer[i], level + 1]
 					expect(view.encloses(card.get_global_rect()), tag + " is on screen")
-					var margin := card.get_child(0) as Control
+					var margin := card.get_child(1) as MarginContainer
 					expect(margin.get_combined_minimum_size().y <= card.size.y + 1.0 and margin.size.x <= card.size.x + 1.0,
 						tag + " fits its card (%s in %s)" % [margin.get_combined_minimum_size(), card.size])
 				for group: Control in screen._owned.values():
@@ -742,7 +764,7 @@ func check_cards() -> void:
 				await process_frame
 			for card in screen._cards:
 				expect(Rect2(Vector2.ZERO, screen.size).encloses(card.get_global_rect()), "%s contract is on screen" % window)
-				var margin := card.get_child(0) as Control
+				var margin := card.get_child(1) as MarginContainer
 				expect(margin.get_combined_minimum_size().y <= card.size.y + 1.0 and margin.size.x <= card.size.x + 1.0,
 					"%s contract fits its card (%s in %s)" % [window, margin.get_combined_minimum_size(), card.size])
 	screen.close()
@@ -996,101 +1018,4 @@ func check_agent(id: String, angry: bool) -> void:
 		expect(it.dials > 0, "the lock turns")
 	elif id == "INFORMANT":
 		expect(marked, "the Informant spots you")
-	finished += 1
-
-# Nobody but the machines a check puts there.
-func empty_space() -> void:
-	hunt._groups.clear()
-	hunt._queue.clear()
-	hunt.beat = Hunt.Beat.DONE
-	for slot in hunt._pending:
-		hunt._hide_slot(slot)
-	for each in hunt.live_enemies.duplicate():
-		hunt.live_enemies.erase(each)
-		game.remove_enemy(each)
-
-func put(id: String, at: Vector3) -> Enemy:
-	var it := game._spawn_wave_enemy(id, at)
-	it.dormant = true
-	hunt.live_enemies.append(it)
-	return it
-
-# A gold ring hangs in every Space, within reach, and does its work once.
-func check_rings() -> void:
-	var p := game.player
-	for index in Practice.SPACES.size():
-		if index > 0:
-			await trespass(index)
-		empty_space()
-		var arena := game.arena
-		var where: String = arena.title
-		var pulls := hunt.districts.pulls
-		expect(pulls.size() >= 3 and hunt.gold_rings().size() == pulls.size(), "%s hangs its rings" % where)
-		var space := game.get_world_3d().direct_space_state
-		for i in pulls.size():
-			var at: Vector3 = pulls[i].global_position
-			var seen := 0
-			for turn in 12:
-				var from := at.slide(Vector3.UP) + Vector3.FORWARD.rotated(Vector3.UP, TAU * turn / 12.0) * 18.0
-				from.y = arena.ground_y_at(from) + 1.5
-				if space.intersect_ray(PhysicsRayQueryParameters3D.create(from, at, 1)).is_empty():
-					seen += 1
-			expect(seen >= 5 and arena.swing_points.has(at), "%s ring %d can be seen from the ground (%d of 12)" % [where, i, seen])
-		var pull = pulls[0]
-		var under: Vector3 = pull.global_position
-		under.y = arena.ground_y_at(under) + 0.02
-		p.position = under + Vector3(6, 0, 40)
-		if index == 3:
-			var wall = arena.walls.walls.filter(func(each) -> bool: return each.side != arena.walls.standing)[0]
-			under = wall.at + Vector3.UP * 0.05
-		var big := put("WARDEN", under)
-		big.dormant = false
-		await step(20)
-		var hp := big.hp
-		var shifts: int = arena.walls.shifts if "walls" in arena else 0
-		hunt.catch_ring(pull.arch, game.fx)
-		expect(not pull.charged and hunt.gold_rings().size() == pulls.size() - 1, "%s spends the ring" % where)
-		var stunned := false
-		var spotted := false
-		for i in 420:
-			if index != 3:
-				big.position = Vector3(under.x, big.position.y, under.z)
-			await step()
-			stunned = stunned or big._stagger > 0.3
-			if index == 1 and hunt.watch.turned > 0.0:
-				spotted = spotted or p.spotted > 0.0
-		expect(big.hp < hp and (stunned or big.hp <= 0), "%s hurts and stuns what is below (%d of %d)" % [where, big.hp, hp])
-		if index == 1:
-			expect(not spotted, "the light leaves the player alone meanwhile")
-		if index == 3:
-			expect(arena.walls.shifts > shifts, "the walls change at once")
-		hunt.catch_ring(pull.arch, game.fx)
-		expect(not pull.charged, "%s makes you wait for it" % where)
-		await step(ceili(pull.rest / DT) + 2)
-		expect(pull.charged, "%s hangs it again" % where)
-		empty_space()
-	# With the grapple itself.
-	game.reset()
-	await physics_frame
-	hunt = game.wave_spawner
-	choose()
-	hunt.preparation_left = 0.0
-	empty_space()
-	var bell = hunt.districts.pulls[0]
-	var out: Vector3 = bell.global_position.slide(Vector3.UP).normalized()
-	p.position = bell.global_position.slide(Vector3.UP) - out * 22.0 + Vector3.UP * 0.02
-	p.reset_physics_interpolation()
-	p.hook.strike_ready = false
-	for i in 60:
-		var look: Vector3 = (bell.global_position - game.cam.global_position).normalized()
-		game.cam.yaw = atan2(-look.x, -look.z)
-		game.cam.pitch = asin(look.y)
-		game.cam.place()
-		var cmd := Command.new()
-		cmd.hook = i > 3
-		cmd.hook_pressed = i == 4
-		game.step_local(cmd, DT)
-		await physics_frame
-	expect(not bell.charged and p.hook.active, "hooking a bell rings it, and it holds the swing")
-	expect(p.hook.strike_ready, "and earns a grapple strike")
 	finished += 1

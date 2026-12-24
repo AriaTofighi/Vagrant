@@ -7,6 +7,7 @@ const Chase = preload("res://player/chase_camera.gd")
 const Wanderer = preload("res://player/wanderer.gd")
 const Controls = preload("res://player/controls.gd")
 const Command = preload("res://player/command.gd")
+const HumanRun = preload("res://tools/human_run.gd")
 const Setup = preload("res://tuning/setup.gd")
 const Motion = preload("res://tuning/motion.gd")
 const Defaults = preload("res://tuning/practice.tres")
@@ -74,6 +75,9 @@ var _pad_homes: Array[Vector3] = []
 # Shortcuts for the Dev page of the pause menu, in debug builds.
 const DEV_KEYS := {KEY_F1: "offer", KEY_F2: "refill", KEY_F4: "kill", KEY_F10: "clear"}
 
+# The Locator's kick, as a share of the Carbine's.
+const LOCATOR_RECOIL := 9.0 / 7.0
+
 signal shot_fired(shot: Weapon.Shot)
 
 var tune: Setup = Defaults.duplicate()
@@ -110,6 +114,8 @@ var local_sequence := 0
 var reset_requested := false
 var last_size := -1
 var automated := false
+var training := HumanRun.new()
+var _recording_status: Label
 var load_saved_settings := true
 var _snap_delay := 0.0
 var _preview_delay := 0.0
@@ -169,6 +175,9 @@ func _ready() -> void:
 	for at in course.lane_plates:
 		add_plate(at)
 	projectiles.incoming.connect(hurt.bind("WEAVER"))
+	projectiles.dodged.connect(func(walker: Walker) -> void:
+		if run and walker == player:
+			run.near_miss())
 	var overlay := CanvasLayer.new()
 	add_child(overlay)
 	hud.player = player
@@ -180,6 +189,21 @@ func _ready() -> void:
 	overlay.add_child(hud)
 	overlay.add_child(sheet)
 	overlay.add_child(screen)
+	if not automated and Pause.developer_tools():
+		_recording_status = Label.new()
+		_recording_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_recording_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_recording_status.add_theme_font_override("font", Hud.DISPLAY)
+		_recording_status.add_theme_color_override("font_outline_color", Hud.SHADOW)
+		overlay.add_child(_recording_status)
+		_recording_status.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		hud.resized.connect(_layout_recording_status)
+		_layout_recording_status()
+		training.status.connect(func(message: String, failed: bool) -> void:
+			_recording_status.text = message
+			_recording_status.add_theme_color_override("font_color", Hud.DANGER if failed else Kit.GOLD))
+		shot_fired.connect(training.fired)
+		rounds.landed.connect(training.landed)
 	screen.picked.connect(func(index: int) -> void: _choice = index + 1)
 	screen.retry.connect(new_run)
 	screen.replay.connect(func() -> void:
@@ -221,7 +245,19 @@ func _ready() -> void:
 	fx.audio.start_background()
 	show_home()
 
+func _layout_recording_status() -> void:
+	var unit := maxf(.8, minf(hud.size.x / 1440.0, hud.size.y / 810.0))
+	_recording_status.add_theme_font_size_override("font_size", roundi(18 * unit))
+	_recording_status.add_theme_constant_override("outline_size", roundi(4 * unit))
+	_recording_status.offset_left = -roundi(360 * unit)
+	_recording_status.offset_right = -roundi(Hud.GUTTER * unit)
+	_recording_status.offset_top = roundi(22 * unit)
+	_recording_status.offset_bottom = roundi(54 * unit)
+
 func show_home() -> void:
+	training.finish(self, "left")
+	if _recording_status:
+		_recording_status.text = ""
 	coop.leave()
 	menu.hide()
 	get_tree().paused = false
@@ -259,6 +295,8 @@ func fade_in(seconds: float) -> void:
 	tween.tween_property(curtain, "modulate:a", 0.0, seconds).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 func _process(dt: float) -> void:
+	if training.active():
+		training.show_time()
 	_look_with_stick(dt)
 	if at_home and stage and not menu.visible:
 		stage.close_up = home.choosing_mode
@@ -377,7 +415,6 @@ func _open_arena() -> void:
 	wave_spawner.ground_points = arena.ground_spawn_points
 	wave_spawner.air_points = arena.air_spawn_points
 	player.hook.swing_points = arena.swing_points
-	player.hook.gold = []
 	var hunt := wave_spawner
 	hunt.me = player if coop.active else null
 	hunt.guest = coop.guest()
@@ -458,8 +495,8 @@ func _spawn_wave_enemy(archetype: String, at: Vector3) -> Enemy:
 	add_enemy(enemy, at, arena.combat_arena_bounds(), arena.chase_obstacles)
 	var arena_hp := Catalog.hunt_hp(archetype) if enemy.agent else Catalog.arena_hp(archetype)
 	if arena_hp > 0:
-		# The hunt scales its Agents itself.
-		enemy.base_hp = arena_hp if enemy.agent else roundi(arena_hp * (1.0 + Coop.MACHINE_HEALTH * (coop.party() - 1)))
+		# The hunt applies Space and party scaling to every machine.
+		enemy.base_hp = arena_hp
 		enemy.apply_difficulty(active_difficulty)
 	return enemy
 
@@ -484,6 +521,8 @@ func add_enemy(enemy: Enemy, at: Vector3, bounds: AABB, cover: Array[AABB]) -> v
 	add_child(enemy)
 	enemy.spawn(at, active_difficulty, director, hazards, bounds, cover)
 	enemy.incoming.connect(_touched.bind(enemy.archetype))
+	if training.active():
+		training.track(enemy)
 	enemy.reset_physics_interpolation()
 	targets.append(enemy)
 	enemies.append(enemy)
@@ -585,12 +624,15 @@ func apply_settings() -> void:
 func _notification(what: int) -> void:
 	if not is_node_ready() or automated:
 		return
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		training.finish(self, "quit")
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not at_home and not menu.visible:
 		open_settings()
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST and menu.visible:
 		menu.save()
 
 func open_settings() -> void:
+	training.interrupt()
 	controls.clear()
 	player.clear_requests()
 	weapon.clear_requests()
@@ -620,6 +662,7 @@ func use_dev_tool(action: String, id := "", change := 0) -> void:
 			saved.save_data()
 		if run:
 			run.progression.highest_unlocked_tier = Progression.MAX_TIER
+		menu.solo_tier_limit = Progression.MAX_TIER
 		menu.show_unlocks(unlocks)
 		return
 	if not run or coop.guest():
@@ -677,17 +720,18 @@ func configure_practice(restart := false) -> void:
 	weapon.unlimited = aids and menu.unlimited
 	player.hover_unlimited = aids and menu.unlimited_hover
 	if arena != null:
-		encounter_tier = coop.tier if coop.active else mini(menu.practice_tier, tier_limit())
-		active_difficulty = DifficultyProfile.for_tier(encounter_tier)
-		director.difficulty = active_difficulty
-		tune.front_multiplier = active_difficulty.armor_multiplier
-		tune.weak_multiplier = active_difficulty.weak_multiplier
 		if menu.reset_targets:
 			menu.reset_targets = false
 			if not restart:
 				reset()
 				return
-		if restart and run != null:
+		# Turning off the Dev setting leaves the current fight at its original tier.
+		if restart:
+			encounter_tier = coop.tier if coop.active else mini(menu.practice_tier, menu.solo_limit(tier_limit()))
+			active_difficulty = DifficultyProfile.for_tier(encounter_tier)
+			director.difficulty = active_difficulty
+			tune.front_multiplier = active_difficulty.armor_multiplier
+			tune.weak_multiplier = active_difficulty.weak_multiplier
 			reset_targets()
 			if coop.active:
 				run_seed = coop.run_seed
@@ -874,6 +918,9 @@ func close_trial() -> void:
 	player.hook.swing_points = course.swing_points
 
 func reset() -> void:
+	training.finish(self, "reset")
+	if _recording_status:
+		_recording_status.text = ""
 	reset_requested = false
 	_choice = 0
 	_retry = Transform3D.IDENTITY
@@ -928,6 +975,8 @@ func reset() -> void:
 	player.protection = 0.5
 	hud.hurt = 0.0
 	update_mouse()
+	if use_arena and not automated and not coop.active and home and home.record_for_ai:
+		training.start(self)
 
 # Carry the same player, health and build into the next Space of a run.
 func enter_space(index := 0) -> void:
@@ -957,8 +1006,9 @@ func reset_view() -> void:
 		cam.pitch = deg_to_rad(-1.0)
 		cam.place()
 
-const SHOTGUN_REACH := 11.0
-const SHOTGUN_GUARD := 0.7
+const SHOTGUN_GUARD := 0.20
+const SHOTGUN_FULL_GUARD := 7.0
+const SHOTGUN_GUARD_END := 14.0
 
 func hurt(victim: Walker, amount: int, source := "") -> void:
 	if victim == player and not trial and menu.immortal and not coop.active:
@@ -966,9 +1016,14 @@ func hurt(victim: Walker, amount: int, source := "") -> void:
 	# Nothing hurts before the countdown is over.
 	if wave_spawner != null and wave_spawner.preparation_left > 0.0:
 		return
+	if run and victim == player and run.build.has("padding"):
+		amount = maxi(1, roundi(amount * (1.0 - run.build.percent("padding", "guard_pct"))))
+	if run and victim == player and run.build.level("wall_tax") == 3 and run.in_close_combat():
+		amount = maxi(1, roundi(amount * (1.0 - run.build.percent("wall_tax", "guard_pct"))))
 	# The Shotgun has to work up close, so it makes up close a safer place to be.
-	if run and victim == player and weapon.kind == Weapon.Kind.SHOTGUN and run._nearest_distance() < SHOTGUN_REACH:
-		amount = maxi(1, roundi(amount * SHOTGUN_GUARD))
+	if run and victim == player and weapon.kind == Weapon.Kind.SHOTGUN:
+		var close := 1.0 - smoothstep(SHOTGUN_FULL_GUARD, SHOTGUN_GUARD_END, run._nearest_distance())
+		amount = maxi(1, roundi(amount * (1.0 - SHOTGUN_GUARD * close)))
 	var before := victim.health
 	if not victim.take_damage(amount, active_difficulty.player_protection) or victim != player:
 		return
@@ -977,6 +1032,8 @@ func hurt(victim: Walker, amount: int, source := "") -> void:
 	model.flinch()
 	fx.audio.play("hurt", -10, &"Enemies")
 	if run:
+		if training.active():
+			training.hurt(before - victim.health, source)
 		run.on_hurt(before - victim.health, source)
 	elif victim.health == 0:
 		reset_requested = true
@@ -1003,12 +1060,17 @@ func _physics_process(dt: float) -> void:
 		else:
 			sheet.hide()
 	if looking and not coop.active:
+		training.interrupt()
 		controls.edges.clear()
 		return
 	var cmd := Command.new() if menu.visible else controls.snapshot()
 	cmd.choice = _choice
 	_choice = 0
+	if training.active():
+		training.before_step(self, cmd)
 	step_local(cmd, dt)
+	if training.active():
+		training.after_step(self)
 
 func _machine_broke(grade: Effects.Wreckage.Grade, at: Vector3) -> void:
 	var near := 1.0 - smoothstep(8.0, 60.0, at.distance_to(player.position))
@@ -1053,7 +1115,6 @@ func step_local(cmd: Command, dt: float) -> void:
 		body.protection = maxf(0, body.protection - dt)
 	fx.tick(dt)
 	var before := player.velocity.slide(Vector3.UP).length()
-	var diving := player.diving
 	if run:
 		run.before_move()
 	player.step(cmd, motion, tune, dt)
@@ -1063,12 +1124,8 @@ func step_local(cmd: Command, dt: float) -> void:
 	hud.track_tech(before, dt)
 	if player.hook.struck:
 		_hook_strike(player.hook.struck)
-	if player.hook.attached and player.hook.arch != 0 and wave_spawner:
-		if player.hook.gold.has(player.hook.arch):
-			_ready_strike()
-		wave_spawner.catch_ring(player.hook.arch, fx)
 	if run:
-		run.after_move(diving, dt)
+		run.after_move(dt)
 	coop.tick(dt)
 	_preview_delay = maxf(0.0, _preview_delay - dt)
 	if player.hook.preview_acquired and _preview_delay <= 0.0:
@@ -1077,7 +1134,7 @@ func step_local(cmd: Command, dt: float) -> void:
 	if player.hook.launched:
 		fx.audio.play("hook")
 	var free_dash := player.dash_started and not player.dash_grounded and not player.hook.active
-	if free_dash or (player.mantling and cmd.hook) or player.hook.missed or player.hook.struck:
+	if free_dash or (cmd.hook and (player.mantling or player.hook.cooling)) or player.hook.missed or player.hook.struck:
 		controls.cancel_hook()
 	# A toggled hover lasts for one flight.
 	if player.is_on_floor() or player.hook.active or player.diving \
@@ -1119,19 +1176,15 @@ func step_local(cmd: Command, dt: float) -> void:
 		if trial.finished:
 			fx.audio.clear()
 		fx.audio.play("slingshot" if trial.finished else "anchor", -17, &"Movement", 1.12)
-	fx.advance_tracers(dt, cam.global_position)
 	# Let a swarm go with the trigger, or when the gun has nothing more to add.
 	var gathering := cmd.fire and not weapon.reloading and weapon.ammo > 0
-	if rounds.carry(player.chest(), Transform3D(cam.aim, cam.global_position), gathering, weapon.focus) > 0:
+	if rounds.carry(player.chest(), Transform3D(cam.aim, cam.global_position), gathering, weapon.focus, dt) > 0:
 		fx.audio.play("release", -9, &"Weapons", 1.5)
 	rounds.tick(dt, targets, cam.global_position)
 	fire_weapon(cmd, dt)
 	hud.track_hover(dt)
 	if run and wave_spawner and wave_spawner.preparation_left <= 0.0:
-		var rings := wave_spawner.gold_rings()
-		var on_ring: bool = player.hook.attached and player.hook.gold.has(player.hook.arch)
-		player.hook.gold = rings
-		lessons.tick(dt, player, sheet.visible, run.build.pieces(), on_ring, player.hook.aimed_at_gold())
+		lessons.tick(dt, player, sheet.visible, run.build.pieces())
 	if arena != null:
 		arena.contacts(player.position, hunter_feet(), model.sole_center(0), model.sole_center(1))
 	else:
@@ -1290,24 +1343,14 @@ func fire_weapon(cmd: Command, dt: float) -> void:
 		get_world_3d().direct_space_state, tune)
 	if not shot:
 		return
-	if shot.launched:
-		rounds.launch(shot, -cam.aim.z)
-		if run:
-			run.shot_fired(shot)
-		shot_fired.emit(shot)
-		present_launch(shot)
-		return
-	for victim: Target in shot.hits:
-		if victim is Enemy:
-			(victim as Enemy).shove(-cam.aim.z, shot.hits[victim].raw)
-	weapon.apply_damage(shot)
 	if run:
 		run.shot_fired(shot)
-	reward_hits(shot)
 	shot_fired.emit(shot)
-	present_shot(shot)
+	present_launch(shot)
+	# Last, because a point-blank shot lands at once.
+	rounds.fire(shot, dt)
 
-# A dart or an orb arrived. Settle it like any other shot, just later.
+# Something a gun fired has arrived.
 func _round_landed(shot: Weapon.Shot, origin: Vector3) -> void:
 	var blaster := shot.kind == Weapon.Kind.BLASTER
 	for victim: Target in shot.hits:
@@ -1326,6 +1369,11 @@ func _round_landed(shot: Weapon.Shot, origin: Vector3) -> void:
 		fx.burst(origin, Vector3.UP, ORB_CHIPS, 18, true)
 		cam.shake(.5 * (1.0 - smoothstep(4.0, 45.0, origin.distance_to(player.position))))
 		return
+	if shot.kind != Weapon.Kind.LOCATOR:
+		present_bullets(shot)
+		if run:
+			run.bullet_missed(shot)
+		return
 	var impact := shot.impacts[0]
 	if impact.victim:
 		fx.burst(impact.point, impact.normal, Kit.GOLD if impact.weak else Kit.CYAN, 5, true)
@@ -1334,12 +1382,22 @@ func _round_landed(shot: Weapon.Shot, origin: Vector3) -> void:
 		fx.burst(impact.point, impact.normal, Kit.CYAN, 2, true)
 
 func present_launch(shot: Weapon.Shot) -> void:
-	var blaster := shot.kind == Weapon.Kind.BLASTER
-	fx.audio.launch(blaster, weapon.ammo == 0)
 	model.fire(shot.barrel_clear)
-	cam.apply_recoil(blaster, .85 if blaster else .45)
-	if blaster:
-		cam.shake(.2)
+	match shot.kind:
+		Weapon.Kind.CARBINE:
+			fx.audio.fire(false, weapon.ammo == 0)
+			cam.apply_recoil(false)
+		Weapon.Kind.SHOTGUN:
+			fx.audio.fire(true, weapon.ammo == 0)
+			cam.apply_recoil(true)
+			cam.shake(.22)
+		Weapon.Kind.LOCATOR:
+			fx.audio.launch(false, weapon.ammo == 0)
+			cam.apply_recoil(false, LOCATOR_RECOIL)
+		Weapon.Kind.BLASTER:
+			fx.audio.launch(true, weapon.ammo == 0)
+			cam.apply_recoil(true, .85)
+			cam.shake(.2)
 
 func reward_hits(shot: Weapon.Shot) -> void:
 	if not shot.hits.is_empty():
@@ -1352,35 +1410,24 @@ func reward_hits(shot: Weapon.Shot) -> void:
 				kills += 1
 				if victim is Enemy:
 					_ready_strike()
-		var refund := minf(motion.hover_damage_cap, dealt * motion.hover_damage_rate) + kills * motion.hover_kill_bonus
-		player.add_hover_charge(refund)
+		var refund := minf(motion.hover_damage_cap, dealt * motion.hover_damage_rate)
+		if run and player.hovering:
+			refund = run.claim_hover(refund)
+		player.add_hover_charge(refund + kills * motion.hover_kill_bonus)
 		if run:
 			run.after_shot(shot)
 
-func present_shot(shot: Weapon.Shot) -> void:
-	var shotgun := weapon.kind == Weapon.Kind.SHOTGUN
-	fx.audio.fire(shotgun, weapon.ammo == 0)
-	model.fire(shot.barrel_clear)
-	cam.apply_recoil(shotgun)
-	if shotgun:
-		cam.shake(.22)
-	present_hits(shot)
-	# Bring the visual round onto its sight ray before it clears a ledge.
-	var tracer_depth := (cam.global_position - cam.eye).dot(cam.aim.z) + 2.0
+func present_bullets(shot: Weapon.Shot) -> void:
+	var shotgun := shot.kind == Weapon.Kind.SHOTGUN
 	var heard_surface := false
-	for i in shot.impacts.size():
-		var impact := shot.impacts[i]
-		var depth := (cam.global_position - impact.point).dot(cam.aim.z)
-		var fraction := tracer_depth / depth if depth > tracer_depth else 1.0
-		fx.trace(impact.origin, impact.point, cam.global_position, fraction, i, shotgun)
+	for impact in shot.impacts:
 		if impact.victim:
 			var color := Kit.CYAN if impact.zone == Weapon.Zone.ARMOR else Kit.CORAL
 			fx.burst(impact.point, impact.normal, Kit.GOLD if impact.weak else color, 3 if shotgun else 10, true)
 		elif impact.hit:
 			if not heard_surface:
 				heard_surface = true
-				var direction := impact.origin.direction_to(impact.point)
-				fx.audio.surface(impact.point, absf(direction.dot(impact.normal)) < .42)
+				fx.audio.surface(impact.point, absf(shot.heading.dot(impact.normal)) < .42)
 			fx.burst(impact.point, impact.normal, Kit.WHITE, 1 if shotgun else 4, true)
 
 func present_hits(shot: Weapon.Shot) -> void:

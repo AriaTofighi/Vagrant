@@ -6,6 +6,7 @@ const Target = preload("res://combat/target.gd")
 const Warden = preload("res://combat/enemies/warden.gd")
 const DifficultyProfile = preload("res://tuning/difficulty.gd")
 const Weapon = preload("res://combat/weapon.gd")
+const Bullets = preload("res://combat/bullets.gd")
 const Command = preload("res://player/command.gd")
 const ChaseCamera = preload("res://player/chase_camera.gd")
 const Defaults = preload("res://tuning/practice.tres")
@@ -13,6 +14,7 @@ const Setup = preload("res://tuning/setup.gd")
 const DT := 1.0 / 120.0
 var tune: Setup = Defaults.duplicate()
 var target := Warden.new()
+var bullets := Bullets.new()
 var valid := true
 
 func _initialize() -> void:
@@ -22,6 +24,7 @@ func begin() -> void:
 	var arena := Node3D.new()
 	root.add_child(arena)
 	arena.add_child(target)
+	arena.add_child(bullets)
 	target.spawn(Vector3.ZERO, DifficultyProfile.for_tier(0), null, null, AABB())
 	target.rotation.y = .63
 	check_recoil()
@@ -36,16 +39,16 @@ func check_recoil() -> void:
 	root.add_child(camera)
 	camera.reset(Vector3.ZERO)
 	var initial := camera.pitch
-	for degrees: float in [.40, .84, 1.32, 1.84, 2.4, 2.4]:
+	for degrees: float in [.14, .294, .462, .644, .84, .84]:
 		camera.apply_recoil(false)
 		camera._recover_recoil(DT)
-		if degrees == .40:
+		if degrees == .14:
 			check(is_equal_approx(rad_to_deg(camera.recoil), .10), "gradual carbine lift")
 		for tick in 12:
 			camera._recover_recoil(DT)
 		check(is_equal_approx(rad_to_deg(camera.recoil), degrees), "carbine rise %s" % degrees)
-	camera.look(Vector2.DOWN * (1.0 / tune.sensitivity), tune)
-	check(is_equal_approx(rad_to_deg(camera.recoil), 1.4), "manual compensation")
+	camera.look(Vector2.DOWN * (.5 / tune.sensitivity), tune)
+	check(is_equal_approx(rad_to_deg(camera.recoil), .34), "manual compensation")
 	for tick in 38:
 		camera._recover_recoil(DT)
 	camera.place()
@@ -78,15 +81,27 @@ func fire(face: Vector3, distance: float, boom: float, shotgun: bool) -> int:
 	var eye := center + outward * distance - frame.x * tune.shoulder
 	cmd.fire = true
 	cmd.fire_pressed = true
-	var shot := gun.tick(DT, cmd, 1, eye, view, eye - outward * .4,
+	var fired := gun.tick(DT, cmd, 1, eye, view, eye - outward * .4,
 		target.get_world_3d().direct_space_state, tune)
+	# Launch it for real, and step until it has all landed.
+	var arrivals: Array[Weapon.Shot] = []
+	var catch := func(landing: Weapon.Shot, _at: Vector3) -> void: arrivals.append(landing)
+	bullets.landed.connect(catch)
+	if fired:
+		bullets.launch(fired, DT)
+	for i in 60:
+		bullets.tick(DT)
+	bullets.landed.disconnect(catch)
 	var label := "%s %s %.1f m boom %.1f" % [Weapon.Kind.keys()[gun.kind], face, distance, boom]
+	if fired:
+		check(arrivals.size() == 1, label + " lands as one hit (%d)" % arrivals.size())
+	var shot: Weapon.Shot = arrivals[0] if not arrivals.is_empty() else null
 	if not shot or not shot.hits.has(target):
 		check(false, label + " missed")
 		return 0
 	var hit := shot.hits[target as Target]
 	check(shot.impacts[0].point.distance_to(center) < .005, label + " center")
-	check(shot.impacts.size() == (13 if shotgun else 1), label + " pattern")
+	check(fired.impacts.size() == (13 if shotgun else 1), label + " pattern")
 	if shotgun:
 		var diameter := 2.0 * gun.sight_spread * (distance + boom)
 		check(absf(diameter - 2.0 * distance * tan(deg_to_rad(4))) < .005, label + " reticle")

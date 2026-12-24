@@ -8,7 +8,6 @@ const MOVES: Array[Array] = [
 	["dash", "Dodge", "Dash"],
 	["swing", "Hook", "Grapple"],
 	["hover", "Hover", "Hover"],
-	["ring", "Hook", "Pull the gold ring"],
 	["kick", "Jump", "Kick off"],
 	["slide", "Slide", "Slide"],
 	["dive", "Slide", "Dive"],
@@ -51,7 +50,7 @@ func _learn(id: String) -> void:
 		if file:
 			file.store_var(known, false)
 
-func tick(dt: float, player, build_open: bool, pieces: int, pulled := false, ring_near := false) -> void:
+func tick(dt: float, player, build_open: bool, pieces: int) -> void:
 	if player.dash_started:
 		_learn("dash")
 	if player.hook.active:
@@ -60,8 +59,6 @@ func tick(dt: float, player, build_open: bool, pieces: int, pulled := false, rin
 		_learn("hover")
 	if player.jump_number == player.Jump.WALL:
 		_learn("kick")
-	if pulled:
-		_learn("ring")
 	if player.sliding:
 		_learn("slide")
 	if player.diving:
@@ -80,17 +77,16 @@ func tick(dt: float, player, build_open: bool, pieces: int, pulled := false, rin
 		if _rest > 0.0:
 			return
 		for move in MOVES:
-			if not known.has(move[0]) and _fits(move[0], player, pieces, ring_near):
+			if not known.has(move[0]) and _fits(move[0], player, pieces):
 				now = move
 				break
 		return
 	shown = minf(1.0, shown + dt * 4.0)
 
 # Only bring something up when it can be done.
-func _fits(id: String, player, pieces: int, ring_near: bool) -> bool:
+func _fits(id: String, player, pieces: int) -> bool:
 	match id:
 		"swing": return player.hook.has_candidate
-		"ring": return ring_near
 		"kick": return not player.is_on_floor() and player.wall_distance > 0.0
 		"hover", "dive": return not player.is_on_floor()
 		"slide": return player.is_on_floor()

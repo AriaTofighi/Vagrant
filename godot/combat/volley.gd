@@ -2,10 +2,13 @@ extends Node3D
 
 const Kit = preload("res://art/kit.gd")
 const Walker = preload("res://player/walker.gd")
+signal dodged(walker: Walker)
 signal incoming(victim: Walker, amount: int)
 signal fired(origin: Vector3, velocity: Vector3, damage: int, radius: float, ttl: float)
 
-const POOL_SIZE := 96
+# Leave room for overlapping fans and streams in the larger final waves.
+const POOL_SIZE := 160
+const DODGE_MARGIN := 0.75
 const PLAYER_RADIUS := 0.40
 const PLAYER_LOW_FOOT := 0.45
 const PLAYER_HIGH_HEAD := 1.55
@@ -34,6 +37,15 @@ func _ready() -> void:
 	_orb_mesh.rings = 6
 	_orb_paint = Kit.material(Kit.CORAL, 2.6).duplicate() as StandardMaterial3D
 	_orb_paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	# Show only the back of a slightly larger shell around the coral bolt.
+	var rim := StandardMaterial3D.new()
+	rim.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rim.albedo_color = Color(Kit.INK, 0.65)
+	rim.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rim.cull_mode = BaseMaterial3D.CULL_FRONT
+	rim.grow = true
+	rim.grow_amount = 0.025
+	_orb_paint.next_pass = rim
 	for i in range(POOL_SIZE):
 		var bolt := Bolt.new()
 		var mesh := MeshInstance3D.new()
@@ -120,13 +132,30 @@ func tick(dt: float, players: Array[Walker] = []) -> void:
 				var foot := walker.global_position + Vector3.UP * PLAYER_LOW_FOOT
 				var head := walker.global_position + Vector3.UP * (1.05 if walker.low else PLAYER_HIGH_HEAD)
 				var pair := Geometry3D.get_closest_points_between_segments(from, to, foot, head)
-				if pair[0].distance_to(pair[1]) <= bolt.radius + PLAYER_RADIUS:
+				var gap := pair[0].distance_to(pair[1]) - bolt.radius - PLAYER_RADIUS
+				if gap <= 0.0:
 					incoming.emit(walker, bolt.damage)
 					bolt.ttl = 0.0
 					break
+				# Count the pass only as the bolt crosses the player and starts moving away.
+				var center := (foot + head) * 0.5
+				if gap <= DODGE_MARGIN and (center - from).dot(bolt.velocity) > 0.0 \
+						and (center - to).dot(bolt.velocity) <= 0.0 \
+						and walker.velocity.slide(bolt.velocity.normalized()).length_squared() >= 4.0:
+					dodged.emit(walker)
 		bolt.position = to
 		bolt.part.position = bolt.position
 		bolt.part.visible = bolt.ttl > 0.0
+
+# A landing pulse clears this player's copy of nearby enemy bolts.
+func clear_near(at: Vector3, radius: float) -> bool:
+	var cleared := false
+	for bolt in bolts:
+		if bolt.ttl > 0.0 and bolt.position.distance_squared_to(at) <= radius * radius:
+			bolt.ttl = 0.0
+			bolt.part.hide()
+			cleared = true
+	return cleared
 
 func clear() -> void:
 	for bolt in bolts:

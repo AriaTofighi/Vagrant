@@ -6,20 +6,20 @@ const SAVE := "user://unlocks-v1.dat"
 # Saves an earlier version wrote. Anyone with one has had every gun already.
 const EARLIER: Array[String] = ["user://practice.cfg", "user://hunt-v2.dat", "user://hunt-v1.dat", "user://progression-v1.dat"]
 # Name, then what earns it.
+const Catalogue = preload("res://run/catalogue.gd")
 const LOCKED := {
 	"locator": ["Locator", "Bring down an Agent."],
 	"blaster": ["Blaster", "Clear a Space."],
-	"adrenaline": ["Adrenaline", "Keep Momentum full for 8 seconds."],
-	"sonic_boom": ["Sonic Boom", "Reach 55 m/s."],
-	"wall_tax": ["Foot Traffic", "Kick off walls four times before you land."],
-	"aftershock": ["Aftershock", "Defeat five enemies within two seconds."],
-	"static_charge": ["Static Charge", "Reach a chain of five tricks."],
-	"thick_coat": ["Thick Coat", "Clear a Space without dropping below half health."],
+	"sonic_boom": [Catalogue.DATA["sonic_boom"].name, "Dodge 8 bolts at close range in one run."],
+	"wall_tax": [Catalogue.DATA["wall_tax"].name, "Defeat 5 enemies within 12 m in one run."],
+	"aftershock": [Catalogue.DATA["aftershock"].name, "Defeat five enemies within two seconds."],
+	"static_charge": [Catalogue.DATA["static_charge"].name, "Land 12 core hits in one run."],
+	"thick_coat": [Catalogue.DATA["thick_coat"].name, "Clear a Space without dropping below half health."],
 	"transfers": ["Transfers", "Beat the Landlord. Any Agent can then turn up in Loitering."],
 }
 const GUNS := {"Locator": "locator", "Blaster": "blaster"}
-# What a seed has to remember, one bit each. Only ever add to the end.
-const SEEDED: Array[String] = ["adrenaline", "sonic_boom", "wall_tax", "aftershock", "static_charge", "thick_coat", "transfers"]
+# What a seed has to remember, one bit each. Bit zero is retired. Only add to the end.
+const SEEDED: Array[String] = ["", "sonic_boom", "wall_tax", "aftershock", "static_charge", "thick_coat", "transfers"]
 # Everything but transfers. Tools use it, so they always meet the same Agents.
 const USUAL := 0x3F
 
@@ -59,7 +59,7 @@ static func in_pool(bits: int, id: String) -> bool:
 	return at < 0 or bits & (1 << at) != 0
 
 static func missing(bits: int) -> Array[String]:
-	return SEEDED.filter(func(id: String) -> bool: return not in_pool(bits, id))
+	return SEEDED.filter(func(id: String) -> bool: return id != "" and not in_pool(bits, id))
 
 func save_data() -> void:
 	if path == "":

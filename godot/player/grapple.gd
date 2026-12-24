@@ -13,7 +13,6 @@ const FULL_RELEASE_ANGLE := deg_to_rad(40.0)
 # An enemy only counts as the target when the player is plainly aiming at it.
 const PREY_REACH := 0.62 # Share of the grapple's reach.
 const PREY_CONE := deg_to_rad(5.0)
-const PREY_REST := 2.5
 const REEL_PUSH := 520.0
 enum Phase { ARMED, FLYING, SLACK, TAUT, DISARMED, REEL }
 
@@ -36,9 +35,6 @@ class Anchor:
 		return normal.dot(face) > 0.98 and absf(normal.dot(delta)) < 0.15 and delta.length_squared() < 9.0
 
 var swing_points: Dictionary[Vector3, int] = {}
-# Sockets that do something when caught. A close call goes to one of these.
-var gold: Array[int] = []
-const GOLD_PULL := 0.09
 var phase := Phase.ARMED
 var active: bool:
 	get: return phase == Phase.SLACK or phase == Phase.TAUT or reeling
@@ -51,7 +47,10 @@ var deployed: bool:
 	get: return flying or active
 var taut: bool:
 	get: return phase == Phase.TAUT
-# A release and a new launch can occur during the same physics tick.
+# Reserve the cooldown on launch. Start counting down after detachment or a miss.
+var cooldown_left := 0.0
+var cooling: bool:
+	get: return not deployed and cooldown_left > 0.0
 var launched := false
 var missed := false
 var attached := false
@@ -65,14 +64,11 @@ var struck: Node3D
 var prey: Array = []
 var quarry: Node3D
 var marked: Node3D
-# One strike at a time. Catching a machine spends it, and a gun kill or a gold
-# ring brings it back.
+# Catching a machine spends the strike. A gun kill brings it back.
 var strike_ready := true
 # The machine the hook would catch if a strike were ready.
 var barred: Node3D
 var _reel_left := 0.0
-var _spent: Node3D
-var _rest := 0.0
 # The socket it is holding, or 0 for anything else.
 var arch: int:
 	get: return _anchor.arch if active and _anchor else 0
@@ -153,8 +149,7 @@ class State:
 	var quarry: Node3D
 	var marked: Node3D
 	var reel_left: float
-	var spent: Node3D
-	var rest: float
+	var cooldown_left: float
 	var strike_ready: bool
 
 func capture(body: CharacterBody3D) -> State:
@@ -190,8 +185,7 @@ func capture(body: CharacterBody3D) -> State:
 	state.quarry = quarry
 	state.marked = marked
 	state.reel_left = _reel_left
-	state.spent = _spent
-	state.rest = _rest
+	state.cooldown_left = cooldown_left
 	state.strike_ready = strike_ready
 	return state
 
@@ -228,8 +222,7 @@ func restore(body: CharacterBody3D, state: State) -> void:
 	quarry = state.quarry if is_instance_valid(state.quarry) else null
 	marked = state.marked if is_instance_valid(state.marked) else null
 	_reel_left = state.reel_left
-	_spent = state.spent if is_instance_valid(state.spent) else null
-	_rest = state.rest
+	cooldown_left = state.cooldown_left
 	strike_ready = state.strike_ready
 	barred = null
 	if not quarry and not _anchor and deployed:
@@ -256,8 +249,7 @@ func reset() -> void:
 	marked = null
 	strike_ready = true
 	barred = null
-	_spent = null
-	_rest = 0.0
+	cooldown_left = 0.0
 	_reel_left = 0.0
 	_previous = null
 	_scan_timer = 0.0
@@ -316,9 +308,6 @@ func select_anchor(anchor: Anchor) -> void:
 		_hold = SELECTION_HOLD
 	_next = anchor
 
-func aimed_at_gold() -> bool:
-	return _next != null and gold.has(_next.arch)
-
 static func middle(enemy: Node3D) -> Vector3:
 	return enemy.position + (Vector3.ZERO if enemy.flying else Vector3.UP * enemy.marker_height * 0.42)
 
@@ -338,7 +327,7 @@ func prey_candidate(space: PhysicsDirectSpaceState3D, view: Transform3D, origin:
 	var best := INF
 	var chosen: Node3D
 	for enemy: Node3D in prey:
-		if not catchable(enemy) or (enemy == _spent and _rest > 0.0):
+		if not catchable(enemy):
 			continue
 		var at := middle(enemy)
 		var distance := origin.distance_to(at)
@@ -376,8 +365,6 @@ func arch_candidate(space: PhysicsDirectSpaceState3D, view: Transform3D, origin:
 		var score := lateral * 0.05 if overhead else horizontal + absf(elevation) * 0.22
 		score -= 0.19 * lead.dot(delta.normalized())
 		var anchor := Anchor.new(socket, swing_points[socket])
-		if gold.has(anchor.arch):
-			score -= GOLD_PULL
 		if used(anchor):
 			score += USED_ARCH_PENALTY
 		if _next and _next.arch == swing_points[socket]:
@@ -476,6 +463,10 @@ func acquire(space: PhysicsDirectSpaceState3D, view: Transform3D, origin: Vector
 func update(body: CharacterBody3D, origin: Vector3, cmd: Command, tune: Setup, dt: float,
 		can_catch: bool) -> void:
 	clear_events()
+	if cooling:
+		cooldown_left -= dt
+		if cooldown_left < 0.000001:
+			cooldown_left = 0.0
 	# A mantle or a free air dash cancels the shot before a manual release.
 	if not can_catch and deployed:
 		detach(body)
@@ -483,7 +474,6 @@ func update(body: CharacterBody3D, origin: Vector3, cmd: Command, tune: Setup, d
 	_hold = maxf(0.0, _hold - dt)
 	_ignore_time = maxf(0.0, _ignore_time - dt)
 	_scan_timer -= dt
-	_rest = maxf(0.0, _rest - dt)
 	if not catchable(marked):
 		marked = null
 	if not catchable(barred):
@@ -493,6 +483,11 @@ func update(body: CharacterBody3D, origin: Vector3, cmd: Command, tune: Setup, d
 		detach(body, true)
 	if flying:
 		advance_flight(body, origin, tune, dt)
+		return
+	if cooldown_left > 0.0:
+		# Never queue a press for the end of the cooldown.
+		if cmd.hook:
+			disarm()
 		return
 	var latch := can_catch and phase == Phase.ARMED and cmd.hook
 	if _scan_timer <= 0 or latch:
@@ -510,8 +505,10 @@ func update(body: CharacterBody3D, origin: Vector3, cmd: Command, tune: Setup, d
 	quarry = marked
 	_anchor = null if quarry else _next
 	marked = null
+	barred = null
 	_next = null
 	phase = Phase.FLYING
+	cooldown_left = tune.hook_cooldown
 	launched = true
 	preview_acquired = false
 	_tip = origin
@@ -575,8 +572,6 @@ func reel(body: CharacterBody3D, origin: Vector3, tune: Setup, dt: float) -> Vec
 	var heading := offset / maxf(length, 0.001)
 	if length <= quarry.marker_height * 0.3 + 2.4 + tune.reel_speed * dt:
 		struck = quarry
-		_spent = quarry
-		_rest = PREY_REST
 		var away := heading.slide(Vector3.UP)
 		body.velocity = away * tune.reel_exit + Vector3.UP * tune.reel_lift
 		detach(body)

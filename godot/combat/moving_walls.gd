@@ -36,8 +36,6 @@ var running := false
 var shifts := 0
 var _clock := 0.0
 var _moving := false
-# Whoever asked for the last change, by peer.
-var _by := 0
 var _routes: Array[AABB] = []
 var _lit: StandardMaterial3D
 var _dim: StandardMaterial3D
@@ -102,12 +100,6 @@ func run() -> void:
 		_clock = PERIOD - WARNING
 		_light()
 
-# Change places at once, without the warning.
-func shift_now(by := 0) -> void:
-	if running and not _moving:
-		_clock = PERIOD
-		_by = by
-
 func warning() -> bool:
 	return running and _clock >= PERIOD - WARNING
 
@@ -157,7 +149,6 @@ func tick(dt: float, players: Array[Walker], machines: Array, fx: Effects = null
 		if goal > 0.0:
 			_lift(wall, players, machines.duplicate(), fx)
 	if not _moving:
-		_by = 0
 		_light()
 
 # Counts through every change of wall, so one number says it all.
@@ -194,7 +185,7 @@ func _lift(wall: Wall, players: Array[Walker], machines: Array, fx: Effects) -> 
 			if not machine.puppet and not wall.thrown.has(machine.get_instance_id()):
 				wall.thrown.append(machine.get_instance_id())
 				machine.velocity.y = 15.0
-				Districts.batter(machine, HEAVE, Vector3.ZERO, _by, fx, HEAVE_STUN)
+				Districts.batter(machine, HEAVE, Vector3.ZERO, 0, fx, HEAVE_STUN)
 
 # A hook cannot hold on to a wall that has gone into the floor.
 func _let_go(wall: Wall, players: Array[Walker]) -> void:

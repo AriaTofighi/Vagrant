@@ -24,7 +24,7 @@ Use the helpers in [course.gd](../godot/course.gd). Give each new drill a ground
 
 Loitering has three districts, built in [districts.gd](../godot/combat/districts.gd). Give each one a landmark that reads from the opposite rim, one way of moving that it rewards, and something worth taking at the top of its climb. Keep a clear yard around the Agent's post. Register grounded walls as obstacles so machines route around them, and leave raised pieces out.
 
-Every Space also hangs gold rings, from [pull.gd](../godot/combat/pull.gd). Place each one where a player on the ground can see it, over open floor where machines gather. Use the same ring everywhere and change only what hangs from it, so the load shows what will happen.
+Use ordinary grapple sockets for escape routes. Keep cover close enough for players to reach on foot while the hook recharges.
 
 ## HUD
 
@@ -49,8 +49,8 @@ Use `VALUE` (44) for health and ammunition, `TITLE` (24) for names and events, a
 
 ### Placement
 
-- **Lower left:** health, shield and dash arrows. The last trick appears above them.
-- **Bottom center:** Momentum and its damage bonus, hidden at zero. Upgrades loaded into the next shot appear above it.
+- **Lower left:** health, shield, dash arrows and the grapple cooldown. The last trick appears above them.
+- **Bottom center:** upgrades loaded into the next shot.
 - **Lower right:** weapon, rounds and magazine size. A thin strip appears only during a reload, swap, shotgun cycle or Blaster recharge. The reload key appears only when ammunition is low.
 - **Upper left:** wave number and enemies left. In the hunt, each Agent still standing with its salvage and the attack it learns next. A name turns coral once that Agent is fighting. Traversal Trial uses this space for timing and splits.
 - **Top center:** boss health, then the Landlord.

@@ -16,13 +16,13 @@ const CALM := Color("8fb4e8")
 const MUTED := Color("bdc3cc")
 const QUIET := Color("8794a8")
 const PORTRAITS := "res://art/portraits/%s.png"
-const CARD := Vector2(326, 474)
+const CARD := Vector2(346, 452)
 const CONTRACT := Vector2(400, 520)
 # Cards rise into place one after another, and the selected one stands proud.
 const DEAL_GAP := 0.07
 const DEAL_TIME := 0.24
 const DEAL_RISE := 28.0
-const LIFT := 12.0
+const LIFT := 7.0
 # Ignore input briefly so a held trigger cannot choose for the player.
 const GUARD := 0.45
 
@@ -31,10 +31,6 @@ class Pips extends Control:
 	var owned := 0
 	var top := 1
 	var tint := Color.WHITE
-
-	func _process(_dt: float) -> void:
-		if is_visible_in_tree():
-			queue_redraw()
 
 	func _draw() -> void:
 		var wide := size.y * 4.4
@@ -47,58 +43,27 @@ class Pips extends Control:
 			if i < owned:
 				ink = tint
 			elif i == owned:
-				ink = Color(Kit.GOLD, 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.006))
+				ink = Kit.GOLD
 			draw_colored_polygon(PackedVector2Array([Vector2(x + lean, 0), Vector2(x + wide + lean, 0), Vector2(x + wide, size.y), Vector2(x, size.y)]), ink)
 
-# The face of a card: two cut corners, a wash of the type's colour from the top
-# and a rim that lights up when it is selected.
+# Keep the face quiet. Only the current choice gets an outline.
 class Face extends Control:
-	const CUT := 26.0
 	var tint := Color.WHITE
-	var rim := Color("2f405c")
 	var unit := 1.0
-	# From 0 to 1 as the card is picked out.
-	var lit := 0.0
-	var _sheen := 1.0
-
-	func _process(dt: float) -> void:
-		if not is_visible_in_tree():
-			return
-		_sheen = 0.0 if lit <= 0.02 else minf(1.0, _sheen + dt * 1.5)
-		queue_redraw()
-
-	func _shape(grow := 0.0) -> PackedVector2Array:
-		var cut := CUT * unit
-		var low := Vector2.ONE * -grow
-		var high := size + Vector2.ONE * grow
-		return PackedVector2Array([low + Vector2(cut, 0), Vector2(high.x, low.y), Vector2(high.x, high.y - cut),
-			Vector2(high.x - cut, high.y), Vector2(low.x, high.y), low + Vector2(0, cut)])
+	var lit := 0.0:
+		set(value):
+			if lit != value:
+				lit = value
+				queue_redraw()
 
 	func _draw() -> void:
-		for i in 16:
-			draw_colored_polygon(_shape((16 - i) * 1.7 * unit), Color(tint, 0.017 * lit) if lit > 0.0 else Color(0, 0, 0, 0.02))
-		var shape := _shape()
-		var top := Color("16202f").lerp(tint, 0.17 + 0.10 * lit)
-		var low := Color("0c1421").lerp(tint, 0.015 + 0.03 * lit)
-		var shades := PackedColorArray()
-		for point in shape:
-			shades.append(top.lerp(low, clampf(point.y / size.y * 1.5, 0.0, 1.0)))
-		draw_polygon(shape, shades)
-		if _sheen > 0.0 and _sheen < 1.0:
-			# A glint crosses the card once when it is picked out.
-			var wide := 46.0 * unit
-			var lean := size.y * 0.24
-			var x := lerpf(-wide - lean, size.x + lean, _sheen)
-			var band := PackedVector2Array([Vector2(x + lean, 0), Vector2(x + lean + wide, 0), Vector2(x + wide, size.y), Vector2(x, size.y)])
-			for piece in Geometry2D.intersect_polygons(band, shape):
-				draw_colored_polygon(piece, Color(1, 1, 1, 0.07 * sin(_sheen * PI)))
-		var loop := shape.duplicate()
-		loop.append(shape[0])
-		loop.append(shape[1])
-		draw_polyline(loop, rim.lerp(tint, lit), (1.5 + 1.7 * lit) * unit, true)
-		# A short bar of colour along the top edge.
-		var y := 1.0 * unit
-		draw_line(Vector2(CUT * unit, y), Vector2(size.x * 0.52, y), tint, 4.0 * unit, false)
+		var cut := roundf(16 * unit)
+		var shape := PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0),
+			Vector2(size.x, size.y - cut), Vector2(size.x - cut, size.y), Vector2(0, size.y)])
+		draw_colored_polygon(shape, Color("151e2d").lerp(Color("202e42"), lit))
+		if lit > 0.0:
+			shape.append(shape[0])
+			draw_polyline(shape, Color(tint, lit), maxf(1.0, roundf(2 * unit)), true)
 
 signal picked(index: int)
 signal retry
@@ -112,7 +77,6 @@ var _guard := 0.0
 var _selected := 0
 var _cards: Array[Button] = []
 var _families: Array[String] = []
-var _tints: Array[Color] = []
 var _lifts: Array[float] = []
 var _faces: Array[Face] = []
 var _owned: Dictionary[String, Control] = {}
@@ -257,7 +221,6 @@ func _column(width: float) -> VBoxContainer:
 		child.queue_free()
 	_cards.clear()
 	_families.clear()
-	_tints.clear()
 	_lifts.clear()
 	_faces.clear()
 	_owned.clear()
@@ -266,18 +229,16 @@ func _column(width: float) -> VBoxContainer:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 	var column := VBoxContainer.new()
-	column.custom_minimum_size.x = width * _unit
+	column.custom_minimum_size.x = roundf(width * _unit)
 	column.add_theme_constant_override("separation", _px(10))
 	center.add_child(column)
 	return column
 
 func _gap(parent: Control, points: float) -> void:
 	var space := Control.new()
-	space.custom_minimum_size.y = points * _unit
+	space.custom_minimum_size.y = _px(points)
 	parent.add_child(space)
 
-# The cards explain themselves: symbol and colour for the type, rim for the
-# rarity, marks for the level.
 func _build_choice(offer: Array[String], build: Build) -> void:
 	var column := _column(0)
 	var row := _card_row(column)
@@ -298,7 +259,6 @@ func _card_row(column: Control) -> HBoxContainer:
 	return row
 
 func _add_card(row: HBoxContainer, index: int, footprint: Vector2, tint: Color) -> Button:
-	_tints.append(tint)
 	_lifts.append(0.0)
 	# The row lays out the slot. The card moves freely inside it.
 	var slot := Control.new()
@@ -374,22 +334,13 @@ func _spring(body: Control) -> void:
 	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(space)
 
-# The line along the top of a card.
 func _heading(body: Control, left: String, right: String, tint: Color, quiet := QUIET) -> void:
 	var line := HBoxContainer.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_child(line)
-	_gap_x(line, 14)
-	_text(line, left, 16, tint, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_text(line, left, 17, tint, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if right != "":
-		_text(line, right, 16, quiet, true)
-		_gap_x(line, 14)
-
-func _gap_x(parent: Control, points: float) -> void:
-	var space := Control.new()
-	space.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	space.custom_minimum_size.x = points * _unit
-	parent.add_child(space)
+		_text(line, right, 17, quiet, true)
 
 func _card_body(card: Button) -> VBoxContainer:
 	var margin := MarginContainer.new()
@@ -411,24 +362,31 @@ func _fill_card(body: VBoxContainer, index: int, id: String, owned: int) -> void
 	var tint := Symbol.ink(id)
 	_heading(body, Build.family(id), rarity if rarity != "Common" else "", tint, Symbol.RIMS[rarity])
 	var symbol := Symbol.new(id, true)
-	symbol.custom_minimum_size.y = _px(150)
+	symbol.custom_minimum_size = Vector2.ONE * _px(86)
+	symbol.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	body.add_child(symbol)
-	_centered(_text(body, Build.title(id), 30, Kit.WHITE, true))
-	_rich(body, "[center]%s[/center]" % Build.preview(id, owned, "#" + Kit.GOLD.to_html(false), "#" + QUIET.to_html(false)), 19)
+	var title := _text(body, Build.title(id), 32, Kit.WHITE, true)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_rich(body, Build.preview(id, owned, "#" + Kit.GOLD.to_html(false), "#" + QUIET.to_html(false)), 20)
 	var extra := Build.bonus(id, owned)
 	if extra != "":
-		_rich(body, "[center][color=#%s]+ %s[/color][/center]" % [Kit.GOLD.to_html(false), extra], 19)
+		_rich(body, "[color=#%s]%s[/color]" % [Kit.GOLD.to_html(false), extra], 18)
 	_spring(body)
+	var footer := HBoxContainer.new()
+	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body.add_child(footer)
 	var top := Build.top_level(id)
 	if top > 1:
-		var pips := Pips.new()
-		pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pips.owned = owned
-		pips.top = top
-		pips.tint = tint
-		pips.custom_minimum_size.y = _px(8)
-		body.add_child(pips)
-	_key_cap(body, index)
+		var level := _text(footer, "Level %d / %d" % [owned + 1, top], 17, MUTED)
+		level.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_spring_x(footer)
+	_key_cap(footer, index)
+
+func _spring_x(parent: Control) -> void:
+	var space := Control.new()
+	space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(space)
 
 func _rich(parent: Control, words: String, points: float) -> RichTextLabel:
 	var label := RichTextLabel.new()
@@ -547,7 +505,7 @@ func _build_results(run) -> void:
 	if won and run.game.coop.active:
 		_text(column, "Co-op runs keep what you unlock, but do not count for records or tiers.", 18, MUTED)
 	elif won and run.assisted():
-		_text(column, "Runs with a chosen seed, practice aids or dev tools are not saved.", 18, MUTED)
+		_text(column, "Runs with a chosen seed, practice aids or dev tools do not count for personal records.", 18, MUTED)
 	elif won and run.record.has("stats"):
 		var best: Dictionary = run.record.stats
 		var note := "New best time." if run.record.new_best_time else "Best time %s." % _clock(best.best_time)

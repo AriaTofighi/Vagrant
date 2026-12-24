@@ -13,8 +13,6 @@ func build(arena) -> void:
 		_block(frame, Vector3(6, 11, -109), Vector3(26, 22, 2.4))
 		_sign(frame, SIGNS[i], Vector3(6, 16, -107.6), 0.034)
 	_crates()
-	for turn: float in [0.125, 0.375, 0.625, 0.875]:
-		_hang(Pull.Kind.WALLS, 28.0, turn, 20.0)
 	# Drop pads stay clear of both sets of walls, up or down.
 	for wall in arena.walls.walls:
 		arena.ground_spawn_points.assign(arena.ground_spawn_points.filter(func(at: Vector3) -> bool:

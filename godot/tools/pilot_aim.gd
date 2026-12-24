@@ -148,8 +148,8 @@ func _recoil(now: int, w: Weapon, previous_turn: Vector2) -> void:
 		_last_shot = now
 		# Learn the pull during the burst. Feedback arrives with the next sighting.
 		_pull = lerpf(_pull, 0.87, 0.22)
-		var kick := 1.05 if w.kind == Weapon.Kind.SHOTGUN else rng.randf_range(0.36, 0.62)
-		_rise = minf(Camera.CARBINE_CAP, _rise + deg_to_rad(kick) * _pull)
+		var kick := 1.05 if w.kind == Weapon.Kind.SHOTGUN else rng.randf_range(0.13, 0.22)
+		_rise = minf(Camera.SHOTGUN_KICK * 2.0 if w.kind == Weapon.Kind.SHOTGUN else Camera.CARBINE_CAP, _rise + deg_to_rad(kick) * _pull)
 	if _view and _view.taken >= _last_shot:
 		_rise = lerpf(_rise, _view.recoil, 0.12)
 	if now - _last_shot > 20:

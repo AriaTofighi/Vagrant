@@ -1,13 +1,14 @@
 extends Resource
 
-# Clearance tiers scale timing, tracking and one upgrade per enemy rather
-# than hit points. Tier 0 is the baseline every other value is tuned against.
+# Movement, durability and attack timing scale independently. A faster
+# approach must not also shorten a committed attack's dodge window.
 const TITLES: Array[String] = ["Standard", "Overclock", "Scorched Deck", "Relentless", "Crossfire", "Vagrant Protocol"]
 const MAX_TIER := 5
 
 @export var tier := 0
 @export var title := "Standard"
 @export var hp_scale := 1.0
+@export var move_scale := 1.0
 @export var damage_scale := 1.0
 @export var windup_scale := 1.0
 @export var recovery_scale := 1.0
@@ -22,7 +23,8 @@ const MAX_TIER := 5
 @export var director_stagger := 0.60
 
 const TABLE := {
-	"hp_scale": [1.00, 1.00, 1.00, 1.00, 1.05, 1.15],
+	"hp_scale": [1.00, 1.03, 1.06, 1.09, 1.12, 1.15],
+	"move_scale": [1.00, 1.05, 1.09, 1.12, 1.15, 1.18],
 	"damage_scale": [1.00, 1.00, 1.00, 1.05, 1.20, 1.25],
 	"windup_scale": [1.00, 0.88, 0.85, 0.82, 0.78, 0.75],
 	"recovery_scale": [1.00, 0.88, 0.85, 0.82, 0.78, 0.75],

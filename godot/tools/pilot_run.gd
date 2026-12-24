@@ -36,6 +36,8 @@ var _cleared_at := -1
 var _sling_until := -1
 var _path := ""
 var _expected := {}
+# What to credit when a shot in the air lands, by shot number.
+var _flying := {}
 
 func record(base: String, style: String, variation: int, goal: int, tier: int, save: bool) -> bool:
 	if style not in Skill.PROFILES or goal < 1 or goal > Practice.Hunt.ROUNDS or tier < 0 or tier > 5:
@@ -76,21 +78,22 @@ func begin(world: Practice) -> void:
 	game.reset()
 	game.cam.update_fov(game.tune)
 	game.shot_fired.connect(_on_shot)
+	game.rounds.landed.connect(_on_landed)
 	if not replay:
 		if style and not style.allows("strike"):
 			game.tune.reel_speed = 0.0
 		pilot = Pilot.new(game, tape.variation, profile, style)
 
-func _count(key: String, hit: bool) -> void:
-	if not stats.has(key):
-		stats[key] = {"shots": 0, "hits": 0}
-	stats[key].shots += 1
-	stats[key].hits += int(hit)
+func _on_landed(shot: Weapon.Shot, _at: Vector3) -> void:
+	if shot.hits.is_empty() or not _flying.has(shot.number):
+		return
+	hits += 1
+	for key: String in _flying[shot.number]:
+		stats[key].hits += 1
+	_flying.erase(shot.number)
 
 func _on_shot(shot: Weapon.Shot) -> void:
-	var hit := not shot.hits.is_empty()
 	shots += 1
-	hits += int(hit)
 	var p := game.player
 	var weapon := "Shotgun" if game.weapon.kind == Weapon.Kind.SHOTGUN else "Carbine"
 	var move := p.movement_label()
@@ -98,10 +101,14 @@ func _on_shot(shot: Weapon.Shot) -> void:
 		move = "Slingshot"
 	elif p.hook.taut:
 		move = "Swing"
-	_count(weapon, hit)
-	_count(weapon + "/" + move, hit)
+	var keys := [weapon, weapon + "/" + move]
 	if pilot and pilot.aim:
-		_count(weapon + "/" + str(Aim.Attention.keys()[pilot.aim.attention]), hit)
+		keys.append(weapon + "/" + str(Aim.Attention.keys()[pilot.aim.attention]))
+	for key: String in keys:
+		if not stats.has(key):
+			stats[key] = {"shots": 0, "hits": 0}
+		stats[key].shots += 1
+	_flying[shot.number] = keys
 
 func _checkpoint() -> int:
 	var p := game.player
@@ -166,6 +173,7 @@ func summary() -> Dictionary:
 
 func finish() -> bool:
 	game.shot_fired.disconnect(_on_shot)
+	game.rounds.landed.disconnect(_on_landed)
 	if result.is_empty():
 		result = STOPPED
 	if not tape.file:

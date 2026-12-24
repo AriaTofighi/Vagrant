@@ -15,6 +15,3 @@ func build(arena) -> void:
 		_block(frame, Vector3(-11, 9, -108.5), Vector3(20, 18, 2.4))
 		_sign(frame, SIGNS[i], Vector3(-11, 13.5, -107.0), 0.034)
 	_crates()
-	# Round the foot of the tower, where the light cannot reach.
-	for turn: float in [0.0, 0.25, 0.5, 0.75]:
-		_hang(Pull.Kind.LAMP, 21.0, turn, 17.0)

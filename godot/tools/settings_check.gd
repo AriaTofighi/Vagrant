@@ -118,7 +118,8 @@ func values() -> void:
 		menu.restore_defaults(tab)
 	var sliders := menu.find_children("*", "HSlider", true, false)
 	var toggles := menu.find_children("*", "CheckButton", true, false)
-	expect(sliders.size() == 18 and toggles.size() == 16, "every setting has a row (%d sliders, %d switches)" % [sliders.size(), toggles.size()])
+	var switches := 17 if Pause.developer_tools() else 16
+	expect(sliders.size() == 18 and toggles.size() == switches, "every setting has a row (%d sliders, %d switches)" % [sliders.size(), toggles.size()])
 	var before := [menu.tune.fov, menu.tune.sensitivity, menu.master, menu.render_scale, menu.motion.steering, menu.vsync, menu.controls.auto_hop, menu.tune.invert]
 	for track: HSlider in sliders:
 		expect(not track.scrollable, "the wheel cannot change a slider")

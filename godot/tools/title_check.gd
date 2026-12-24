@@ -74,6 +74,17 @@ func navigation() -> void:
 	home._lock_choices()
 	expect(home.difficulty.selected == 1 and home.difficulty.is_item_disabled(2) and not home.difficulty.is_item_disabled(1), "locked tiers cannot be picked")
 	expect(home.starting_weapon.selected == 0 and home.starting_weapon.is_item_disabled(3), "nor can locked guns")
+	if MainMenu.developer_tools():
+		game.menu.all_solo_tiers = true
+		home.configure_solo(game.menu)
+		expect(home.difficulty.selected == 4 and not home.difficulty.is_item_disabled(5), "Dev opens every Solo difficulty")
+		expect(home._aids.visible and home.starting_weapon.is_item_disabled(3), "a borrowed tier shows a warning and leaves guns locked")
+		home.difficulty.select(1)
+		home.difficulty.item_selected.emit(1)
+		expect(not home._aids.visible, "an earned tier still counts")
+		game.menu.all_solo_tiers = false
+		home.configure_solo(game.menu)
+		expect(home.difficulty.selected == 1 and home.difficulty.is_item_disabled(2), "switching off restores earned tiers")
 	home.seed_code.text = "ABCD-EFGH"
 	home._note()
 	game.apply_solo_choices()

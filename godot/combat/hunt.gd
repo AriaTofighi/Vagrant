@@ -1,8 +1,8 @@
 extends "res://combat/wave_spawner.gd"
 
 # A Space is three waves of machines and then an Agent. A wave lands in groups,
-# each in one or two places, and the next group comes when the last is nearly
-# gone. Clearing a wave pays an upgrade. After the third, the Agent drops in.
+# each on several flanks. The next group starts arriving while most of the
+# previous group can still be alive. Clearing a wave pays an upgrade. After the third, the Agent drops in.
 # At half health it calls guards, and nothing hurts it until they fall, so the
 # small machines matter to the end. Eviction has only the Landlord.
 # Each Space has a rule of its own: standing still, being seen, going down, and
@@ -17,30 +17,34 @@ enum Beat { WAVE, REST, AGENT, DONE }
 const WAVE_COUNT := 3
 # One letter per machine, and one string per group.
 const LETTERS := {"S": "SKITTERER", "W": "WEAVER", "T": "STRIDER", "K": "KESTREL", "D": "WARDEN"}
+# Solo totals by Space: 9/15/22, 18/24/31, 24/31/40 and 31/40/50.
 const SPACE_WAVES: Array[Array] = [
-	[["SSS", "SSSSW"], ["SSSSW", "SSWWT"], ["SSSSSW", "TSSWW", "KSSS"]],
-	[["SSSSWW", "SSSTW"], ["SSSSSK", "SSSSTW"], ["TTSSSS", "SSSSWWK", "DSSSS"]],
-	[["SSSSSSW", "TTSSSW"], ["WWWWKSS", "SSSSSSDT"], ["SSSSSSSS", "KKWWSS", "DTTSSS"]],
-	[["SSSSSSTT", "WWWWSSK"], ["DSSSSSS", "TTTSSSS", "KKWWSS"], ["SSSSSSSSSS", "DDSSSW", "TTKKSSSS"]],
+	[["WSSSS", "WSSS"], ["WSSWSSS", "WSSSTSSS"], ["WSSWSSS", "TSSSWSSS", "WSKSWSS"]],
+	[["WSSSWSSSS", "WSSTSSWSS"], ["KSSSWSSS", "WSSSWSSS", "WSTSSWSS"], ["WSSTSSWSSS", "WSSKSSSWSSS", "DSWSSWSTSS"]],
+	[["WSSSWSSS", "WSTSSWSS", "WSTSSWSS"], ["WSSKSSWSSS", "WSTSSWSSWSS", "WSSDSSWSSS"], ["KSSWSSWSSS", "WSSTSSWSSS", "WSSKSSWSSS", "DSTSSWSWSS"]],
+	[["WSSTSSWSSS", "WSKSSWSSWSS", "WSSTSSWSSS"], ["DSSWSSWSSS", "WSTSSWSTSS", "WSSKSSWSSS", "TSKSSWSWSS"], ["WSSSTSSSWSSS", "DSSWSSKSSWSSS", "WSSTSSWSSWSS", "WSDSSWSKSSTSS"]],
 	[],
 ]
 # Who answers when an Agent calls for help.
-const GUARDS: Array[String] = ["SSSS", "SSSSW", "SSSSWW", "SSSSTT", ""]
+const GUARDS: Array[String] = ["WSSS", "WSSSW", "WWSSSW", "WWSSTT", ""]
 # Small machines that keep turning up during the last fight.
 const SUPPORT: Array[int] = [3, 4, 5, 6, 5]
-const SUPPORT_GAP := 7.0
+const SUPPORT_GAP := 6.0
 # Health by Space, for the Agent, larger machines and small ones.
 const AGENT_HEALTH: Array[float] = [1.0, 1.9, 3.0, 4.2, 4.0]
-const LARGE_HEALTH: Array[float] = [1.0, 1.4, 1.9, 2.5, 2.5]
-const SMALL_HEALTH: Array[float] = [1.0, 1.15, 1.3, 1.5, 1.5]
+# Keep small targets quick to clear as the groups grow. Bosses scale separately.
+const LARGE_HEALTH: Array[float] = [0.90, 1.20, 1.50, 1.85, 1.85]
+const WEAVER_HEALTH: Array[float] = [0.70, 0.82, 1.0, 1.15, 1.15]
+const SMALL_HEALTH: Array[float] = [0.65, 0.75, 0.85, 1.0, 1.0]
 # Later Agents rest less between attacks.
 const AGENT_REST: Array[float] = [1.0, 0.95, 0.88, 0.8, 1.0]
 const HARD_REST := 0.8
 # The next group comes when this share of the last is left, or after a while.
-const NEARLY := 0.34
-const GROUP_PATIENCE := 15.0
-const DROP_GAP := 0.13
-const BREATH := 1.6
+const REINFORCE_AT := 0.65
+const LANDING_ANGLES: Array[float] = [42.0, -52.0, 112.0]
+const GROUP_PATIENCE := 6.0
+const DROP_GAP := 0.085
+const BREATH := 1.2
 # Guards who cannot be found do not keep an Agent safe for ever.
 const GUARD_PATIENCE := 24.0
 const OPENED := 1.7
@@ -58,12 +62,10 @@ signal stage_cleared(stage: int)
 signal agent_woke(agent: Enemy)
 signal cache_opened(cache: Cache)
 signal caught
-# Someone caught a gold ring, by its place in the list.
-signal pulled(index: int)
 signal spotted
 
 var districts: Districts
-# The player at this screen. The light, the loitering rule and the lamp are
+# The player at this screen. The light and the loitering rule are
 # about them. In a co-op run everyone else's game looks after its own.
 var me: Walker
 # Someone else runs the machines, and this only shows them.
@@ -104,6 +106,8 @@ var _guard_age := 0.0
 var _landings: Array[Vector3] = []
 var _landed := 0
 var _flank := 1.0
+# A sustained run reveals the route. A single sidestep should not redirect a group.
+var _travel: Dictionary[int, Vector3] = {}
 var _awake: Dictionary[Enemy, bool] = {}
 var _links: Array[MeshInstance3D] = []
 var _lamp := SpotLight3D.new()
@@ -165,6 +169,8 @@ func stop() -> void:
 	_awake.clear()
 	_groups.clear()
 	_landings.clear()
+	_travel.clear()
+	_flank = 1.0
 	beat = Beat.WAVE
 	stage = 1
 	wave_size = 0
@@ -218,10 +224,13 @@ func _call_group(letters: String, yaw: float, players: Array[Walker]) -> void:
 	for letter in letters:
 		_queue.append(LETTERS[letter])
 	_group_size = letters.length()
+	if _wave_drops == 0:
+		_opening_drops = _group_size
 	_group_age = 0.0
 	_landed = 0
 	_spawn_cd = 0.0
-	_pick_landings(1 if letters.length() < 7 else 2, yaw, _primary_player(players))
+	var count := 3 if letters.length() >= 8 else (2 if letters.length() >= 4 else 1)
+	_pick_landings(count, yaw, _primary_player(players))
 
 func alive() -> int:
 	var count := 0
@@ -243,6 +252,12 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 	var walker := _primary_player(players)
 	if not walker:
 		return
+	var blend := 1.0 - exp(-dt / 0.55)
+	for player in players:
+		if not is_instance_valid(player) or player.health <= 0:
+			continue
+		var route: Vector3 = _travel.get(player.entity_id, Vector3.ZERO)
+		_travel[player.entity_id] = route.lerp(player.velocity.slide(Vector3.UP).limit_length(22.0), blend)
 	match beat:
 		Beat.WAVE: _run_wave(dt, players, fx, yaw)
 		Beat.REST:
@@ -254,7 +269,6 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 					_begin_wave(stage)
 		Beat.AGENT: _run_agent(dt, players, fx, yaw)
 	districts.tick(dt, _mine(players), live_enemies.duplicate(), fx)
-	districts.tick_pulls(dt, live_enemies, fx, watch)
 	_hear_agents()
 	_draw_links()
 	if not me:
@@ -264,9 +278,6 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 	else:
 		_expose(false)
 		_turn_light(dt)
-	if watch:
-		for machine: Enemy in watch.caught(live_enemies, dt):
-			Districts.batter(machine, Watchtower.BURN, Vector3.ZERO, watch.by, fx, Watchtower.BURN_STUN)
 	# In a group, anyone in the light speeds them up.
 	bolts_haste = SPOTTED_HASTE if players.any(func(each: Walker) -> bool: return each.spotted > 0.0) else 1.0
 	for cache in districts.caches:
@@ -283,7 +294,7 @@ func _run_wave(dt: float, players: Array[Walker], fx: Effects, yaw: float) -> vo
 		return
 	var left := alive()
 	if not _groups.is_empty():
-		if left <= floori(_group_size * NEARLY) or _group_age > GROUP_PATIENCE:
+		if left <= floori(_group_size * REINFORCE_AT) or _group_age > GROUP_PATIENCE:
 			_next_group(yaw, players)
 	elif left == 0:
 		beat = Beat.REST
@@ -339,7 +350,7 @@ func _run_agent(dt: float, players: Array[Walker], fx: Effects, yaw: float) -> v
 		_support = SUPPORT_GAP
 		var room := SUPPORT[_index()] + party - 1 - alive()
 		if room > 0 and _queue.is_empty():
-			_call_group("SSW".left(mini(3, room)), yaw, players)
+			_call_group("WSW".left(mini(3, room)), yaw, players)
 
 func _call_guards(agent: Enemy) -> void:
 	if guest or not agent.calls_guards or agent.hp <= 0:
@@ -369,8 +380,12 @@ func _materialize(slot: PendingSpawn, fx: Effects) -> void:
 	var enemy: Enemy = live_enemies.back()
 	if enemy.agent:
 		return
-	var tough: float = (SMALL_HEALTH if enemy.is_fodder else LARGE_HEALTH)[_index()]
-	enemy.maximum = roundi(enemy.maximum * tough)
+	var tough := LARGE_HEALTH[_index()]
+	if enemy.is_fodder:
+		tough = SMALL_HEALTH[_index()]
+	elif enemy.archetype == "WEAVER":
+		tough = 0.50 if space == 1 and stage == 1 else WEAVER_HEALTH[_index()]
+	enemy.maximum = roundi(enemy.maximum * tough * (1.0 + Coop.MACHINE_HEALTH * (party - 1)))
 	enemy.hp = enemy.maximum
 	if _guards_due > 0:
 		_guards_due -= 1
@@ -394,22 +409,27 @@ func _hide_links() -> void:
 
 # --- Where a group lands -------------------------------------------------
 
-# One or two places on either side of where the player is looking.
+# Keep a visible approach. Send one flank toward the side of a sustained run,
+# offset from the path so the beacon stays clear as the player moves past.
 func _pick_landings(count: int, yaw: float, player: Walker) -> void:
 	_landings.clear()
 	if ground_points.is_empty() or not player:
 		return
 	var origin := player.global_position
 	var forward := Vector3.FORWARD.rotated(Vector3.UP, yaw)
+	_flank = -_flank
+	var travel: Vector3 = _travel.get(player.entity_id, Vector3.ZERO)
+	var cutting_off := count > 1 and travel.length() > 8.0
 	for i in count:
-		_flank = -_flank
-		var toward := forward.rotated(Vector3.UP, deg_to_rad(38.0) * _flank)
+		var toward := forward.rotated(Vector3.UP, deg_to_rad(LANDING_ANGLES[i]) * _flank)
+		if cutting_off and i == count - 1:
+			toward = travel.normalized().rotated(Vector3.UP, deg_to_rad(36.0) * _flank)
 		var best := ground_points[0]
 		var best_score := -INF
 		for at in ground_points:
 			var flat := (at - origin).slide(Vector3.UP)
 			var distance := flat.length()
-			var score := 22.0 * flat.normalized().dot(toward) - absf(distance - 40.0) * 0.6 - absf(at.y - origin.y) * 0.3
+			var score := 22.0 * flat.normalized().dot(toward) - absf(distance - 34.0) * 0.6 - absf(at.y - origin.y) * 0.3
 			if distance < 26.0:
 				score -= 80.0
 			for other in _landings:
@@ -457,7 +477,6 @@ func _follow(dt: float, players: Array[Walker], fx: Effects) -> void:
 	# Only the Landlord changes the Space. The rest move on the host.
 	var movers := live_enemies.filter(func(each: Enemy) -> bool: return is_instance_valid(each) and "phase" in each)
 	districts.tick(dt, _mine(players), movers, fx)
-	districts.tick_pulls(dt, [], fx, watch)
 	_hear_agents()
 	_draw_links()
 	if me and me.health > 0:
@@ -514,30 +533,6 @@ func apply_status(now: Array) -> void:
 		for done in range(before, stage):
 			districts.wave_cleared(done)
 			stage_cleared.emit(done)
-
-# The player at this screen has hold of a socket. A gold one does its work.
-func catch_ring(arch: int, fx: Effects) -> void:
-	var index := districts.ring(arch) if active else -1
-	if index < 0:
-		return
-	if not guest:
-		pull_ring(index, fx)
-	pulled.emit(index)
-
-# The sockets that are worth catching now.
-func gold_rings() -> Array[int]:
-	var found: Array[int] = []
-	if districts:
-		for pull in districts.pulls:
-			if pull.charged:
-				found.append(pull.arch)
-	return found
-
-func pull_ring(index: int, fx: Effects, who := 0) -> bool:
-	if index < 0 or index >= districts.pulls.size() or not districts.pulls[index].charged:
-		return false
-	districts.pulls[index].start(fx, who)
-	return true
 
 # Extra machines join whatever is going on.
 func _send(kinds: Array, amount: int) -> void:

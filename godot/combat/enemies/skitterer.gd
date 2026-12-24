@@ -6,7 +6,7 @@ extends "res://combat/enemy.gd"
 enum State { SWARM, WINDUP, POUNCE, RECOVER }
 
 const RUN_SPEED := 16.0
-const RUN_BOOST_CAP := 1.15
+const POUNCE_LOCK := 0.12
 const POUNCE_RANGE := 7.5
 const POUNCE_RISE := 2.8
 const POUNCE_SPEED := 24.0
@@ -32,6 +32,7 @@ var state := State.SWARM
 var pounce_dir := Vector3.FORWARD
 var cooldown := 0.0
 var leaping := false
+var _run_up := 0.0
 var _flank_angle := 0.0
 var _scuttle := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -92,8 +93,7 @@ func _on_defeated() -> void:
 	state = State.SWARM
 
 func _run_speed() -> float:
-	var scale := minf(1.0 / difficulty.windup_scale, RUN_BOOST_CAP) if difficulty else 1.0
-	return RUN_SPEED * scale
+	return RUN_SPEED * difficulty.move_scale
 
 # Horizontal and vertical launch speed to meet the target near the top of the arc.
 func _leap_velocity(victim: Walker) -> Vector3:
@@ -118,10 +118,15 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 	match state:
 		State.SWARM:
 			var leap := _can_leap(victim, rise)
-			if cooldown <= 0.0 and is_on_floor() and (leap or (distance < POUNCE_RANGE and absf(rise) < POUNCE_RISE)) \
+			# Close a little farther before warning a retreating player.
+			# Only motion directly away from the pack counts, never strafing.
+			var retreat := clampf(victim.velocity.dot(flat.normalized()), 0.0, _run_speed())
+			var reach := POUNCE_RANGE - minf(3.0, retreat * 0.20)
+			if cooldown <= 0.0 and is_on_floor() and (leap or (distance < reach and absf(rise) < POUNCE_RISE)) \
 					and cover_line_clear(position + Vector3.UP * 0.7, victim.chest()):
 				state = State.WINDUP
 				leaping = leap
+				_run_up = 0.0 if leap else retreat
 				timer = maxf((LEAP_WINDUP if leaping else WINDUP_TIME) * difficulty.windup_scale, WINDUP_MIN)
 				pounce_dir = flat.normalized() if distance > 0.05 else facing
 				facing = pounce_dir
@@ -144,14 +149,16 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 				speed = _run_speed() if distance > 1.2 else 0.0
 		State.WINDUP:
 			timer -= dt
-			if flat.length_squared() > 0.01:
+			# Commit early enough that a change of direction can evade the jump.
+			if (leaping or timer > POUNCE_LOCK) and flat.length_squared() > 0.01:
 				pounce_dir = flat.normalized()
 				facing = pounce_dir
 			if timer <= 0.0:
 				state = State.POUNCE
 				timer = POUNCE_TIME
-				velocity.x = pounce_dir.x * POUNCE_SPEED
-				velocity.z = pounce_dir.z * POUNCE_SPEED
+				var launch := POUNCE_SPEED + minf(7.5, _run_up * 0.55)
+				velocity.x = pounce_dir.x * launch
+				velocity.z = pounce_dir.z * launch
 				velocity.y = POUNCE_HOP
 				if leaping:
 					velocity = _leap_velocity(victim)
@@ -185,8 +192,8 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 		velocity.x = facing.x * speed
 		velocity.z = facing.z * speed
 	elif state == State.WINDUP:
-		velocity.x = 0.0
-		velocity.z = 0.0
+		velocity.x = pounce_dir.x * _run_up
+		velocity.z = pounce_dir.z * _run_up
 	velocity.y -= GRAVITY * dt
 	move_and_slide()
 

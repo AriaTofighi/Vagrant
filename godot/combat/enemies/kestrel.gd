@@ -2,7 +2,7 @@ extends "res://combat/enemy.gd"
 
 # High-altitude sniper. Flies to a vantage in a new quadrant around its
 # victim, paints a Coral tracking laser whose turn rate is capped, freezes the
-# aim for the final 0.15 s and fires a hitscan rail beam. Defense is altitude
+# aim before each shot and fires a hitscan rail beam. Defense is altitude
 # and mobility: no armor, a Gold reactor exposed above and below.
 enum State { REPOSITION, LOCK, FIRE, FOLLOWUP, COOLDOWN }
 
@@ -28,8 +28,10 @@ const COVER_ABORT := 0.45
 const RANGE := 120.0
 const FORGIVENESS := 0.28
 const SHOT_DAMAGE := 30
-const FOLLOWUP_TIME := 0.42
-const FOLLOWUP_TURN := 1.15
+# A dash may still be recharging. Give a runner time to step across the
+# line after it turns bright, even if they have to start from rest.
+const FOLLOWUP_TIME := 0.62
+const FOLLOWUP_FREEZE := 0.30
 const FOLLOWUP_DAMAGE := 22
 const COOLDOWN_TIME := 1.85
 const CROWDED := 9.0
@@ -139,10 +141,8 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 	match state:
 		State.REPOSITION, State.COOLDOWN:
 			_cruise(dt, victim, fx)
-		State.LOCK:
+		State.LOCK, State.FOLLOWUP:
 			_lock(dt, victim, fx)
-		State.FOLLOWUP:
-			_follow_up(dt, victim, fx)
 
 func _cruise(dt: float, victim: Walker, fx: Effects) -> void:
 	threat_label = ""
@@ -154,7 +154,7 @@ func _cruise(dt: float, victim: Walker, fx: Effects) -> void:
 	if crowded and _repick <= 0.0:
 		_pick_vantage(victim)
 		_repick = 0.8
-	_fly(dt, vantage, cruise)
+	_fly(dt, vantage, cruise * difficulty.move_scale)
 	if state != State.REPOSITION or cooldown > 0.0:
 		return
 	var ready := global_position.distance_to(vantage) <= ARRIVED or _reposition_time >= REPOSITION_LIMIT
@@ -178,7 +178,8 @@ func _lock(dt: float, victim: Walker, fx: Effects) -> void:
 	threat_label = "LOCK"
 	threat_urgent = true
 	lock_left -= dt
-	var frozen := lock_left <= FREEZE
+	var follow_up := state == State.FOLLOWUP
+	var frozen := lock_left <= (FOLLOWUP_FREEZE if follow_up else FREEZE)
 	if not frozen:
 		_track(dt, victim, difficulty.kestrel_turn_deg)
 	elif not _frozen_cued:
@@ -194,19 +195,24 @@ func _lock(dt: float, victim: Walker, fx: Effects) -> void:
 			_abort(victim)
 			return
 	var drift := Vector3.ZERO
-	if not frozen:
+	if not frozen and not follow_up:
 		var across := beam_dir.cross(Vector3.UP).normalized()
 		if not _room(across * _strafe):
 			_strafe = -_strafe
 		drift = across * _strafe * DRIFT
-	_steer(dt, drift, ACCELERATION)
+	if follow_up and frozen:
+		# Hold the muzzle as well as the aim, even near a wall.
+		velocity = Vector3.ZERO
+	else:
+		_steer(dt, drift, ACCELERATION)
 	var progress := clampf(1.0 - lock_left / _lock_total, 0.0, 1.0)
 	_paint(lerpf(0.14, 0.05, progress), lerpf(1.4, 4.0, progress), frozen)
 	if lock_left > 0.0:
 		return
 	state = State.FIRE
-	_fire(victim, SHOT_DAMAGE, fx)
-	if _double_shot():
+	_fire(victim, FOLLOWUP_DAMAGE if follow_up else SHOT_DAMAGE, fx)
+	if not follow_up and _double_shot():
+		_frozen_cued = false
 		state = State.FOLLOWUP
 		lock_left = FOLLOWUP_TIME
 		_lock_total = FOLLOWUP_TIME
@@ -215,20 +221,6 @@ func _lock(dt: float, victim: Walker, fx: Effects) -> void:
 
 func _double_shot() -> bool:
 	return difficulty.kestrel_double_shot
-
-func _follow_up(dt: float, victim: Walker, fx: Effects) -> void:
-	threat_label = "LOCK"
-	threat_urgent = true
-	lock_left -= dt
-	_track(dt, victim, difficulty.kestrel_turn_deg * FOLLOWUP_TURN)
-	_steer(dt, Vector3.ZERO, ACCELERATION)
-	var progress := clampf(1.0 - lock_left / _lock_total, 0.0, 1.0)
-	_paint(lerpf(0.1, 0.05, progress), lerpf(2.5, 4.5, progress), false)
-	if lock_left > 0.0:
-		return
-	state = State.FIRE
-	_fire(victim, FOLLOWUP_DAMAGE, fx)
-	_finish(victim)
 
 # Turn the beam toward the victim's chest at no more than turn_deg per second.
 func _track(dt: float, victim: Walker, turn_deg: float) -> void:
@@ -309,11 +301,15 @@ func _paint(width: float, glow: float, frozen: bool) -> void:
 	var from := muzzle()
 	var end := from + beam_dir * RANGE
 	var hit := Kit.ray(get_world_3d().direct_space_state, from, end, 1)
+	_paint_line(_laser, _laser_paint, from, hit.get("position", end), width, glow, frozen)
+
+func _paint_line(line: MeshInstance3D, paint: StandardMaterial3D, from: Vector3, to: Vector3,
+		width: float, glow: float, frozen: bool) -> void:
 	var tint := Kit.CORAL.lerp(Kit.WHITE, 0.55) if frozen else Kit.CORAL
-	_laser_paint.albedo_color = tint
-	_laser_paint.emission = tint
-	_laser_paint.emission_energy_multiplier = glow * (1.6 if frozen else 1.0)
-	Kit.span(_laser, from, hit.get("position", end), width * (1.25 if frozen else 1.0))
+	paint.albedo_color = tint
+	paint.emission = tint
+	paint.emission_energy_multiplier = glow * (1.6 if frozen else 1.0)
+	Kit.span(line, from, to, width * (1.25 if frozen else 1.0))
 
 # A vantage in a different quadrant around the victim, 18-34 m away and
 # 13-21 m up, preferring one with a clear line to the victim's chest.

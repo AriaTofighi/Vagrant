@@ -83,7 +83,7 @@ func run_checks() -> void:
 	expect(game.run.build.upgrades.size() == 1 and not game.run.halted(), "taking an upgrade opens the level")
 	expect(game.wave_spawner != null and game.wave_spawner.active, "wave spawner active on start")
 	expect(game.wave_spawner.stage == 1, "starts on Wave 1")
-	expect(game.arena.swing_points.size() == 26, "suspended grapple routes and three bells (%d)" % game.arena.swing_points.size())
+	expect(game.arena.swing_points.size() == 23, "suspended grapple routes (%d)" % game.arena.swing_points.size())
 	expect(game.hud.wave_spawner == game.wave_spawner, "HUD connected to wave spawner")
 
 	# 2. Begin above the towers so no probe starts inside a wall.
@@ -166,7 +166,6 @@ func run_checks() -> void:
 		await step()
 	expect(game.enemies.is_empty(), "opening warning lasts at least two seconds")
 	game.player.health = 100
-	game.wave_spawner._send(["WEAVER"], 3)
 	var seen_types := {}
 	var max_bolts := 0
 	for i in range(1440):
@@ -179,7 +178,7 @@ func run_checks() -> void:
 		max_bolts = maxi(max_bolts, game.projectiles.active_count())
 	expect(seen_types.has("SKITTERER"), "Wave 1 spawns SKITTERER (%s)" % str(seen_types.keys()))
 	expect(seen_types.has("WEAVER"), "Wave 1 spawns WEAVER (%s)" % str(seen_types.keys()))
-	expect(max_bolts >= 5, "Weaver launches readable projectile volleys (max_bolts=%d)" % max_bolts)
+	expect(max_bolts >= 6, "Weaver launches readable projectile volleys (max_bolts=%d)" % max_bolts)
 	print("Wave 1 seen=%s max_bolts=%d live=%d" % [str(seen_types.keys()), max_bolts, game.enemies.size()])
 
 	# 4. Catch the high socket above the north bank and boost across the cable.
@@ -211,6 +210,14 @@ func run_checks() -> void:
 		await step(boost)
 		expect(game.player.dash_started and game.player.hook.active and game.player.velocity.x > 5,
 				"sideways dash accelerates without dropping the cable")
+		await step()
+		var hook := game.player.hook
+		expect(not hook.deployed and hook.cooldown_left == 6.0, "release starts six seconds of cooldown")
+		var retry := Command.new()
+		retry.hook = true
+		retry.hook_pressed = true
+		await step(retry)
+		expect(not hook.launched and not hook.has_candidate, "a cooling hook cannot target or launch")
 
 	# 5. Switch cleanly back to Free Practice mode.
 	game.menu.select_mode(Pause.PracticeMode.FREE)

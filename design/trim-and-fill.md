@@ -19,34 +19,33 @@ Tick what stays. Tick anything that was your idea, or that you'd miss. Everythin
 
 Do a thing, deal more damage. Keep one or two:
 
-- [ ] No Fixed Address: the faster you move, the more damage
-- [ ] Adrenaline: Momentum lasts longer and adds more damage
-- [ ] Air Miles: time in the air adds damage
-- [ ] Whiplash: the first shots after a grapple strike or fast swing hit harder
-- [ ] Trick Shot: rounds loaded by a trick hit harder
+- [ ] No Fixed Address adds damage while strafing
+- [ ] Air Miles adds damage while airborne and briefly after landing
+- [ ] Whiplash boosts the first shots after a dash or grapple
+- [ ] Trick Shot boosts rounds loaded by tricks or close dodges
 - [ ] Dead Air: more damage while you hover
 - [ ] Last Call: the end of the magazine hits harder
-- [ ] Foot Traffic: each kick adds damage until you land
+- [ ] Foot Traffic adds damage at close range
 
 Movement sets off an area burst. These overlap:
 
-- [ ] Sonic Boom: passing 32 m/s sends out a shockwave
-- [ ] Hard Landing: diving into the ground sends out a shockwave
-- [ ] Backdraft: an air dash leaves an explosion behind
-- [ ] Rebound: kicking off something shocks the three nearest enemies
+- [ ] Sonic Boom sends out a shockwave when two enemies are within 10 m
+- [ ] Hard Landing destroys nearby bolts and hits enemies on landing, once every 4 seconds
+- [ ] Backdraft leaves a blast behind a ground or air dash, once every 2 seconds
+- [ ] Rebound shocks nearby enemies after a hit, wall kick or grapple strike
 
 The rest:
 
-- [ ] Slipstream: grapple strikes and fast swings raise fire rate
-- [ ] Kinetic Plating: starting a slide at speed gives a shield
+- [ ] Slipstream raises fire rate after close dodges or grapple releases
+- [ ] Kinetic Plating gives a 2-second shield after a close dodge or slide
 - [ ] Second Wind: one or two extra air dashes
-- [ ] Right of Entry: grapple strikes hit harder and blast the area
-- [ ] Clean Getaway: any kill gives back an air dash and some hover
+- [ ] Exit Plan gives a shield when a hit leaves you alive below 35% health. Level 3 restores both dashes
+- [ ] Clean Getaway restores an air dash and hover on each kill. The first kill after a ground dash also cuts its cooldown
 - [ ] Chain Reaction: enemies explode when they die
 - [ ] Aftershock: every blast goes off a second time
 - [ ] Split Round: hits throw fragments into the enemies behind
 - [ ] Bank Shot: shots bounce to another enemy
-- [ ] Live Wire: the grapple line shocks enemies near it
+- [ ] Live Wire shocks nearby enemies on a core hit
 - [ ] Static Charge: anything but a shot charges enemies, and your next shot sets it off
 
 ### Extra gun upgrades (12 now, suggested 0)
@@ -58,7 +57,7 @@ The rest:
 - [ ] Shotgun, Heating Bill: hits set enemies alight
 - [ ] Shotgun, Air Rights: tighter pattern and longer reach in the air
 - [ ] Locator, Forwarding: a dart that kills sends out more
-- [ ] Locator, Knock Knock: kicks fire darts
+- [ ] Locator, Knock Knock fires extra darts every 20 shots
 - [ ] Locator, Late Fees: each dart in an enemy makes the next hit harder
 - [ ] Blaster, Raise the Roof: your own bursts launch you
 - [ ] Blaster, Afterglow: bursts leave burning plasma
@@ -196,28 +195,28 @@ One colour per job. Hex codes, paint chips or a photo to sample all work.
 
 The rule of each one is built and stays unless you change it. The rest is open.
 
-**Space 01**: teaches the hunt. Enemies come for anyone who stands still. A gold ring drops a bell that stuns.
+**Space 01** teaches the hunt. Enemies come for anyone who stands still. Sidestep attacks and save the grapple for an escape.
 
 - Name:
 - What is this place:
 - Landmark you can see from anywhere:
 - Sky, light and time of day:
 
-**Space 02**: a searchlight sweeps open ground, and being seen helps enemies aim. A gold ring turns the light on them.
+**Space 02**: a searchlight sweeps open ground, and being seen helps enemies aim.
 
 - Name:
 - What is this place:
 - Landmark:
 - Sky, light and time of day:
 
-**Space 03**: goes down. Each of the first two waves opens the floor to the next level. A gold ring drops a safe on enemies.
+**Space 03**: goes down. Each of the first two waves opens the floor to the next level.
 
 - Name:
 - What is this place:
 - Landmark:
 - Sky, light and time of day:
 
-**Space 04**: walls rise and sink during the fight. A gold ring moves them at once.
+**Space 04**: walls rise and sink during the fight.
 
 - Name:
 - What is this place:
@@ -430,7 +429,6 @@ To record it yourself, send one dry mono WAV per line at 48 kHz. Recorded lines 
 
 - Title on the results screen when you win (now "Notice refused"):
 - Title when you lose (now "Evicted"):
-- The meter that rewards fast, close fighting (now "Momentum"):
 - The choice between two Agents (now "Contract"):
 - The six difficulties, easiest first (now Standard, Overclock, Scorched Deck, Relentless, Crossfire, Vagrant Protocol):
 

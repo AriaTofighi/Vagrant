@@ -29,6 +29,7 @@ const HINTS := {
 	"taunts": "Hear from the Landlord during a run and on the results screen.",
 	"practice_encounter": "The squad on the combat deck. Changing it restores all targets.",
 	"practice_tier": "Higher tiers attack faster and hit harder. Changing it restarts the fight.",
+	"all_solo_tiers": "Choose any Solo difficulty. Runs above your earned tier give no unlocks or records.",
 	"sensitivity": "Degrees turned for each pixel of mouse movement.",
 	"invert": "Move the mouse up to look down.",
 	"fov": "Measured across a 16:9 screen.",
@@ -147,8 +148,17 @@ var _dev_list := VBoxContainer.new()
 var _dev_rows := {}
 var _dev_heads := {}
 var _dev_levels := {}
-# The highest Clearance Tier a Solo run may use. Free Practice has them all.
-var solo_tier_limit := DifficultyProfile.MAX_TIER
+# The highest earned tier. The developer switch only affects Solo.
+var solo_tier_limit := DifficultyProfile.MAX_TIER:
+	set(limit):
+		solo_tier_limit = limit
+		if tier_choice:
+			_lock_tiers()
+var all_solo_tiers := false:
+	set(enabled):
+		all_solo_tiers = enabled and developer_tools()
+		if tier_choice:
+			_lock_tiers()
 # What each unlock row says, by ID.
 var _unlock_states := {}
 # Off when saved settings were not loaded, so a check can never replace them.
@@ -214,6 +224,8 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	_build_audio(page("Audio"))
 	_build_unlocks(page("Unlocks"))
 	if developer_tools():
+		remember(self, "all_solo_tiers")
+		restore(self, "dev", "all_solo_tiers")
 		_build_dev(page("Dev"))
 	_build_footer()
 	tabs.tab_changed.connect(func(_index: int) -> void: _describe(null))
@@ -393,7 +405,9 @@ static func developer_tools() -> bool:
 	return OS.is_debug_build() or "--dev-tools" in OS.get_cmdline_user_args()
 
 func _build_dev(dev: VBoxContainer) -> void:
-	_dev_note = label(dev, "Start a Solo run to use these tools.")
+	section(dev, "Solo")
+	check(dev, "Allow all Solo difficulties", self, "all_solo_tiers")
+	_dev_note = label(dev, "Start a Solo run for more tools.")
 	dev.add_child(_dev_list)
 	_fit(func() -> void: _dev_list.add_theme_constant_override("separation", _px(4)))
 	section(_dev_list, "This run")
@@ -476,9 +490,13 @@ func select_mode(index: int) -> void:
 	_lock_tiers()
 	restart.text = "RESTART RUN" if is_arena else "RESET TARGETS"
 
+func solo_limit(earned: int) -> int:
+	return DifficultyProfile.MAX_TIER if all_solo_tiers else earned
+
 func _lock_tiers() -> void:
+	var limit := solo_limit(solo_tier_limit)
 	for tier in tier_choice.item_count:
-		tier_choice.set_item_disabled(tier, practice_mode == PracticeMode.ARENA and tier > solo_tier_limit)
+		tier_choice.set_item_disabled(tier, practice_mode == PracticeMode.ARENA and tier > limit)
 
 func open(from_home: bool) -> void:
 	_lock_tiers()
@@ -528,6 +546,8 @@ func save() -> void:
 	controls.save_bindings(config)
 	config.set_value("motion", "steering", motion.steering)
 	config.set_value("options", "practice_mode", SAVED_MODE_IDS[practice_mode])
+	if developer_tools():
+		config.set_value("dev", "all_solo_tiers", all_solo_tiers)
 	for key: String in SETTINGS:
 		config.set_value("setup", key, tune.get(key))
 	for key: String in OPTIONS:

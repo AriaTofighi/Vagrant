@@ -6,8 +6,8 @@ const PIVOT_HEIGHT := 2.2
 const PASSAGE_HEIGHT := 1.02
 const BURST_GAP := 0.14 # Longer than one carbine shot interval.
 const RETURN_TIME := 0.28
-const CARBINE_KICK := deg_to_rad(0.40)
-const CARBINE_CAP := deg_to_rad(2.4)
+const CARBINE_KICK := deg_to_rad(0.14)
+const CARBINE_CAP := deg_to_rad(0.84)
 const CARBINE_RISE_SPEED := deg_to_rad(12.0)
 const SHOTGUN_KICK := deg_to_rad(1.05)
 const SHAKE_ROLL := 3.2
@@ -83,7 +83,7 @@ func _settle_shake(tune: Setup, dt: float) -> void:
 	var wave := sin(_shake_time * 71.0) * .65 + sin(_shake_time * 43.0 + 1.3) * .35
 	_shake_roll = deg_to_rad(SHAKE_ROLL) * _shake * _shake * wave * tune.shake
 
-# Apply the kick after the trace. Downward input in look() pays off the same offset.
+# Apply the kick after the shot leaves. Downward input in look() pays off the same offset.
 func apply_recoil(shotgun: bool, strength := 1.0) -> void:
 	if shotgun:
 		_pending_rise = 0.0
@@ -95,7 +95,7 @@ func apply_recoil(shotgun: bool, strength := 1.0) -> void:
 	_since_shot = 0.0
 	var rise := CARBINE_KICK * strength * (1.0 + 0.1 * mini(_burst_shots, 5))
 	_burst_shots += 1
-	# Spread the pitch change over 4–6 physics ticks, before the next shot.
+	# Spread the pitch change over a few physics ticks, before the next shot.
 	_pending_rise = minf(CARBINE_CAP * strength - recoil, _pending_rise + rise)
 
 func _recover_recoil(dt: float) -> void:

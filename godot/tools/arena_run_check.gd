@@ -6,14 +6,13 @@ const Practice = preload("res://practice.gd")
 const Pause = preload("res://ui/pause.gd")
 const Command = preload("res://player/command.gd")
 const Build = preload("res://run/build.gd")
-const Momentum = preload("res://run/momentum.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Enemy = preload("res://combat/enemy.gd")
 const Target = preload("res://combat/target.gd")
 const Constable = preload("res://combat/enemies/constable.gd")
 const DT := 1.0 / 120.0
 # Each test runs to completion, so a script error cannot look like a pass.
-const TESTS := ["offers", "seeds", "air_attacks", "tricks", "momentum", "falloff", "weapon_lock", "passives", "triggers", "shots", "levels", "top_levels", "dives", "grapple", "removed", "combos", "salvage",
+const TESTS := ["offers", "seeds", "air_attacks", "tricks", "loadout", "falloff", "weapon_lock", "passives", "survival", "triggers", "shots", "levels", "top_levels", "dives", "grapple", "removed", "combos", "salvage",
 	"constable", "loss", "cleanup", "strikes"]
 
 var game: Practice
@@ -156,7 +155,6 @@ func test_grapple() -> void:
 	for kind: String in ["WEAVER", "WARDEN"]:
 		await quiet_run()
 		clear_enemies()
-		game.run.momentum.reset()
 		var enemy := spawn(kind, Vector3(0, 14 if kind == "WEAVER" else 0.02, -4))
 		enemy.dormant = true
 		hold(Vector3(0, 12, 26))
@@ -165,7 +163,7 @@ func test_grapple() -> void:
 		var at := await grapple_into(enemy)
 		expect(at > 0 and at * DT < 1.0, "a grapple reaches a %s quickly (%d steps)" % [kind, at])
 		expect(enemy.hp < enemy.maximum and p.dash_ready and p.velocity.y > 5.0, "and strikes it, gives back a dash and throws you up")
-		expect(p.hook._spent == enemy and not p.hook.deployed, "and lets go")
+		expect(p.hook.struck == enemy and not p.hook.deployed and p.hook.cooldown_left == 6.0, "a strike starts the full cooldown")
 		expect(not p.hook.strike_ready, "and spends the strike")
 		p.hook.ready_strike()
 		expect(await grapple_into(enemy, 60) == -1, "the same one cannot be struck again at once")
@@ -188,9 +186,18 @@ func test_grapple() -> void:
 	expect(not p.hook.strike_ready, "a hit is not enough")
 	shot.hits[victim].lethal = true
 	game.reward_hits(shot)
-	expect(p.hook.strike_ready, "a gun kill earns it back")
+	expect(p.hook.strike_ready and is_equal_approx(p.hook.cooldown_left, 5.5), "a gun kill restores the strike but leaves the cooldown")
+	var retry := Command.new()
+	retry.hook = true
+	retry.hook_pressed = true
+	for i in 659:
+		await step(retry)
+		retry.hook_pressed = false
+	expect(is_equal_approx(p.hook.cooldown_left, DT) and not p.hook.deployed, "one step left after 719 steps")
+	await step(retry)
+	expect(p.hook.cooldown_left == 0.0 and not p.hook.deployed, "holding through the cooldown does not fire")
 	hold(Vector3(0, 12, 26))
-	expect(await grapple_into(second) > 0, "and it works again")
+	expect(await grapple_into(second) > 0, "a new press works after six seconds")
 	# The way in is open to harm.
 	await quiet_run()
 	clear_enemies()
@@ -200,20 +207,15 @@ func test_grapple() -> void:
 	p.protection = 0.0
 	await grapple_into(far, 12)
 	expect(p.hook.reeling and p.protection <= 0.0, "reeling in does not protect you")
-	# Right of Entry, and the gun coming back from a kill.
+	# Exit Plan no longer triggers on grapples.
 	await quiet_run()
 	clear_enemies()
-	give_top("right_of_entry")
+	give_top("exit_plan")
 	give("whiplash")
 	hold(Vector3(0, 12, 26))
 	var small := spawn("WEAVER", Vector3(0, 14, -4))
-	var beside := spawn("WEAVER", Vector3(4, 14, -4))
-	game.weapon.ammo = 1
-	expect(await grapple_into(small) > 0 and small.hp <= 0, "Right of Entry kills a Weaver")
-	expect(game.weapon.ammo > 20 and game.run.whip, "reloads the gun and readies Whiplash")
-	for i in 20:
-		await step()
-	expect(beside.hp < beside.maximum, "and blasts whatever is beside it")
+	expect(await grapple_into(small) > 0 and game.run.whip, "the strike readies Whiplash")
+	expect(p.shield == 0 and p.hook.cooldown_left == 6.0, "a grapple alone does not trigger Exit Plan")
 	# The target dying on the way in, or being taken away, lets the player go.
 	for gone in [false, true]:
 		await quiet_run()
@@ -235,12 +237,13 @@ func test_grapple() -> void:
 	# Air Miles.
 	await quiet_run()
 	clear_enemies()
-	game.run.momentum.reset()
 	give("air_miles")
-	game.run.air_time = 2.0
-	expect(is_equal_approx(scale_now(), 1.4), "Air Miles builds with time in the air")
-	game.run.air_time = 9.0
-	expect(is_equal_approx(scale_now(), 1.0 + 0.2 * game.run.AIR_SECONDS), "up to its limit")
+	game.run._air_left = 0.4
+	expect(is_equal_approx(scale_now(), 1.15), "Air Miles pays immediately on a short jump")
+	give("air_miles")
+	expect(is_equal_approx(scale_now(), 1.25), "Air Miles increases to 25 percent")
+	game.run._air_left = 0.0
+	expect(is_equal_approx(scale_now(), 1.0), "Air Miles ends after landing grace")
 	finished += 1
 
 # An enemy can leave in the middle of an attack. Nothing may keep hold of it.
@@ -251,7 +254,7 @@ func test_removed() -> void:
 	for i in 3:
 		var enemy := spawn("STRIDER", Vector3(6 * i, 0.02, 0))
 		game.director._active[enemy] = "TEST"
-		for tracked: Dictionary in [run._rammed, run._charged, run._burning, run._links]:
+		for tracked: Dictionary in [run._charged, run._burning, run._links]:
 			tracked[enemy] = 5.0
 		run._marks[enemy] = 1
 		run._fees[enemy] = Vector2.ONE
@@ -346,81 +349,46 @@ func test_tricks() -> void:
 	expect(run.chain == 0, "the chain expires")
 	finished += 1
 
-func test_momentum() -> void:
-	var m := Momentum.new()
-	for i in 240:
-		m.tick(DT, 30.0, 20.0)
-	expect(m.value == 0.0, "running builds nothing at any speed")
-	for i in 240:
-		if i % 120 == 0:
-			m.move()
-		m.tick(DT, 30.0, 20.0)
-	var fast := m.value
-	expect(fast > 0.1, "movement near enemies builds Momentum (%.2f)" % fast)
-	for i in 240:
-		m.tick(DT, 0.0, INF)
-	expect(m.value == fast, "it holds while there is nothing to fight")
-	for i in 60:
-		m.tick(DT, 0.0, 20.0)
-	expect(m.value < fast, "standing near enemies drains it")
-	m.value = 0.5
-	for i in 120:
-		m.tick(DT, 30.0, 60.0)
-	expect(m.value < 0.5, "speed far from the fight drains it")
-	m.value = 1.0
-	expect(m.kill(5.0, true) == 9 and m.kill(60.0, true) == 0, "only close kills heal")
-	m.reset()
-	expect(m.kill(5.0, true) == 0 and m.value > 0.0, "no healing without Momentum, but the kill builds it")
-
-	# A sprint, with jumps, drains a full meter. Dashes slow that and never build.
-	for dashing in [false, true]:
-		await quiet_run()
-		clear_enemies()
-		var nearby := spawn("WARDEN", Vector3(0, 0.02, -20))
-		game.run.momentum.value = 0.6
-		for i in 360:
-			game.player.protection = 1.0
-			game.player.position.x = clampf(game.player.position.x, -20, 20)
-			game.player.position.z = clampf(game.player.position.z, -10, 10)
-			nearby.dormant = true
-			var go := Command.new()
-			go.move = Vector2(0, -1)
-			go.sprint = true
-			go.jump = i % 90 == 0
-			go.dash_pressed = dashing and i % 90 == 30
-			await step(go)
-		if dashing:
-			expect(game.run.momentum.value > 0.36 and game.run.momentum.value <= 0.6, "dashes slow the drain without building Momentum (%.2f)" % game.run.momentum.value)
-		else:
-			expect(game.run.momentum.value < 0.35, "sprinting and jumping let it drain (%.2f)" % game.run.momentum.value)
-
+func test_loadout() -> void:
 	await quiet_run()
 	clear_enemies()
 	var run := game.run
-	expect(run.momentum.value == 0.0, "a new run starts without Momentum")
-	game.player.slide_gain = 2.0
-	run._check_trick()
-	game.player.slide_gain = 0.0
-	expect(is_equal_approx(run.momentum.value, Momentum.TRICK), "a trick builds Momentum")
-	run.momentum.value = 1.0
-	run.before_shot()
-	expect(is_equal_approx(game.weapon.damage_scale, 1.5), "full Momentum adds 50% damage")
+	var p := game.player
 	hold(Vector3(0, 0.02, 0))
-	game.player.health = 50
-	for from: int in [50, 98]:
-		game.player.health = from
-		spawn("STRIDER", Vector3(0, 0.02, -6)).dormant = true
-		run._enemy_defeated(game.enemies.back())
-		clear_enemies()
-		for i in 240:
-			await step()
-		if from == 50:
-			expect(game.player.health == 50 + run.LARGE_SCRAP + 9, "a close kill heals (%d)" % game.player.health)
-	expect(game.player.health == 100, "healing stops at maximum health")
-	game.player.protection = 0.0
-	game.hurt(game.player, 10, "STRIDER")
-	expect(is_equal_approx(run.momentum.value, 1.0 - Momentum.HURT), "a hit costs Momentum")
+	p.health = 50
+	spawn("STRIDER", Vector3(0, 0.02, -6)).dormant = true
+	run._enemy_defeated(game.enemies.back())
 	clear_enemies()
+	for i in 240:
+		await step()
+	expect(p.health == 50 + run.LARGE_SCRAP, "each piece of scrap restores one point")
+	run._mend(100)
+	expect(p.health == p.max_health, "scrap cannot overheal")
+	give("high_caliber")
+	give("opening_salvo")
+	give("rapid_fire")
+	run.before_move()
+	expect(is_equal_approx(game.weapon.haste, 1.12) and is_equal_approx(scale_now(), 1.45), "a faster, stronger opening salvo")
+	game.weapon._magazines[game.weapon.kind] = 10
+	expect(is_equal_approx(scale_now(), 1.1), "High Caliber lasts the whole magazine")
+	give("slipstream")
+	give("kinetic_plating")
+	var near := p.position + Vector3(1.2, 1.0, -0.1)
+	p.velocity = Vector3.ZERO
+	game.projectiles.fire_bolt(near, Vector3.BACK * 30.0)
+	game.projectiles.tick(DT, game.players)
+	run.before_move()
+	expect(p.shield == 0 and is_equal_approx(game.weapon.haste, 1.12), "standing near a passing bolt gives no bonus")
+	p.velocity = Vector3.LEFT * 4.0
+	game.projectiles.fire_bolt(near, Vector3.BACK * 30.0)
+	game.projectiles.tick(DT, game.players)
+	game.projectiles.clear()
+	run.before_move()
+	expect(p.plating == 14, "a close dodge grants plating")
+	expect(is_equal_approx(game.weapon.haste, 1.32), "a close dodge adds 20 percent fire rate")
+	for i in 241:
+		await step()
+	expect(is_equal_approx(game.weapon.haste, 1.12), "the dodge bonus ends after two seconds")
 	finished += 1
 
 func test_weapon_lock() -> void:
@@ -439,22 +407,19 @@ func test_weapon_lock() -> void:
 		await step()
 	expect(game.weapon.kind == Weapon.Kind.CARBINE and not game.weapon.switching, "a run keeps its weapon")
 
-	# Precision and hover shots support Momentum.
 	var far := spawn("WEAVER", Vector3(0, 10, -60))
-	run.after_shot(shot_at(far, 24.0, false))
-	expect(run.momentum.value == 0.0, "a body hit builds nothing")
-	run.after_shot(shot_at(far, 48.0, true))
-	expect(is_equal_approx(run.momentum.value, Momentum.CORE_CARBINE), "a core hit builds Momentum at range")
-	var m := Momentum.new()
-	m.value = 0.5
-	m._slow_time = 2.0
-	m.hover_hit()
-	for i in 60:
-		m.tick(DT, 3.0, 20.0)
-	expect(m.value == 0.5, "landing hover shots holds the drain")
-	for i in 60:
-		m.tick(DT, 3.0, 20.0)
-	expect(m.value < 0.5, "but only briefly")
+	# A burst of high damage can only refund part of the current hover.
+	game.player.mode = game.player.Mode.HOVER
+	game.player.hover_charge = .4
+	run.after_move(.5)
+	for i in 2:
+		game.reward_hits(shot_at(far, 2000.0, false))
+	var expected := .4 + game.motion.hover_drain_rate * .5 * .6
+	expect(is_equal_approx(game.player.hover_charge, expected), "hover hits share 60% of the charge spent")
+	run.after_move(.5)
+	game.player.mode = game.player.Mode.AIR
+	run.after_move(DT)
+	expect(run.claim_hover(1.0) == 0.0, "unused refunds end with the hover")
 	clear_enemies()
 	game.menu.select_mode(Pause.PracticeMode.FREE)
 	game.reset()
@@ -469,7 +434,7 @@ func carbine_damage(distance: float) -> float:
 	var impact := Weapon.Impact.new()
 	impact.victim = game.enemies[0]
 	impact.point = Vector3.FORWARD * distance
-	game.weapon.record(Weapon.Shot.new(), impact, Vector3.ZERO, game.tune)
+	game.weapon.load_shot(game.tune).strike(impact)
 	return impact.damage
 
 func test_falloff() -> void:
@@ -502,6 +467,11 @@ func test_passives() -> void:
 	give("fresh_legs")
 	expect(game.motion.slide_drag < base.slide_drag and game.motion.ground_dash_cooldown < base.ground_dash_cooldown,
 		"slide and dash salvage")
+	give("fresh_legs")
+	expect(is_equal_approx(game.motion.ground_dash_cooldown, 0.65) and not game.run.build.salvage_pool().has("fresh_legs"), "Fresh Legs stops at 0.65 seconds")
+	for pace: float in [1.09, 1.16, 1.23]:
+		give("quick_step")
+		expect(is_equal_approx(game.motion.run_speed, base.run_speed * pace) and is_equal_approx(game.motion.sprint_speed, base.sprint_speed * pace), "Quick Step speeds up strafing and sprinting")
 	give("quick_hands")
 	expect(game.weapon.handling == 1.25, "Quick Hands speeds up handling")
 	give("second_wind")
@@ -515,6 +485,92 @@ func test_passives() -> void:
 		await step(cmd)
 		dashes += int(p.dash_started)
 	expect(dashes == 2, "Second Wind gives exactly two air dashes (%d)" % dashes)
+	finished += 1
+
+func test_survival() -> void:
+	var p := game.player
+	for level in range(1, 4):
+		await bare()
+		game.wave_spawner.preparation_left = 0.0
+		var run := game.run
+		for i in level:
+			give("exit_plan")
+		if level == 2:
+			give("thick_coat")
+		var edge := roundi(p.max_health * 0.35)
+		var reserve := 25 if level == 1 else 40
+		p.health = edge + 1
+		p.protection = 0.0
+		game.hurt(p, 1, "WEAVER")
+		expect(p.shield == 0 and p.health == edge, "exactly 35 percent is still safe")
+		p.ground_dash_cooldown = 0.7
+		p.dash_ready = false
+		p.hook.cooldown_left = 4.0
+		p.protection = 0.0
+		game.hurt(p, 1, "WEAVER")
+		expect(p.health == edge - 1 and p.shield == reserve, "Exit Plan protects after crossing 35 percent")
+		expect((p.ground_dash_cooldown == 0.0) == (level == 3) and p.dash_ready == (level == 3), "only level three restores both dashes")
+		expect(p.hook.cooldown_left == 4.0 and run.upgrade_recharge("exit_plan") == 1.0, "the grapple stays on cooldown")
+		give("kinetic_plating")
+		run.near_miss()
+		p.protection = 0.0
+		game.hurt(p, 10, "WEAVER")
+		expect(p.plating == 4 and p.exit_shield == reserve, "temporary plating absorbs hits first")
+		run.after_move(2.1)
+		run.near_miss()
+		expect(p.plating == 0 and p.shield == reserve, "plating expires and cannot refresh early")
+		p.health = edge
+		p.protection = 0.0
+		game.hurt(p, reserve + 1, "WEAVER")
+		expect(p.health == edge - 1 and p.shield == 0, "a second crossing during recharge gives no shield")
+		run.after_move(17.9)
+		p.protection = 0.0
+		game.hurt(p, 1, "WEAVER")
+		expect(p.shield == 0, "staying below the threshold cannot trigger Exit Plan again")
+		p.health = edge
+		p.protection = 0.0
+		game.hurt(p, 1, "WEAVER")
+		expect(p.shield == reserve, "after 20 seconds another crossing restores the shield")
+
+	await bare()
+	give("backdraft")
+	give("clean_getaway")
+	var target := spawn("WARDEN", p.position + Vector3(3, -1, 0))
+	p.dash_started = true
+	p.dash_grounded = true
+	p.ground_dash_cooldown = 0.85
+	game.run.after_move(DT)
+	var damage := lost(target)
+	expect(damage > 0, "Backdraft also works on the ground")
+	game.run._destroyed(target, 0)
+	game.run._destroyed(target, 0)
+	expect(is_equal_approx(p.ground_dash_cooldown, 0.60), "only the first kill refunds ground dash time")
+	p.dash_grounded = false
+	game.run.after_move(DT)
+	expect(lost(target) == damage, "switching to an air dash cannot bypass Backdraft recharge")
+	p.dash_started = false
+	await bare()
+	give("hard_landing")
+	game.run.air_time = 0.5
+	p.landing_speed = 5.0
+	game.run.after_move(DT)
+	expect(game.run.upgrade_recharge("hard_landing") == 0.0, "landing on empty ground saves the pulse")
+	game.projectiles.fire_bolt(p.chest() + Vector3.RIGHT * 5, Vector3.LEFT)
+	game.projectiles.fire_bolt(p.chest() + Vector3.RIGHT * 7, Vector3.LEFT)
+	game.run.air_time = 0.05
+	p.landing_speed = 3.0
+	game.run.after_move(DT)
+	expect(game.projectiles.active_count() == 2, "a small step saves the landing pulse")
+	game.run.air_time = 0.5
+	p.landing_speed = 5.0
+	game.run.after_move(DT)
+	expect(game.projectiles.active_count() == 1, "a normal jump clears only nearby bolts")
+	game.projectiles.fire_bolt(p.chest() + Vector3.RIGHT, Vector3.LEFT)
+	game.run.after_move(1.0)
+	expect(game.projectiles.active_count() == 2, "repeated jumps cannot clear every volley")
+	game.run.after_move(3.0)
+	expect(game.projectiles.active_count() == 1, "Hard Landing recharges in four seconds")
+	clear_enemies()
 	finished += 1
 
 func test_triggers() -> void:
@@ -550,15 +606,15 @@ func test_triggers() -> void:
 	cmd.slide_pressed = true
 	cmd.slide_held = true
 	await step(cmd)
-	expect(p.shield == 30, "Kinetic Plating shields a fast slide (%d)" % p.shield)
+	expect(p.shield == 14, "Kinetic Plating shields a fast slide (%d)" % p.shield)
 	p.protection = 0.0
-	p.take_damage(35)
+	p.take_damage(19)
 	expect(p.health == 95 and p.shield == 0, "the shield absorbs damage first (%d)" % p.health)
 	give("slipstream")
 	p.hook.timed_release = true
-	game.run.after_move(false, DT)
+	game.run.after_move(DT)
 	game.run.before_move()
-	expect(game.weapon.haste > 1.2, "Slipstream speeds up firing after a timed release")
+	expect(is_equal_approx(game.weapon.haste, 1.2), "Slipstream speeds up firing after a timed release")
 	finished += 1
 
 func shot_at(victim: Enemy, raw: float, core: bool) -> Weapon.Shot:
@@ -571,7 +627,7 @@ func shot_at(victim: Enemy, raw: float, core: bool) -> Weapon.Shot:
 	return shot
 
 func test_shots() -> void:
-	var expected := {"bank_shot": [60, 1], "split_round": [35, 2]}
+	var expected := {"bank_shot": [35, 1], "split_round": [20, 2]}
 	for id: String in expected:
 		await quiet_run()
 		clear_enemies()
@@ -597,9 +653,12 @@ func test_shots() -> void:
 	game.player.velocity = Vector3.ZERO
 	game.run.before_shot()
 	var still := game.weapon.damage_scale
-	game.player.velocity = Vector3(0, 0, -38)
-	game.run.before_shot()
-	expect(still == 1.0 and is_equal_approx(game.weapon.damage_scale, 1.6), "No Fixed Address scales with speed")
+	game.player.velocity = game.cam.aim.x * 4.0
+	game.run.after_move(DT)
+	expect(still == 1.0 and is_equal_approx(scale_now(), 1.12), "No Fixed Address rewards a small strafe")
+	game.player.velocity = Vector3.DOWN * 38
+	game.run.after_move(0.3)
+	expect(is_equal_approx(scale_now(), 1.0), "falling does not count as strafing")
 	finished += 1
 
 func test_levels() -> void:
@@ -615,6 +674,12 @@ func test_levels() -> void:
 	var seen := {}
 	var blasts := [0, 0]
 	var build := Build.new()
+	expect(not build.supports("aftershock") and not build.supports("static_charge"), "no opening offers that require another upgrade")
+	build.add("bank_shot")
+	expect(build.supports("static_charge") and not build.supports("aftershock"), "a bounce can charge enemies but cannot echo")
+	build.set_level("bank_shot", 0)
+	build.add("marked")
+	expect(build.supports("aftershock"), "Marked blasts can echo")
 	for owned in 2:
 		if owned:
 			build.add("backdraft")
@@ -638,9 +703,6 @@ func test_levels() -> void:
 	give("second_wind")
 	give("second_wind")
 	expect(game.player.extra_dashes == 2, "Second Wind reaches three dashes")
-	give("adrenaline")
-	game.run.momentum.value = 1.0
-	expect(is_equal_approx(game.run.momentum.damage_bonus(), 0.65), "Adrenaline raises the Momentum bonus")
 	finished += 1
 
 func scale_now() -> float:
@@ -667,25 +729,20 @@ func test_top_levels() -> void:
 	await bare()
 	var run := game.run
 	give_top("no_fixed_address")
-	var small := spawn("SKITTERER", Vector3(0, 29.5, 38.5))
-	var big := spawn("WARDEN", Vector3(0, 29, 38))
-	await physics_frame
-	p.velocity = Vector3(0, 0, -25)
-	run._check_ram(DT)
-	expect(lost(small) == 0, "ramming needs speed")
-	p.velocity = Vector3(0, 0, -34)
-	run._check_ram(DT)
-	expect(lost(small) > 0 and lost(big) == 0, "No Fixed Address smashes small enemies only (%d, %d)" % [lost(small), lost(big)])
-
+	p.velocity = game.cam.aim.x * 3.0
+	run.after_move(DT)
+	p.velocity = Vector3.ZERO
+	run.after_move(0.2)
+	expect(is_equal_approx(scale_now(), 1.32), "a reversal keeps the strafe bonus")
 	await bare()
 	give_top("slipstream")
 	p.hook.timed_release = true
 	run = game.run
-	run.after_move(false, DT)
+	run.after_move(DT)
 	p.hook.timed_release = false
 	run.before_move()
 	expect(game.weapon.free, "Slipstream shots are free")
-	run._slipstream = 0.0
+	run.after_move(0.55)
 	run.before_move()
 	expect(not game.weapon.free, "until it ends")
 
@@ -694,45 +751,38 @@ func test_top_levels() -> void:
 	give_top("kinetic_plating")
 	var target := spawn("WEAVER", Vector3(0, 30, 36))
 	await physics_frame
-	p.shield = 35
-	p.shield_left = 2.0
-	run.after_move(false, DT)
+	p.plating = 22
+	p.plating_left = 2.0
+	run.after_move(DT)
 	p.protection = 0.0
 	p.take_damage(40)
-	run.after_move(false, DT)
-	run.after_move(false, DT)
+	run.after_move(DT)
+	run.after_move(DT)
 	expect(lost(target) > 0, "Kinetic Plating explodes when it breaks")
 	var before := lost(target)
-	p.shield = 35
-	p.shield_left = DT * 1.5
+	p.plating = 22
+	p.plating_left = DT * 1.5
 	for i in 4:
-		run.after_move(false, DT)
+		run.after_move(DT)
 	expect(lost(target) == before, "but not when it runs out")
 
 	await bare()
 	run = game.run
-	give_top("adrenaline")
-	p.health = 50
-	run.momentum.value = 1.0
-	for i in 130:
-		run._heal_over_time(DT)
-	expect(p.health == 50, "Adrenaline does not heal without a fight")
-	spawn("WEAVER", Vector3(0, 30, 30))
-	for i in 130:
-		run._heal_over_time(DT)
-	expect(p.health == 53, "Adrenaline heals at full Momentum (%d)" % p.health)
-
-	await bare()
-	run = game.run
 	give_top("sonic_boom")
+	game.wave_spawner.preparation_left = 0.0
 	target = spawn("WARDEN", Vector3(0, 29, 36))
 	await physics_frame
-	p.velocity = Vector3(0, 0, -36)
-	run._check_boom(DT)
+	target.dormant = false
+	run.after_move(DT)
+	expect(lost(target) == 0, "one enemy cannot waste Sonic Boom")
+	var partner := spawn("WARDEN", Vector3(2, 29, 36))
+	partner.dormant = false
+	run.after_move(DT)
 	before = lost(target)
-	run._budget = run.STRIKES_PER_TICK
-	run._check_boom(1.5)
-	expect(before > 0 and lost(target) > before, "Sonic Boom repeats while fast")
+	run.after_move(1.5)
+	expect(before > 0 and lost(target) == before, "Sonic Boom waits for recharge")
+	run.after_move(1.0)
+	expect(lost(target) > before, "Sonic Boom repeats against a crowd after 2.5 seconds")
 
 	# Shots that go off when they hit, from a timed release or the last round.
 	for id in ["whiplash", "last_call"]:
@@ -743,6 +793,7 @@ func test_top_levels() -> void:
 		var near := spawn("WEAVER", Vector3(3, 30, 30))
 		await physics_frame
 		run.whip = id == "whiplash"
+		run._whip_first = run.whip
 		if id == "last_call":
 			game.weapon._magazines[0] = 0
 		var shot := shot_at(target, 50.0, false)
@@ -778,26 +829,16 @@ func test_top_levels() -> void:
 		line.append(spawn("WEAVER", Vector3(12 + i * 4.0, 20, 34)))
 	await physics_frame
 	p.jump_number = p.Jump.WALL
-	run._check_kicks(DT)
+	run._rebound()
 	p.jump_number = p.Jump.NONE
 	expect(line.all(func(each: Enemy) -> bool: return lost(each) > 0), "Rebound jumps past the first three %s, budget %d" % [line.map(lost), run._budget])
 
 	await bare()
 	run = game.run
 	give_top("wall_tax")
-	hold(Vector3(0, 0.02, 0))
-	for i in 60:
-		await step()
-		if p.is_on_floor():
-			break
+	expect(scale_now() == 1.0, "Foot Traffic needs a close enemy")
 	target = spawn("WARDEN", p.position + Vector3(4, 0, 0))
-	await physics_frame
-	run.kicks = 4
-	run._check_kicks(DT)
-	before = lost(target)
-	run._check_kicks(DT)
-	expect(before > 0 and run.kicks == 0 and lost(target) == before, "Wall Tax pays out once on landing (%d, floor %s, kicks %d, budget %d)" % [before, p.is_on_floor(), run.kicks, run._budget])
-
+	expect(is_equal_approx(scale_now(), 1.24), "Foot Traffic works without a wall")
 	await bare()
 	run = game.run
 	give_top("backdraft")
@@ -818,14 +859,17 @@ func test_top_levels() -> void:
 	run = game.run
 	give_top("hard_landing")
 	hold(Vector3(0, 12, 0))
-	target = spawn("WARDEN", Vector3(15, 0.02, 0))
+	p.ground_dash_cooldown = 3.0
+	target = spawn("WARDEN", Vector3(9, 0.02, 0))
 	for i in 220:
 		var dive := Command.new()
 		dive.slide_pressed = i == 0
 		dive.slide_held = i < 100
-		target.position = Vector3(15, 0.02, 0)
+		target.position = Vector3(9, 0.02, 0)
 		await step(dive)
-	expect(lost(target) > 0, "Hard Landing reaches 15 m with its later shockwaves")
+		if p.dive_landed:
+			break
+	expect(lost(target) > 0 and p.ground_dash_cooldown > 0.0, "Hard Landing reaches 9 m without resetting dash")
 
 	await bare()
 	run = game.run
@@ -849,7 +893,7 @@ func test_top_levels() -> void:
 	var side := spawn("WEAVER", Vector3(14, 30, 23))
 	await physics_frame
 	run.after_shot(shot_at(target, 100.0, false))
-	expect(small.hp <= 0 and lost(side) == 35, "Split Round splits again from a kill (%d)" % lost(side))
+	expect(small.hp <= 0 and lost(side) == 20, "Split Round splits again from a kill (%d)" % lost(side))
 
 	await bare()
 	run = game.run
@@ -857,7 +901,11 @@ func test_top_levels() -> void:
 	target = spawn("WARDEN", Vector3(0, 28, 30))
 	await physics_frame
 	run.after_shot(shot_at(target, 100.0, false))
-	expect(lost(target) == 60, "Bank Shot comes back to a lone enemy (%d)" % lost(target))
+	expect(lost(target) == 0, "Bank Shot needs a second target to come back")
+	var other := spawn("WEAVER", Vector3(5, 30, 30))
+	await physics_frame
+	run.after_shot(shot_at(target, 100.0, false))
+	expect(lost(other) == 35 and lost(target) == 35, "Bank Shot returns at the same damage after a bounce")
 
 	await bare()
 	run = game.run
@@ -867,19 +915,19 @@ func test_top_levels() -> void:
 	p.mode = p.Mode.HOVER
 	run._destroyed(target, 0)
 	p.mode = p.Mode.AIR
-	expect(p.hover_charge > 0.5, "Dead Air refills on a kill (%.2f)" % p.hover_charge)
+	expect(is_equal_approx(p.hover_charge, 0.4), "Dead Air restores 20 percent on a kill (%.2f)" % p.hover_charge)
 
 	await bare()
 	run = game.run
 	give_top("live_wire")
 	target = spawn("WARDEN", Vector3(0, 28, 30))
 	await physics_frame
-	run._wire_on = true
-	run._wire_point = Vector3(0, 30, 26)
-	run._check_wire(DT)
+	run.after_shot(shot_at(target, 10.0, true))
+	run._run_blasts(DT)
 	before = lost(target)
-	run._check_wire(DT)
-	expect(before > 0 and lost(target) == before, "Live Wire goes off once on release")
+	run.after_shot(shot_at(target, 10.0, true))
+	run._run_blasts(DT)
+	expect(before > 0 and lost(target) == before, "Live Wire blasts once during recharge")
 	clear_enemies()
 	finished += 1
 
@@ -889,46 +937,40 @@ func test_combos() -> void:
 	var run := game.run
 	var p := game.player
 	hold(Vector3(0, 30, 40))
-	# Shot bonuses arm, multiply and are spent by one shot.
+	# Temporary shot bonuses add together.
 	give("whiplash")
 	give("trick_shot")
 	give("last_call")
 	expect(scale_now() == 1.0, "nothing is loaded yet")
 	p.hook.timed_release = true
-	run.after_move(false, DT)
+	run.after_move(DT)
 	p.hook.timed_release = false
-	expect(run.whip and scale_now() >= 2.0, "Whiplash doubles the next shot")
+	expect(run.whip and is_equal_approx(scale_now(), 1.35), "Whiplash boosts the next shot")
 	expect(run.whip_shots == ceili(game.weapon.capacity / run.WHIP_SHARE), "and a few after it")
 	while run.whip_shots > 0:
 		run.shot_fired()
-	run.momentum.reset()
 	run.hot_rounds = 0
 	expect(scale_now() == 1.0, "and no more")
 	game.weapon._magazines[0] = 0
 	p.slide_gain = 2.0
 	run._check_trick()
 	p.slide_gain = 0.0
-	run.momentum.reset()
-	expect(run.hot_rounds == 14 and is_equal_approx(scale_now(), 1.35), "trick rounds hit harder")
+	expect(run.hot_rounds == 14 and is_equal_approx(scale_now(), 1.3), "trick rounds hit harder")
 	game.weapon._magazines[0] = 7
-	expect(is_equal_approx(scale_now(), 1.35 * 1.8), "Last Call multiplies with them")
+	expect(is_equal_approx(scale_now(), 1.75), "Last Call adds to the trick bonus")
 	expect(run.loaded().contains("14"), "the HUD counts them")
 
-	# Wall kicks.
+	# Both cards can pay off on flat ground.
 	await quiet_run()
 	clear_enemies()
 	give("wall_tax")
 	give("rebound")
 	hold(Vector3(12, 20, 40))
 	var near := spawn("WEAVER", Vector3(12, 20, 34))
-	await step()
-	near.position = Vector3(12, 20, 34)
-	p.jump_number = p.Jump.WALL
-	for i in 7:
-		run._check_kicks(DT)
-	expect(run.kicks == run.MAX_KICKS and is_equal_approx(scale_now(), 2.25), "Wall Tax stacks to five")
-	expect(near.hp < near.maximum, "Rebound shocks nearby enemies")
-	p.jump_number = p.Jump.NONE
+	await physics_frame
+	expect(is_equal_approx(scale_now(), 1.14), "Foot Traffic helps at close range")
+	run.on_hurt(1, "WEAVER")
+	expect(near.hp < near.maximum, "Rebound shocks nearby enemies on a hit")
 	clear_enemies()
 
 	# A chain of deaths travels, repeats with Aftershock, and always ends.
@@ -961,7 +1003,7 @@ func test_combos() -> void:
 	expect(large.hp < large.maximum and run._charged.has(large), "blasts leave survivors charged")
 	var before := large.hp
 	run.after_shot(shot_at(large, 100.0, false))
-	expect(before - large.hp == 60 and not run._charged.has(large), "a shot sets the charge off once (%d)" % (before - large.hp))
+	expect(before - large.hp == 40 and not run._charged.has(large), "a shot sets the charge off once (%d)" % (before - large.hp))
 	# The budget holds even if everything goes off together.
 	run._budget = 5
 	before = large.hp
@@ -970,35 +1012,20 @@ func test_combos() -> void:
 	expect(before - large.hp == 5, "strikes per tick are limited")
 	clear_enemies()
 
-	# Speed and the grapple line.
-	await quiet_run()
-	clear_enemies()
-	give("sonic_boom")
+	await bare()
+	give("trick_shot")
+	game.weapon._magazines[0] = 10
+	run.near_miss()
+	run.near_miss()
+	expect(game.weapon.ammo == 14 and run.hot_rounds == 4, "a volley grants only one Trick Shot refund")
 	give("live_wire")
-	hold(Vector3(0, 30, 40))
-	near = spawn("WEAVER", Vector3(0, 30, 35))
+	near = spawn("WARDEN", Vector3(0, 29, 35))
+	var linked := spawn("WARDEN", Vector3(4, 29, 35))
 	await physics_frame
-	p.velocity = Vector3(0, 0, -36)
-	run._check_boom(DT)
-	var hurt := near.maximum - near.hp
-	expect(hurt > 0, "Sonic Boom breaks at speed")
-	run._check_boom(DT)
-	expect(near.maximum - near.hp == hurt, "and not again while cruising")
-	p.velocity = Vector3.ZERO
-	for i in 90:
-		var cmd := Command.new()
-		cmd.hook = true
-		cmd.hook_pressed = i == 0
-		p.position = Vector3(0, 12, 0)
-		p.velocity = Vector3.ZERO
-		game.cam.yaw = 0.0
-		game.cam.pitch = 0.9
-		near.position = Vector3(0, 19, -1)
-		near.hp = near.maximum
-		await step(cmd)
-		if near.hp < near.maximum:
-			break
-	expect(p.hook.active and near.hp < near.maximum, "Live Wire shocks along the line")
+	run.after_shot(shot_at(near, 10.0, false))
+	expect(lost(linked) == 0, "Live Wire requires a core hit")
+	run.after_shot(shot_at(near, 10.0, true))
+	expect(lost(linked) > 0, "Live Wire jumps from a core hit")
 	clear_enemies()
 	finished += 1
 
@@ -1063,8 +1090,10 @@ func test_constable() -> void:
 func test_loss() -> void:
 	await quiet_run()
 	give("thick_coat")
+	give_top("exit_plan")
 	game.player.protection = 0.0
 	game.hurt(game.player, 500, "STRIDER")
+	expect(game.player.shield == 0, "Exit Plan cannot save a lethal hit")
 	expect(game.run.state == game.run.State.LOST and not game.reset_requested, "death shows results instead of restarting")
 	expect(game.run.damage_taken == 120, "counts only health actually lost (%d)" % game.run.damage_taken)
 	game.reset()
@@ -1084,7 +1113,7 @@ func test_cleanup() -> void:
 	game.reset()
 	await physics_frame
 	var base := Practice.Motion.new()
-	for field in ["hover_kill_bonus", "hover_damage_rate", "hover_move_rate", "hover_passive_rate", "hover_drain_rate", "slide_drag", "ground_dash_cooldown", "air_dash_rest"]:
+	for field in ["run_speed", "sprint_speed", "acceleration", "brake", "hover_kill_bonus", "hover_damage_rate", "hover_move_rate", "hover_passive_rate", "hover_drain_rate", "slide_drag", "ground_dash_cooldown", "air_dash_rest"]:
 		expect(game.motion.get(field) == base.get(field), "%s restored in Free Practice" % field)
 	expect(game.weapon.capacities == Weapon.CAPACITY and game.weapon.ammo == 30, "magazines restored")
 	expect(game.player.max_health == 100 and game.player.health == 100 and game.player.extra_dashes == 0, "player restored")
@@ -1130,9 +1159,9 @@ func test_strikes() -> void:
 		await step(jump)
 		expect(p.jump_number == p.Jump.NONE and not p.dash_ready and machine.hp == machine.maximum, "no kicking off a " + kind)
 	for kind: String in ["SKITTERER", "STRIDER"]:
+		await quiet_run()
 		clear_enemies()
 		hold(Vector3(0, 10, 24))
-		p.hook.ready_strike()
 		var target := spawn(kind, Vector3(0, 0.02, 0))
 		target.dormant = true
 		expect(await grapple_into(target) > 0, "reaches a " + kind)

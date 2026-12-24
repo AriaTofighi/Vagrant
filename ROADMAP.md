@@ -6,22 +6,22 @@ This is the only plan for the game. Anything marked **working name** or **propos
 
 **The whole game is playable from start to finish, alone or with friends.** You pick a gun and an upgrade, and clear four Spaces of three waves and an Agent, with a contract between each. Then you face the Landlord in the fifth.
 
-A first full playthrough went well. It also showed that air dashes beat everything else: the grapple, wall kicks and each Space's own rule could all be ignored. That is what the latest changes are for. Automated checks pass. **Nobody has played them yet.**
+Frequent grapples made it too easy to leave the fight. The next playthrough should check whether short sidesteps, slides and changes of direction let players dodge attacks under pressure.
 
 | | Step | Why |
 | --- | --- | --- |
-| **Now** | Play full runs with the new grapple, wall climb and gold rings | Do you reach for them without being told to? |
+| **Now** | Play full runs with the six-second grapple cooldown | Can you dodge ordinary attacks on foot and save the hook for an escape? |
 | **Next** | Steam invites for co-op, so nobody forwards a port | See [Co-op](#co-op) |
 | **Then** | The polish list under [Milestone 7](#7--polish--next) | What the review asked for that is not built |
 
 ### Settled
 
 - **Movement:** you always run. Hover has its own key, which you can hold or toggle. There is no walk and no zoom.
-- **The grapple is the strongest way in.** A strike finishes small machines and cracks large ones. You hold one, and earn it back with a gun kill or a gold ring. This is a prototype to playtest. Air dashes come back slowly by themselves, and at once from a strike or a wall jump.
+- **Save the grapple for an escape.** The hook needs six seconds to recharge after use. A strike finishes small machines and cracks large ones. Gun kills restore the strike without resetting the timer. Air dashes come back slowly by themselves, and at once from a strike or a wall jump.
 - **Walls can be climbed and jumped off.** Push into a wall in the air to run up it for a moment and over a ledge, or press jump to leave it. This is an experiment to playtest. Machines cannot be kicked. The kick upgrades work from wall jumps and grapple strikes.
-- **Every Space can be turned on the machines.** Hook a gold ring to ring a bell, turn the light, drop a safe or move the walls.
+- **Weapon upgrades come first.** Standard offers reserve two choices for weapons. Quick Step and Padding help with movement and survival. Special grapple points and the Momentum meter are gone.
 - **Weapons:** one gun for the whole run, chosen before it starts. The four are the Carbine, Shotgun, Locator and Blaster.
-- **The loop:** three waves, then one Agent. Waves land in small groups, and each one cleared pays an upgrade.
+- **The loop:** three waves, then one Agent. Groups overlap and approach from several sides. Each wave pays an upgrade.
 - **Small machines matter.** They leave scrap that heals, and an Agent's guards have to fall before it can.
 - **Agents keep their own attacks.** Nobody inherits anything. Each has a few, all readable and dodgeable.
 - **Show, do not tell.** No screen explains what an Agent does.
@@ -91,16 +91,16 @@ Your build grows in two ways. By the time you reach the Landlord, you have about
 | --- | --- | --- |
 | **When** | One at the start, one after each wave, and one or two for each Agent | From an Agent, and from the machines that answer a crate |
 | **How** | The game pauses and you choose one of three | You take it instantly, with no pause or menu |
-| **What** | Changes how you move or aim | A small boost that supports your build. Copies stack. |
+| **What** | Improves your weapon, movement or defense | A small boost that supports your build. Copies stack. |
 
 The first Agent evolves the gun, so most of a run is played with it. Every card shows its whole effect, and a card for something you own shows the old number beside the new one. Hold **Tab** for everything you have.
 
-Neither kind gives a flat damage bonus such as "+10% damage".
+High Caliber adds 10% shot damage per level. Quick Step and Padding give simple alternatives for speed and protection.
 
 [build.gd](godot/run/build.gd) holds every upgrade and piece of salvage. The [README](README.md) lists what each gun can get.
 
-- **23 shared upgrades** in five families: Speed, Tricks, Blasts, Shots and Shock. Most have three levels, and many set each other off.
-- **5 for each gun:** two evolutions, of which you keep one, and three upgrades that mix with the shared ones.
+- **27 shared upgrades** in five families: Speed, Tricks, Blasts, Shots and Shock. Most have three levels, and many set each other off.
+- **6 for each gun:** two evolutions, of which you keep one, and four upgrades that mix with the shared ones.
 - **8 kinds of salvage,** which stack.
 
 ### Contracts
@@ -145,7 +145,7 @@ One player hosts up to three others. Offline play never needs a connection.
 
 Death ends the run. You keep new **options**, never permanent power:
 
-- New upgrades, salvage, weapons and Agents join the pool. Each comes from a feat, such as holding full Momentum. [unlocks.gd](godot/run/unlocks.gd) lists them.
+- New upgrades, salvage, weapons and Agents join the pool. Each comes from a feat, such as reaching 55 m/s. [unlocks.gd](godot/run/unlocks.gd) lists them.
 - Clearing a run unlocks the next Clearance Tier.
 - Every run has a seed. Enter it to play the same run again.
 - Best times and ranks are saved.

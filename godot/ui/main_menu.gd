@@ -7,6 +7,7 @@ const Pause = preload("res://ui/pause.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Unlocks = preload("res://run/unlocks.gd")
 const RunSeed = preload("res://run/run_seed.gd")
+const HumanRun = preload("res://tools/human_run.gd")
 const CoopPage = preload("res://ui/coop_page.gd")
 const Wordmark = preload("res://ui/wordmark.gd")
 const HEADING = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
@@ -38,9 +39,11 @@ var coop_page := CoopPage.new()
 var difficulty := OptionButton.new()
 var starting_weapon := OptionButton.new()
 var seed_code := LineEdit.new()
+var record_for_ai := false
 var unlocks: Unlocks
-# The highest open tier.
-var tier_limit := 5
+# The highest earned tier, even if the Dev setting opens the rest.
+var tier_limit := Pause.DifficultyProfile.MAX_TIER
+var _solo_limit := Pause.DifficultyProfile.MAX_TIER
 var _start := Button.new()
 var _aids := Label.new()
 var _aided := false
@@ -185,6 +188,7 @@ func _build_solo() -> void:
 	for title in Weapon.NAMES:
 		starting_weapon.add_item(title)
 	_solo_field("Enemy difficulty", difficulty)
+	difficulty.item_selected.connect(func(_tier: int) -> void: _note())
 	_solo_field("Starting weapon", starting_weapon)
 	# A long name in the list must not widen the button.
 	for picker: OptionButton in [difficulty, starting_weapon]:
@@ -193,6 +197,8 @@ func _build_solo() -> void:
 	seed_code.max_length = 9
 	seed_code.text_changed.connect(func(_text: String) -> void: _note())
 	_solo_field("Seed", seed_code)
+	if developer_tools():
+		_recording_options()
 	var actions := HBoxContainer.new()
 	_solo.add_child(actions)
 	_start.text = "START RUN"
@@ -210,6 +216,26 @@ func _build_solo() -> void:
 	_aids.hide()
 	_solo.add_child(_aids)
 
+func _recording_options() -> void:
+	var row := HBoxContainer.new()
+	_solo.add_child(row)
+	var toggle := Button.new()
+	toggle.toggle_mode = true
+	toggle.size_flags_horizontal = SIZE_EXPAND_FILL
+	toggle.text = "Record for AI    OFF"
+	toggle.add_theme_color_override("font_pressed_color", Kit.GOLD)
+	toggle.add_theme_color_override("font_hover_pressed_color", Kit.GOLD)
+	toggle.toggled.connect(func(enabled: bool) -> void:
+		record_for_ai = enabled
+		toggle.text = "Record for AI    ON" if enabled else "Record for AI    OFF")
+	row.add_child(toggle)
+	var folder := Button.new()
+	folder.text = "Open folder"
+	folder.pressed.connect(func() -> void:
+		if not HumanRun.open_folder():
+			folder.text = "Folder unavailable")
+	row.add_child(folder)
+
 func _solo_field(caption: String, picker: Control) -> void:
 	var row := HBoxContainer.new()
 	_solo.add_child(row)
@@ -224,19 +250,18 @@ func _solo_field(caption: String, picker: Control) -> void:
 func configure_solo(settings: Pause) -> void:
 	# Share the native-size dropdown, popup and focus styles with Settings.
 	_solo.theme = settings.theme
-	difficulty.select(settings.practice_tier)
+	_solo_limit = settings.solo_limit(tier_limit)
 	_aided = settings.immortal or settings.unlimited or settings.unlimited_hover
 	_lock_choices()
+	difficulty.select(mini(settings.practice_tier, _solo_limit))
 	_note()
 
 # Locked choices stay in the lists, with what opens them.
 func _lock_choices() -> void:
-	var limit := tier_limit
 	for tier in difficulty.item_count:
-		difficulty.set_item_disabled(tier, tier > limit)
-		difficulty.set_item_text(tier, Pause.DifficultyProfile.label(tier) + ("  (clear Tier %d)" % (tier - 1) if tier > limit else ""))
-	if difficulty.selected > limit:
-		difficulty.select(limit)
+		var locked := tier > _solo_limit
+		difficulty.set_item_disabled(tier, locked)
+		difficulty.set_item_text(tier, Pause.DifficultyProfile.label(tier) + ("  (clear Tier %d)" % (tier - 1) if locked else ""))
 	for i in starting_weapon.item_count:
 		var title: String = Weapon.NAMES[i]
 		var open := unlocks == null or unlocks.has_gun(title)
@@ -247,13 +272,16 @@ func _lock_choices() -> void:
 
 func _note() -> void:
 	var typed := seed_code.text.strip_edges() != ""
+	var dev_tier := difficulty.selected > tier_limit
 	if typed and RunSeed.read(seed_code.text).is_empty():
-		_aids.text = "That is not a full seed, so the run will use a random one."
+		_aids.text = "Random seed. Dev difficulty disables records and unlocks." if dev_tier else "That is not a full seed, so the run will use a random one."
+	elif dev_tier:
+		_aids.text = "Dev difficulty. No records or unlocks for this run."
 	elif typed:
-		_aids.text = "Chosen seed. This run will not be saved."
+		_aids.text = "Chosen seed. No personal record for this run."
 	else:
-		_aids.text = "Practice aids on. This run will not be saved."
-	_aids.visible = typed or _aided
+		_aids.text = "Practice aids on. No personal record for this run."
+	_aids.visible = typed or _aided or dev_tier
 
 func _show_solo() -> void:
 	_open()

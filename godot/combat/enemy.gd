@@ -17,6 +17,7 @@ const STAGGER_REST := 1.1
 const PUSH_SPEED := 24.0
 
 signal incoming(victim: Walker, amount: int)
+signal health_lost(amount: int)
 # A hit on a copy of someone else's machine, for its owner to settle.
 signal claimed(kind: String, amount: float, way: Vector3)
 # An Agent crossed half health.
@@ -298,7 +299,10 @@ func damage(amount: int) -> bool:
 		amount = roundi(amount * (CRACK_AGENT if agent else CRACK_DAMAGE))
 	if calls_guards and not enraged:
 		amount = mini(amount, maxi(1, hp - maximum / 2))
+	var before := hp
 	hp = maxi(0, hp - amount)
+	if hp < before:
+		health_lost.emit(before - hp)
 	_damage_log.append(Vector2(elapsed, amount))
 	if hp > 0:
 		if agent and not enraged and hp * 2 <= maximum:

@@ -90,7 +90,6 @@ func step(cmd := Command.new(), look := Vector3.INF) -> void:
 			game.cam.yaw = atan2(-way.x, -way.z)
 			game.cam.pitch = asin(way.y)
 			game.cam.place()
-	game.run.momentum.value = 0.0
 	game.step_local(cmd, DT)
 	await physics_frame
 
@@ -177,10 +176,10 @@ func test_damage_rates() -> void:
 		rates[kind] = (before - target.hp) / 3.0
 		game.menu.unlimited = false
 	print("  damage a second on one target: ", rates)
-	expect(rates[Weapon.Kind.LOCATOR] < rates[Weapon.Kind.CARBINE] * .9, "the Locator is weaker on one target")
+	expect(rates[Weapon.Kind.LOCATOR] < rates[Weapon.Kind.CARBINE], "the Locator is weaker on one target")
 	expect(rates[Weapon.Kind.SHOTGUN] > rates[Weapon.Kind.CARBINE] * 1.4, "the shotgun wins up close")
-	expect(rates[Weapon.Kind.LOCATOR] > rates[Weapon.Kind.CARBINE] * .5, "but still worth firing")
-	expect(rates[Weapon.Kind.BLASTER] < rates[Weapon.Kind.CARBINE] * 1.05, "the Blaster does not beat the carbine on one target")
+	expect(is_equal_approx(rates[Weapon.Kind.LOCATOR], 240.0), "the Locator deals 240 body damage per second")
+	expect(rates[Weapon.Kind.BLASTER] < rates[Weapon.Kind.CARBINE] * .8, "the Blaster gives up single-target damage for splash")
 	finished += 1
 
 func hits_at(offset: float, distance: float, kind := Weapon.Kind.LOCATOR) -> float:
@@ -197,13 +196,15 @@ func hits_at(offset: float, distance: float, kind := Weapon.Kind.LOCATOR) -> flo
 	return float(struck) / (game.weapon.shots - before)
 
 func test_seeking() -> void:
-	var near_line: float = await hits_at(6.0, 25.0)
-	var carbine: float = await hits_at(6.0, 25.0, Weapon.Kind.CARBINE)
+	var near_line: float = await hits_at(3.0, 25.0)
+	var carbine: float = await hits_at(3.0, 25.0, Weapon.Kind.CARBINE)
+	var loose: float = await hits_at(5.0, 25.0)
 	var wide: float = await hits_at(15.0, 25.0)
 	var close: float = await hits_at(38.0, 6.0)
-	print("  dart hits: %.0f%% at 6 degrees off, %.0f%% at 15 degrees, %.0f%% at 38 degrees up close" % [near_line * 100, wide * 100, close * 100])
+	print("  dart hits: %.0f%% at 3 degrees off, %.0f%% at 5 degrees, %.0f%% at 15 degrees, %.0f%% at 38 degrees up close" % [near_line * 100, loose * 100, wide * 100, close * 100])
 	expect(near_line > .85, "darts curve into a target near the sight")
 	expect(carbine == 0.0, "the same aim misses with the carbine")
+	expect(loose > .5, "the wider cone picks up a target five degrees off")
 	expect(wide == 0.0 and close == 0.0, "aim still matters")
 	finished += 1
 
@@ -217,7 +218,7 @@ func tally() -> Dictionary[Target, int]:
 func test_crowd() -> void:
 	await arm(Weapon.Kind.LOCATOR)
 	for i in 5:
-		pin("SKITTERER", STAND + Vector3((i - 2) * 3.0, 0, -24)).hp = 100000
+		pin("SKITTERER", STAND + Vector3((i - 2) * 1.6, 0, -24)).hp = 100000
 	await shoot(STAND + Vector3(0, 1, -24), 1.5)
 	await wait(.8)
 	var still := tally()
@@ -227,12 +228,12 @@ func test_crowd() -> void:
 	for i in 180:
 		var cmd := Command.new()
 		cmd.fire = true
-		await step(cmd, STAND + Vector3(lerpf(-7.0, 7.0, i / 179.0), 3.5, -24))
+		await step(cmd, STAND + Vector3(lerpf(-5.0, 5.0, i / 179.0), 2.0, -24))
 	await wait(.8)
 	var swept := tally()
 	print("  darts on each machine: %s held on one, %s in a sweep" % [still.values(), swept.values()])
-	expect(still.size() >= 3 and still.size() <= 5, "a held burst spills over to the neighbors")
-	expect(still.values().max() * 3 >= held, "but favors the one in the sights")
+	expect(still.size() >= 2, "a held burst can spill over to a neighbor")
+	expect(still.get(game.enemies[2], 0) * 2 >= held, "at least half the burst stays on the target in the sights")
 	expect(swept.size() == 5, "a sweep reaches the whole crowd")
 	# A sleeping Agent is left alone unless the player aims at it.
 	await arm(Weapon.Kind.LOCATOR)
@@ -255,8 +256,8 @@ func test_blast() -> void:
 	await wait(.8)
 	expect(landed.size() == 1, "one orb, one blast")
 	print("  blast damage: %d direct, %d at 4 m, %d at 11 m" % [1000 - close.hp, 1000 - side.hp, 1000 - far.hp])
-	expect(close.hp <= 880, "full damage at the center")
-	expect(side.hp < 1000 and side.hp > close.hp, "less towards the edge")
+	expect(close.hp == 890, "110 damage on a direct body hit")
+	expect(side.hp < 1000 and side.hp > 930, "a Skitterer at 4 m survives the splash")
 	expect(far.hp == 1000, "nothing outside it")
 	# A near miss in the open air still goes off beside the machine.
 	await arm(Weapon.Kind.BLASTER)
@@ -337,7 +338,7 @@ func test_flight() -> void:
 	game.rounds.launch(shot, Vector3.FORWARD)
 	game.weapon.reset(Weapon.Kind.CARBINE)
 	await wait(1.2)
-	expect(10000 - target.hp == 240, "an orb keeps the bonus it left with (%d)" % (10000 - target.hp))
+	expect(10000 - target.hp == 220, "an orb keeps the bonus it left with (%d)" % (10000 - target.hp))
 	# A target removed in flight, then a restart, leave nothing behind.
 	await arm(Weapon.Kind.LOCATOR)
 	var gone := pin("STRIDER", STAND + Vector3(0, 0, -40))
@@ -354,7 +355,7 @@ func test_kills() -> void:
 	for kind: Weapon.Kind in [Weapon.Kind.LOCATOR, Weapon.Kind.BLASTER]:
 		await arm(kind)
 		for i in 3:
-			pin("SKITTERER", STAND + Vector3((i - 1) * 2.5, 0, -18))
+			pin("SKITTERER", STAND + Vector3((i - 1) * 1.4, 0, -18))
 		var before := game.run.shots_hit
 		await shoot(STAND + Vector3(0, .6, -18), 2.6)
 		await wait(.8)

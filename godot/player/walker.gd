@@ -25,11 +25,14 @@ var entity_id := 0
 var health := 100
 var max_health := 100
 var protection := 0.0
-# Temporary health from a run build. It absorbs damage before health does.
-var shield := 0
+# Temporary plating takes hits first. Exit Plan lasts until spent.
+var plating := 0
+var plating_left := 0.0
+var exit_shield := 0
+var shield: int:
+	get: return plating + exit_shield
 # Seconds left of being spotted. Enemies aim better until it runs out.
 var spotted := 0.0
-var shield_left := 0.0
 var hook := Grapple.new()
 var sprinting := false
 var dash_started := false
@@ -124,9 +127,12 @@ func _ready() -> void:
 func take_damage(amount: int, protection_duration := 0.45) -> bool:
 	if protection > 0 or health <= 0:
 		return false
-	var absorbed := mini(shield, amount)
-	shield -= absorbed
-	health = maxi(0, health - (amount - absorbed))
+	var blocked := mini(plating, amount)
+	plating -= blocked
+	amount -= blocked
+	blocked = mini(exit_shield, amount)
+	exit_shield -= blocked
+	health = maxi(0, health - (amount - blocked))
 	protection = protection_duration
 	return true
 
@@ -180,9 +186,10 @@ func reset() -> void:
 	_dash_rest = 0.0
 	dash_ready = true
 	spare_dashes = extra_dashes
-	shield = 0
+	plating = 0
+	exit_shield = 0
 	spotted = 0.0
-	shield_left = 0.0
+	plating_left = 0.0
 	dash_started = false
 	sprinting = false
 	dash_time = 0.0

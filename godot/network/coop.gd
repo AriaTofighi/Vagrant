@@ -24,7 +24,7 @@ const Weapon = preload("res://combat/weapon.gd")
 const Barrier = preload("res://combat/barrier.gd")
 
 # Raise this whenever a message changes. Both sides have to match.
-const VERSION := 3
+const VERSION := 4
 const PORT := 27641
 const FRAME_STEPS := 6
 const STATE_STEPS := 4
@@ -234,11 +234,6 @@ func open_run(number: int, value: int, pool: int, level: int, everyone: Array) -
 		hunt.enemy_defeated.connect(_enemy_down)
 		hunt.beacon.connect(func(id: String, at: Vector3, seconds: float) -> void: _note(["beacon", id, at, seconds]))
 		hunt.cache_opened.connect(func(cache) -> void: _note(["cache", hunt.districts.caches.find(cache)]))
-		hunt.pulled.connect(func(index: int) -> void:
-			if guest():
-				_claims.append(["pull", index])
-			else:
-				_note(["pull", index, multiplayer.get_unique_id()]))
 		hunt.caught.connect(func() -> void:
 			if guest():
 				_claims.append(["caught"]))
@@ -526,9 +521,10 @@ func gunfire(kind: int, ends: PackedVector3Array) -> void:
 	friends[id].firing = 0.25
 	model.fire(true)
 	var from := model.muzzle()
-	for i in ends.size():
-		game.fx.trace(from, ends[i], game.cam.global_position, 0.0, 40 + number_of(id) * 8 + i, kind == Weapon.Kind.SHOTGUN)
-	game.fx.audio.spatial(["carbine", "shotgun", "locator", "blaster"][clampi(kind, 0, 3)], from, -13, &"Weapons")
+	var gun := clampi(kind, 0, 3) as Weapon.Kind
+	for end in ends:
+		game.rounds.bullets.copy(from, end, gun)
+	game.fx.audio.spatial(["carbine", "shotgun", "locator", "blaster"][gun], from, -13, &"Weapons")
 
 # A machine touched someone else's character, so tell their game.
 func pass_on(body: StandIn, amount: int, source: String) -> void:
@@ -690,7 +686,6 @@ func _replay(event: Array) -> void:
 			var cache = hunt.districts.caches[event[1]]
 			cache.open()
 			hunt.cache_opened.emit(cache)
-		"pull": hunt.pull_ring(event[1], game.fx)
 		"walls":
 			for i in mini(event[1].size(), hunt.districts.barriers.size()):
 				var block: Barrier = hunt.districts.barriers[i]
@@ -765,7 +760,4 @@ func claim(epoch: int, list: Array) -> void:
 				var enemy := _machine(each[1])
 				if enemy and enemy.hp > 0:
 					enemy.crack(clampf(float(each[2]), 0.0, Enemy.CRACK_TIME))
-			"pull":
-				if hunt.pull_ring(int(each[1]), game.fx, id):
-					_note(["pull", int(each[1]), id])
 			"caught": hunt._send(["SKITTERER"], 3)

@@ -217,6 +217,8 @@ func _fight() -> void:
 			continue
 		checked += 1
 		expect(here.archetype == there.archetype and here.maximum == there.maximum and here.cargo == there.cargo, "%s is the same machine" % here.archetype)
+		if here.archetype == "SKITTERER":
+			expect(here.maximum == 57, "two players add 25% health to a first-Space Tier 0 Skitterer")
 		expect(here.position.distance_to(there.position) < 3.0, "%s stands in the same place (%.1f m off)" % [here.archetype, here.position.distance_to(there.position)])
 	expect(checked > 4, "enough machines to compare")
 	print("   moving parts on the host: %d" % (size / maxi(1, frames)))
@@ -383,13 +385,6 @@ func _world() -> void:
 	await wait(0.2)
 	expect(not here[0].standing() and not there[0].standing(), "and break it for everyone")
 	expect(not there[1].standing(), "and so can the host")
-	# A gold ring works for whoever catches it, once, in every game.
-	for turn in 2:
-		var bells: Array = worlds[turn].wave_spawner.districts.pulls
-		worlds[turn].wave_spawner.catch_ring(bells[turn].arch, worlds[turn].fx)
-		await wait(0.25)
-		for world in worlds:
-			expect(not world.wave_spawner.districts.pulls[turn].charged, "%s's bell rings for everyone" % ["the host", "a guest"][turn])
 	var large: Enemy = host._spawn_wave_enemy("WARDEN", Vector3(20, 0.1, -20))
 	host.wave_spawner.live_enemies.append(large)
 	await wait(0.3)

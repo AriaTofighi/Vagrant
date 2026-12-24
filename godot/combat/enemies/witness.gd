@@ -7,7 +7,7 @@ const SIZE := 1.75
 const SCATTER_WINDUP := 0.55
 const SCATTER_REST := 3.4
 const SCATTER_RANGE := 58.0
-const DECOY_DELAY := 0.34
+const DECOY_DELAY := 0.50
 const DECOY_DAMAGE := 24
 
 var decoy_at := Vector3.ZERO
@@ -18,6 +18,7 @@ var _scatter_left := -1.0
 var _scatter_rest := 0.0
 var _decoy: Node3D
 var _decoy_laser: MeshInstance3D
+var _decoy_paint: StandardMaterial3D
 
 func _build() -> void:
 	super()
@@ -38,6 +39,8 @@ func _build() -> void:
 	_decoy.hide()
 	_decoy_laser = Kit.rod(self, Kit.CORAL, 2.4)
 	_decoy_laser.top_level = true
+	_decoy_paint = Kit.material(Kit.CORAL, 2.4).duplicate() as StandardMaterial3D
+	_decoy_laser.material_override = _decoy_paint
 
 func _reset_state() -> void:
 	super()
@@ -127,12 +130,13 @@ func _aim_decoy(dt: float, victim: Walker, fired: bool, fx: Effects) -> void:
 		return
 	if fired and _decoy_left < 0.0:
 		_decoy_left = DECOY_DELAY
-	if _decoy_left < 0.0 or _decoy_left > FREEZE:
+	var frozen := _decoy_left >= 0.0 and _decoy_left <= FOLLOWUP_FREEZE
+	if not frozen:
 		decoy_dir = _turned(decoy_dir, decoy_at.direction_to(victim.chest()), difficulty.kestrel_turn_deg * dt)
 	var level := decoy_dir.slide(Vector3.UP)
 	_decoy.global_basis = Basis(Vector3.UP, atan2(-level.x, -level.z)).scaled(Vector3.ONE * SIZE)
 	var hit := Kit.ray(get_world_3d().direct_space_state, decoy_at, decoy_at + decoy_dir * RANGE, 1)
-	Kit.span(_decoy_laser, decoy_at, hit.get("position", decoy_at + decoy_dir * RANGE), 0.07)
+	_paint_line(_decoy_laser, _decoy_paint, decoy_at, hit.get("position", decoy_at + decoy_dir * RANGE), 0.07, 2.4, frozen)
 	if _decoy_left < 0.0:
 		return
 	_decoy_left -= dt

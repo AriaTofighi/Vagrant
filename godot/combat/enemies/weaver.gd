@@ -1,8 +1,8 @@
 extends "res://combat/enemy.gd"
 
 # Hovering projectile-pattern caster. Orbits 16-32 m out at mid-altitude and
-# fires bright, readable Coral orb patterns (5-orb fans, 3-orb streams, and
-# 6-orb rings) into the shared Volley pool without consuming elite tokens.
+# fires fans with alternating gaps, aimed streams and rings. The shared
+# Volley pool handles contact and near misses.
 enum State { DRIFT, CHARGE, FIRE, COOLDOWN }
 
 const LOW_ALTITUDE := 5.0
@@ -15,8 +15,8 @@ const FEELER := 4.0
 const INSET := 5.0
 const CHARGE_TIME := 0.72
 const CHARGE_MIN := 0.50
-const COOLDOWN_TIME := 2.20
-const STREAM_COUNT := 3
+const COOLDOWN_TIME := 1.75
+const STREAM_COUNT := 4
 const STREAM_GAP := 0.18
 const FAN_SPEED := 16.5
 const STREAM_SPEED := 20.5
@@ -108,7 +108,7 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 		State.DRIFT, State.COOLDOWN:
 			if _drift_timer <= 0.0 or global_position.distance_to(goal) < 3.0:
 				_pick_goal(victim)
-			_fly(dt, goal, CRUISE_SPEED)
+			_fly(dt, goal, CRUISE_SPEED * difficulty.move_scale)
 			if state == State.COOLDOWN and cooldown <= 0.0:
 				state = State.DRIFT
 			if state == State.DRIFT and cooldown <= 0.0 and cover_line_clear(global_position, victim.chest()):
@@ -154,22 +154,32 @@ func _begin_fire(victim: Walker, fx: Effects) -> void:
 	var origin := global_position + facing * 0.8
 	var aim := origin.direction_to(victim.chest())
 	var dmg := scaled_damage(BOLT_DAMAGE)
-	var use_ring := (_pattern % 3 == 2) and (difficulty.tier >= 2 or _pattern > 0)
-	if use_ring:
-		volley_pool.launch_ring(origin, aim, 6, deg_to_rad(13.0), RING_SPEED, dmg)
-		if fx:
-			fx.audio.spatial("shot", origin, -11, &"Enemies", 0.92)
-		_shots_left = 0
-	elif _pattern % 3 == 0:
-		# Horizontal 5-orb fan — slide, jump, or grapple cleanly through or over it!
-		volley_pool.launch_fan(origin, aim, 5, deg_to_rad(46.0), FAN_SPEED, dmg)
-		if fx:
-			fx.audio.spatial("shot", origin, -11, &"Enemies", 1.15)
-		_shots_left = 0
-	else:
-		# 3-orb aimed stream with slight lead.
-		_shots_left = STREAM_COUNT
-		_stream_cd = 0.0
+	match _pattern % 4:
+		0, 2:
+			# Leave one lane open beside the center shot. At the target,
+			# the two bolts around the gap are at least 3.2 m apart.
+			var side := aim.cross(Vector3.UP).normalized()
+			if side.is_zero_approx():
+				side = Vector3.RIGHT
+			var gap := 1 if entity_id % 2 == 0 else -1
+			if _pattern % 4 == 2:
+				gap = -gap
+			var spacing := clampf(origin.distance_to(victim.chest()) * 0.085, 1.6, 2.4)
+			for lane in range(-3, 4):
+				if lane != gap:
+					var at := victim.chest() + side * lane * spacing
+					volley_pool.fire_bolt(origin, origin.direction_to(at) * FAN_SPEED, dmg, 0.44)
+			if fx:
+				fx.audio.spatial("shot", origin, -11, &"Enemies", 1.15)
+			_shots_left = 0
+		1:
+			_shots_left = STREAM_COUNT
+			_stream_cd = 0.0
+		3:
+			volley_pool.launch_ring(origin, aim, 8, deg_to_rad(13.0), RING_SPEED, dmg)
+			if fx:
+				fx.audio.spatial("shot", origin, -11, &"Enemies", 0.92)
+			_shots_left = 0
 	_pattern += 1
 
 func _fire_stream_shot(victim: Walker, fx: Effects) -> void:
@@ -177,8 +187,12 @@ func _fire_stream_shot(victim: Walker, fx: Effects) -> void:
 		return
 	var origin := global_position + facing * 0.8
 	var dist := origin.distance_to(victim.chest())
-	var lead_t := clampf(dist / STREAM_SPEED * 0.35, 0.05, 0.40)
-	var target := victim.chest() + victim.velocity.slide(Vector3.UP) * lead_t
+	# Alternate direct and leading shots. Continuing down one lane is risky,
+	# but the lead is capped so a turn or a dash can still beat the stream.
+	var target := victim.chest()
+	if _shots_left % 2 == 1:
+		var lead_t := minf(dist / STREAM_SPEED, 0.60 * difficulty.move_scale)
+		target += victim.velocity.slide(Vector3.UP).limit_length(16.0) * lead_t
 	var aim := origin.direction_to(target)
 	volley_pool.fire_bolt(origin, aim * STREAM_SPEED, scaled_damage(BOLT_DAMAGE), 0.44, 4.2)
 	if fx:

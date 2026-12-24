@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Catalogue = preload("res://run/catalogue.gd")
 const Kit = preload("res://art/kit.gd")
 const Setup = preload("res://tuning/setup.gd")
 const Command = preload("res://player/command.gd")
@@ -28,20 +29,22 @@ const CARBINE_FULL_RANGE := 38.0
 const CARBINE_FAR_RANGE := 72.0
 const CARBINE_FAR_SCALE := .40
 # The Locator trades damage for darts that steer themselves. See combat/rounds.gd.
-const LOCATOR_DAMAGE := 18.0
+const LOCATOR_DAMAGE := 20.0
+const LOCATOR_SPEED := 95.0
 const LOCATOR_RATE := 12.0
 const LOCATOR_FULL_RANGE := 40.0
 const LOCATOR_FAR_RANGE := 70.0
 const FAR_LOCATOR := .40
 # The Blaster hits everything near the burst, down to this share at the edge.
-const BLASTER_DAMAGE := 120.0
+const BLASTER_DAMAGE := 110.0
+const BLASTER_SPEED := 85.0
 const BLASTER_CYCLE := .62
-const BLAST_RADIUS := 5.5
-const BLAST_EDGE := .45
+const BLAST_RADIUS := 5.0
+const BLAST_EDGE := .30
 # What an evolution turns a gun into. Each belongs to one gun.
 enum Form { NONE, RAIL, RUNAWAY, SLUG, DOUBLE, SWARM, PARTY_LINE, SINKHOLE, BREAK_CLAUSE }
-const SLUG_DAMAGE := 250
-const SLUG_REACH := 3.0
+const SLUG_DAMAGE := Catalogue.DATA["final_demand"].stats.damage[0]
+const SLUG_REACH := Catalogue.DATA["final_demand"].stats.range_m[0] / FULL_RANGE
 const MAX_PIERCED := 8
 const CAPACITY: Array[int] = [30, 8, 40, 8]
 const MAG_TIME := 1.25
@@ -80,19 +83,29 @@ class Shot:
 	var impacts: Array[Impact] = []
 	var hits: Dictionary[Target, Damage] = {}
 	var kind := Kind.CARBINE
-	# A launched shot has not hit anything yet. It keeps the bonuses it left with.
-	var launched := false
+	# Every shot takes time to arrive. It keeps the bonuses it left with.
 	var number := 0
+	var base := 0.0
 	var scale := 1.0
+	var reach := 1.0
+	var fades := false # Loitering's carbine falloff.
+	# Where the shooter's eyes were, and where the sight line starts beside them.
+	var eye := Vector3.ZERO
+	var sight := Vector3.ZERO
+	# Part of this shot has already hit an enemy. Count it once.
+	var follow_up := false
 	var weak_multiplier := 1.0
 	var front_multiplier := 1.0
 	var heading := Vector3.ZERO
 	var form := Form.NONE
 	# How much bigger a blast gets at the end of a long flight.
 	var growth := 0.0
+	var turn_scale := 1.0
+	var blast_scale := 1.0
 	# A trick loaded this shot, or it goes off when it hits.
 	var hot := false
 	var explosive := false
+	var last_call := false
 
 	func add(impact: Impact, amount: float) -> void:
 		if not hits.has(impact.victim):
@@ -100,6 +113,37 @@ class Shot:
 		impact.damage = amount
 		hits[impact.victim].counts[impact.zone] += 1
 		hits[impact.victim].raw += amount
+
+	# A fresh record for what arrives, with the bonuses of the shot that left.
+	func landing() -> Shot:
+		var shot := Shot.new()
+		for property: String in ["shooter_id", "sequence", "kind", "number", "base", "scale", "reach", "fades",
+				"weak_multiplier", "front_multiplier", "heading", "form", "growth", "turn_scale", "blast_scale", "hot", "explosive", "last_call", "eye", "sight"]:
+			shot.set(property, get(property))
+		return shot
+
+	# Settle one bullet or pellet.
+	func strike(impact: Impact) -> void:
+		impacts.append(impact)
+		if not impact.victim:
+			return
+		var amount := base
+		var distance := eye.distance_to(impact.point)
+		if kind == Kind.SHOTGUN:
+			var far := reach * (SLUG_REACH if form == Form.SLUG else 1.0)
+			amount = (SLUG_DAMAGE if form == Form.SLUG else PELLET_DAMAGE) \
+				* lerpf(1.0, FAR_SCALE, smoothstep(FULL_RANGE * far, FAR_RANGE * far, distance))
+		elif fades:
+			amount *= lerpf(1.0, CARBINE_FAR_SCALE, smoothstep(CARBINE_FULL_RANGE, CARBINE_FAR_RANGE, distance))
+		amount *= scale
+		match impact.zone:
+			Zone.CORE:
+				amount *= weak_multiplier
+				if kind == Kind.CARBINE:
+					amount *= CARBINE_PRECISION
+			Zone.ARMOR:
+				amount *= front_multiplier
+		add(impact, amount)
 
 var kind := Kind.CARBINE
 var action := Action.READY
@@ -196,17 +240,17 @@ func set_form(next := Form.NONE) -> void:
 	cost = 1
 	match form:
 		Form.RAIL:
-			cadence = 3.6
-			power = 4.0
+			cadence = Catalogue.value("rail_order", "cadence")
+			power = Catalogue.value("rail_order", "power")
 			cost = 3
 		Form.DOUBLE:
-			cadence = 1.25
-			power = 2.1
+			cadence = Catalogue.value("both_barrels", "cadence")
+			power = Catalogue.value("both_barrels", "power")
 			cost = 2
-		Form.SWARM: power = 1.5
+		Form.SWARM: power = 1.0 + Catalogue.value("swarm", "damage_pct") / 100.0
 		Form.SINKHOLE:
-			cadence = 1.3
-			power = 1.7
+			cadence = Catalogue.value("sinkhole", "cadence")
+			power = Catalogue.value("sinkhole", "power")
 
 # Put rounds back without touching a reload in progress.
 func refund(count: int) -> void:
@@ -375,12 +419,15 @@ static func target_of(hit: Dictionary) -> Target:
 		object = object.get_parent()
 	return object as Target
 
+# Start the cone where the center ray crosses the plane through the eyes.
+# Pulling the camera back must not widen a close shot or shorten its range.
+static func sight_start(eye: Vector3, view: Transform3D) -> Vector3:
+	return view.origin - view.basis.z * maxf(0.0, (view.origin - eye).dot(view.basis.z))
+
+# What lies under one line of sight now. Bullets fly down the same line.
 func trace(space: PhysicsDirectSpaceState3D, eye: Vector3, view: Transform3D, offset: Vector2) -> Impact:
-	# Start the cone where the center ray crosses the plane through the eyes.
-	# Pulling the camera back must not widen a close shot or shorten its range.
 	var direction := view.basis * Vector3(offset.x, offset.y, -1.0)
-	var depth := maxf(0.0, (view.origin - eye).dot(view.basis.z))
-	var start := view.origin - view.basis.z * depth
+	var start := sight_start(eye, view)
 	var end := start + direction.normalized() * SHOT_RANGE
 	var hit := Kit.ray(space, start, end, MASK)
 	var impact := Impact.new()
@@ -403,61 +450,28 @@ func trace(space: PhysicsDirectSpaceState3D, eye: Vector3, view: Transform3D, of
 		impact.zone = impact.victim.hit_zone(hit, eye) as Zone
 	return impact
 
-func record(shot: Shot, impact: Impact, eye: Vector3, tune: Setup) -> void:
-	shot.impacts.append(impact)
-	if not impact.victim:
-		return
-	if not shot.hits.has(impact.victim):
-		shot.hits[impact.victim] = Damage.new()
-	var total := shot.hits[impact.victim]
-	impact.damage = tune.damage
-	if kind == Kind.SHOTGUN:
-		var far := reach * (SLUG_REACH if form == Form.SLUG else 1.0)
-		var falloff := smoothstep(FULL_RANGE * far, FAR_RANGE * far, eye.distance_to(impact.point))
-		impact.damage = (SLUG_DAMAGE if form == Form.SLUG else PELLET_DAMAGE) * lerpf(1.0, FAR_SCALE, falloff)
-	elif carbine_falloff:
-		var falloff := smoothstep(CARBINE_FULL_RANGE, CARBINE_FAR_RANGE, eye.distance_to(impact.point))
-		impact.damage *= lerpf(1.0, CARBINE_FAR_SCALE, falloff)
-	impact.damage *= damage_scale
-	match impact.zone:
-		Zone.CORE:
-			impact.damage *= tune.weak_multiplier
-			if kind == Kind.CARBINE:
-				impact.damage *= CARBINE_PRECISION
-		Zone.ARMOR:
-			impact.damage *= tune.front_multiplier
-	total.counts[impact.zone] += 1
-	total.raw += impact.damage
-
-func spread(shot: Shot, eye: Vector3, view: Transform3D, space: PhysicsDirectSpaceState3D, tune: Setup) -> void:
+func spread(shot: Shot, eye: Vector3, view: Transform3D, space: PhysicsDirectSpaceState3D) -> void:
 	for ring: int in [1, 2]:
 		var count := ring * 4
 		for i in count:
 			var angle := TAU * i / count + (PI / 8.0 if ring == 2 else 0.0)
 			var offset := Vector2.from_angle(angle) * SPREAD * choke * ring * 0.5
-			record(shot, trace(space, eye, view, offset), eye, tune)
+			shot.impacts.append(trace(space, eye, view, offset))
 
-# Carry a shot on through everything behind the first machine it hit.
-func pierce(shot: Shot, eye: Vector3, view: Transform3D, space: PhysicsDirectSpaceState3D, tune: Setup) -> void:
-	var last := shot.impacts[0]
-	var ahead := -view.basis.z
-	var passed: Array[RID] = []
-	while last.victim and last.victim.collision_layer & COVER == 0 and shot.impacts.size() < MAX_PIERCED:
-		passed.append(last.victim.get_rid())
-		for part: CollisionObject3D in last.victim.find_children("*", "CollisionObject3D", true, false):
-			passed.append(part.get_rid())
-		var query := PhysicsRayQueryParameters3D.create(last.point, last.point + ahead * SHOT_RANGE, MASK, passed)
-		query.collide_with_areas = true
-		var hit := space.intersect_ray(query)
-		var next := Impact.new()
-		next.hit = not hit.is_empty()
-		next.point = hit.get("position", last.point + ahead * SHOT_RANGE)
-		next.normal = hit.get("normal", Vector3.ZERO)
-		next.victim = target_of(hit)
-		if next.victim:
-			next.zone = next.victim.hit_zone(hit, eye) as Zone
-		record(shot, next, eye, tune)
-		last = next
+# A shot carrying this gun's current damage and bonuses.
+func load_shot(tune: Setup) -> Shot:
+	var shot := Shot.new()
+	shot.kind = kind
+	shot.form = form
+	shot.number = shots
+	shot.base = tune.damage
+	shot.scale = damage_scale
+	shot.reach = reach
+	shot.fades = carbine_falloff and kind == Kind.CARBINE
+	shot.growth = growth
+	shot.weak_multiplier = tune.weak_multiplier
+	shot.front_multiplier = tune.front_multiplier
+	return shot
 
 func apply_damage(shot: Shot) -> void:
 	if shot.hits.is_empty():
@@ -510,29 +524,18 @@ func tick(dt: float, cmd: Command, shooter_id: int, eye: Vector3, view: Transfor
 		action = Action.CYCLING
 		_needs_chamber = ammo == 0
 	shots += 1
-	var shot := Shot.new()
+	var shot := load_shot(tune)
 	shot.shooter_id = shooter_id
 	shot.sequence = cmd.sequence
-	shot.kind = kind
-	shot.number = shots
-	shot.scale = damage_scale
 	shot.heading = -view.basis.z
-	shot.form = form
-	shot.growth = growth
-	shot.launched = kind == Kind.LOCATOR or kind == Kind.BLASTER
-	if shot.launched:
-		shot.weak_multiplier = tune.weak_multiplier
-		shot.front_multiplier = tune.front_multiplier
-		shot.impacts.append(center)
-	else:
-		record(shot, center, eye, tune)
-		if form == Form.RAIL:
-			pierce(shot, eye, view, space, tune)
+	shot.eye = eye
+	shot.sight = sight_start(eye, view)
+	shot.impacts.append(center)
 	if obstructed:
 		mismatches += 1
 	if kind == Kind.SHOTGUN and form != Form.SLUG:
-		spread(shot, eye, view, space, tune)
-	# A close center hit must not move the other tracers away from the barrel.
+		spread(shot, eye, view, space)
+	# A close center hit must not move the other pellets away from the barrel.
 	var clear_path := Kit.ray(space, eye, muzzle, MASK).is_empty()
 	for impact in shot.impacts:
 		var travel := impact.point - muzzle

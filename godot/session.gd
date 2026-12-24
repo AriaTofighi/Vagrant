@@ -129,6 +129,8 @@ func _process(_delta: float) -> void:
 		play.menu.back_to_display()
 
 func _exit_tree() -> void:
+	if is_instance_valid(play):
+		play.training.finish(play, "quit")
 	# A detached game is not freed with its parent if the user quits mid-run.
 	if run:
 		run.measure(false)

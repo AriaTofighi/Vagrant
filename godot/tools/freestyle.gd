@@ -26,6 +26,7 @@ var frames := PackedInt64Array()
 var last_frame := 0
 var input_done := false
 var shot := {}
+var hits: Array[Dictionary] = []
 var encounter_start := -1
 var encounter_end := -1
 var combat := {"dashes": 0, "grapples": 0, "lateral_ticks": 0, "weapons": {}}
@@ -123,7 +124,10 @@ func begin() -> void:
 	warden = game.enemies[0]
 	warden.defeated.connect(func() -> void: game.menu.enemy_attacks = false)
 	game.apply_settings()
+	# This isolated recording and replay route measures consecutive catches.
+	game.tune.hook_cooldown = 0.0
 	game.shot_fired.connect(on_shot)
+	game.rounds.landed.connect(on_landed)
 	header.encounter = warden.archetype
 	header.setup = settings(game.tune)
 	header.motion = settings(game.motion)
@@ -187,21 +191,32 @@ func command_at(tick: int) -> Command:
 
 func on_shot(event: Weapon.Shot) -> void:
 	var blocked := 0
+	for impact in event.impacts:
+		if impact.aimed_at and not impact.victim:
+			blocked += 1
+	shot = {"weapon": event.kind, "sequence": event.sequence, "pellets": event.impacts.size(),
+		"blocked_pellets": blocked, "center_blocked": event.impacts[0].aimed_at != null and event.impacts[0].victim == null}
+
+# Shots land some ticks after they leave.
+func on_landed(event: Weapon.Shot, _at: Vector3) -> void:
 	var damage := {}
 	var counts := {}
 	var applied := {}
 	for target in event.hits:
 		applied[str(target.entity_id)] = event.hits[target].amount
 	for impact in event.impacts:
-		if impact.aimed_at and not impact.victim:
-			blocked += 1
 		if impact.victim:
 			var zone := "%d/%s" % [impact.victim.entity_id, Weapon.ZONE_NAMES[impact.zone]]
 			counts[zone] = counts.get(zone, 0) + 1
 			damage[zone] = damage.get(zone, 0) + impact.damage
-	shot = {"weapon": game.weapon.kind, "sequence": event.sequence, "damage": damage,
-		"counts": counts, "applied": applied, "pellets": event.impacts.size(),
-		"blocked_pellets": blocked, "center_blocked": event.impacts[0].aimed_at != null and event.impacts[0].victim == null}
+	hits.append({"weapon": event.kind, "sequence": event.sequence, "damage": damage, "counts": counts, "applied": applied})
+
+func weapon_stats(kind: int) -> Dictionary:
+	var name: String = Weapon.Kind.keys()[kind]
+	if not combat.weapons.has(name):
+		combat.weapons[name] = {"shots": 0, "hits": 0, "pellets": 0, "pellet_hits": 0,
+			"applied": 0, "damage": {}, "counts": {}}
+	return combat.weapons[name]
 
 func record_combat(tick: int) -> void:
 	var enemy := warden
@@ -218,25 +233,22 @@ func record_combat(tick: int) -> void:
 	var toward := (enemy.position - body.position).slide(Vector3.UP).normalized()
 	if absf(body.velocity.dot(toward.cross(Vector3.UP))) >= 3.0:
 		combat.lateral_ticks += 1
-	if shot.is_empty():
-		return
-	var name: String = Weapon.Kind.keys()[shot.weapon]
-	if not combat.weapons.has(name):
-		combat.weapons[name] = {"shots": 0, "hits": 0, "pellets": 0, "pellet_hits": 0,
-			"applied": 0, "damage": {}, "counts": {}}
-	var stats: Dictionary = combat.weapons[name]
-	stats.shots += 1
-	stats.pellets += shot.pellets
+	if not shot.is_empty():
+		var fired := weapon_stats(shot.weapon)
+		fired.shots += 1
+		fired.pellets += shot.pellets
 	var id := str(enemy.entity_id)
-	if not shot.applied.has(id):
-		return
-	stats.hits += 1
-	stats.applied += shot.applied[id]
-	for zone: String in Weapon.ZONE_NAMES:
-		var key := id + "/" + zone
-		stats.pellet_hits += shot.counts.get(key, 0)
-		stats.counts[zone] = stats.counts.get(zone, 0) + shot.counts.get(key, 0)
-		stats.damage[zone] = stats.damage.get(zone, 0.0) + shot.damage.get(key, 0.0)
+	for hit in hits:
+		if not hit.applied.has(id):
+			continue
+		var stats := weapon_stats(hit.weapon)
+		stats.hits += 1
+		stats.applied += hit.applied[id]
+		for zone: String in Weapon.ZONE_NAMES:
+			var key := id + "/" + zone
+			stats.pellet_hits += hit.counts.get(key, 0)
+			stats.counts[zone] = stats.counts.get(zone, 0) + hit.counts.get(key, 0)
+			stats.damage[zone] = stats.damage.get(zone, 0.0) + hit.damage.get(key, 0.0)
 
 func _physics_process(dt: float) -> bool:
 	if not game:
@@ -248,6 +260,7 @@ func _physics_process(dt: float) -> bool:
 	var entry_mount := body.cable_mount()
 	var cmd := command_at(tick)
 	shot = {}
+	hits.clear()
 	var start := Time.get_ticks_usec()
 	game.step_local(cmd, dt)
 	var elapsed := Time.get_ticks_usec() - start
@@ -318,6 +331,8 @@ func _physics_process(dt: float) -> bool:
 			if loaded_in_air and passed_in_air and not airborne_arches.has(current.arch_z):
 				airborne_arches.append(current.arch_z)
 				crossed_three = crossed_three or airborne_arches.size() == Route.ARCHES.size()
+	if not hits.is_empty():
+		sample.hits = hits.duplicate()
 	if not shot.is_empty():
 		sample.shot = shot
 		if arches.size() == 3 and hook.active and v.dot(-cmd.view.basis.z) < 0:

@@ -277,24 +277,18 @@ func draw_vitals(bottom: float) -> void:
 	if player.shield > 0:
 		words(Vector2(GUTTER + label_width(hp, VALUE) + 12, bottom - 23), "+%d" % player.shield, TITLE, Kit.GOLD)
 		slab(Rect2(bar.position - Vector2(-.6, 5) * _unit, Vector2(bar.size.x * player.shield / most, 3 * _unit)), Kit.GOLD)
-	if run and run.momentum.healed_left > 0.0:
+	if run and run.healed_left > 0.0:
 		var after := label_width(hp, VALUE) + 12
 		if player.shield > 0:
 			after += label_width("+%d" % player.shield, TITLE) + 12
-		words(Vector2(GUTTER + after, bottom - 23), "+%d" % run.momentum.healed, TITLE,
-			Color(Kit.WHITE, smoothstep(0.0, .3, run.momentum.healed_left)))
+		words(Vector2(GUTTER + after, bottom - 23), "+%d" % run.healed, TITLE,
+			Color(Kit.WHITE, smoothstep(0.0, .3, run.healed_left)))
 	draw_dashes(Vector2(GUTTER + WIDTH, bottom - 31))
-	if combat_active:
+	if player.hook.cooling:
+		var seconds := ceili(player.hook.cooldown_left * 10.0 - 0.00001) / 10.0
+		words(Vector2(GUTTER + WIDTH + 12, bottom - 25), "Hook %.1fs" % seconds, LABEL, MUTED)
+	elif combat_active:
 		draw_strike(Vector2(GUTTER + WIDTH + 28, bottom - 31))
-
-# Momentum sits between health and ammunition. The number is its damage bonus.
-func draw_momentum(middle: float, bottom: float) -> void:
-	var bonus := roundi(run.momentum.damage_bonus() * 100.0)
-	if bonus <= 0:
-		return
-	words(Vector2(middle - WIDTH * .5, bottom - 18), "Momentum", LABEL, Kit.WHITE)
-	words(Vector2(middle + WIDTH * .5, bottom - 18), "+%d%%" % bonus, TITLE, Kit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
-	meter(Rect2(Vector2(middle - WIDTH * .5, bottom - 10) * _unit, Vector2(WIDTH, 10) * _unit), run.momentum.value, Kit.GOLD)
 
 # The bracket from around a machine. Gold while a grapple strike is ready.
 func draw_strike(at: Vector2) -> void:
@@ -437,6 +431,12 @@ func draw_build() -> void:
 	for id: String in run.build.upgrades:
 		var middle := (at + Vector2((placed % 8) * 33, floorf(placed / 8.0) * 40)) * _unit
 		Symbol.draw_owned(self, id, run.build.level(id), middle, 14.0 * _unit)
+		var rest: float = run.upgrade_recharge(id)
+		if rest > 0.0:
+			var radius := roundf(13.0 * _unit)
+			draw_colored_polygon(Symbol.hexagon(middle, radius), Color(Kit.INK, 0.68))
+			draw_arc(middle, radius, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - rest), 40,
+				Symbol.ink(id), maxf(1.0, roundf(2.0 * _unit)), true)
 		var level: int = run.build.level(id)
 		if run.build.top_level(id) > 1:
 			for i in level:
@@ -685,7 +685,6 @@ func _draw() -> void:
 	if run and run.game.coop.active:
 		draw_group(area)
 	if run:
-		draw_momentum(area.x * .5, bottom)
 		draw_lesson(area)
 	draw_equipment(area.x - GUTTER, bottom)
 	if combat_active and not (wave_spawner and wave_spawner.preparation_left > 0.0):

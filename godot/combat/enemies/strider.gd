@@ -1,19 +1,18 @@
 extends "res://combat/enemy.gd"
 
 # Fast ground rusher. Sprints around cover, plants with a Coral ground
-# vector, and lunges along a direction that locks for the last 35% of the
+# vector, and lunges along a direction that locks for the last 45% of the
 # windup so any sideways dash, slide turn, kick or swing breaks it.
 enum State { CHASE, LEAP, WINDUP, LUNGE, RECOVER }
 
 const CHASE_SPEED := 14.5
-const CHASE_BOOST_CAP := 1.15
 const LUNGE_SPEED := 36.0
 const LUNGE_DAMAGE := 25
 const LUNGE_RANGE := 16.0
 const LUNGE_RISE := 3.5
 const WINDUP := 0.65
 const WINDUP_MIN := 0.48
-const LOCK_SHARE := 0.35
+const LOCK_SHARE := 0.45
 const RECOVER_TIME := 0.95
 const COOLDOWN := 1.45
 const CROUCH := 0.80
@@ -148,7 +147,7 @@ func stance(height: float) -> void:
 	(_torso.shape as BoxShape3D).size.y = BODY_SIZE.y * size * height
 
 func chase_speed() -> float:
-	return CHASE_SPEED * minf(1.0 / difficulty.windup_scale, CHASE_BOOST_CAP)
+	return CHASE_SPEED * difficulty.move_scale
 
 func think(dt: float, victim: Walker, fx: Effects) -> void:
 	cooldown = maxf(0.0, cooldown - dt)

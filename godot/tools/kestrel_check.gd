@@ -45,6 +45,7 @@ func begin() -> void:
 	await _late_dash()
 	await _cover()
 	await _double_shot()
+	await _sidestep_follow_up()
 
 	print("FAIL" if failed else "PASS", " kestrel_check")
 	hazards.clear()
@@ -199,6 +200,40 @@ func _double_shot() -> void:
 	var expected: Array[int] = [roundi(30 * profile.damage_scale), roundi(22 * profile.damage_scale)]
 	print("  tier 4 shots ", kestrel.shots, " hits ", hits, " expected ", expected)
 	check("Tier 4 fires two beams (30 + 22 scaled)", fired and hits == expected)
+
+# Use the dash on the first beam, then step off the second line from rest.
+func _sidestep_follow_up() -> void:
+	await _spawn(5)
+	var spot := game.course.combat_offset + Vector3(4, 0, -95)
+	_place(spot)
+	var first := await _until(func() -> bool:
+		return kestrel.state == Kestrel.State.LOCK and kestrel.lock_left <= Kestrel.FREEZE, 10 * 120)
+	check("first beam commits", first)
+	if not first:
+		return
+	var across := kestrel.beam_dir.cross(Vector3.UP).normalized()
+	for i in int(Kestrel.FREEZE / DT):
+		_place(game.player.global_position + across * game.motion.dash_speed * DT)
+		await _step()
+		if kestrel.shots > 0:
+			break
+	var second := await _until(func() -> bool:
+		return kestrel.state == Kestrel.State.FOLLOWUP and kestrel.lock_left <= Kestrel.FOLLOWUP_FREEZE, 120)
+	check("follow-up commits after the first dodge", second and hits.is_empty())
+	if not second:
+		return
+	var locked := kestrel.beam_dir
+	across = locked.cross(Vector3.UP).normalized()
+	var speed := Vector3.ZERO
+	for i in 60:
+		# Allow 150 ms to react to the bright laser.
+		if i >= 18:
+			speed = game.player.ground_velocity(speed, across, game.motion.run_speed, game.motion, DT)
+			_place(game.player.global_position + speed * DT)
+		await _step()
+		if kestrel.shots == 2:
+			break
+	check("a normal sidestep avoids the second beam", kestrel.shots == 2 and hits.is_empty() and kestrel.beam_dir.is_equal_approx(locked))
 
 func _down_ray(space: PhysicsDirectSpaceState3D, a: Vector3, b: Vector3) -> Dictionary:
 	return space.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1))

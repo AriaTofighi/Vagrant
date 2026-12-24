@@ -1,6 +1,8 @@
 extends Resource
 
 @export_group("Grapple")
+# Seconds after the hook comes back, including a canceled shot.
+@export var hook_cooldown := 6.0
 @export var swing_reach := 75.0
 @export var hook_speed := 520.0
 @export var minimum_flight := 0.03

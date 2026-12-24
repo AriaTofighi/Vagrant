@@ -115,7 +115,7 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 			_turn_toward(heading if moving else offset.normalized(), dt)
 			if moving:
 				# Plod along the facing; slow down while still swinging round.
-				speed = WALK_SPEED * clampf(facing.dot(heading), 0.25, 1.0)
+				speed = WALK_SPEED * difficulty.move_scale * clampf(facing.dot(heading), 0.25, 1.0)
 			if far_timer >= FAR_TRIGGER and mortar_cooldown <= 0 and is_on_floor() and (
 					director == null or director.request_token(self, "WARDEN_MORTAR")):
 				_enter(State.MORTAR_WINDUP, MORTAR_WINDUP_TIME * difficulty.windup_scale)

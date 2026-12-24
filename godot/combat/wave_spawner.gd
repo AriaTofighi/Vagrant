@@ -50,6 +50,8 @@ var _prune_queue: Array[Enemy] = []
 var _spawn_cd := 0.0
 var _sector_cursor := 0
 var _wave_drops := 0
+# Give every member of the opening group the same long warning.
+var _opening_drops := 4
 var _rng := RandomNumberGenerator.new()
 var _ring_mesh: TorusMesh
 var _pillar_mesh: BoxMesh
@@ -195,7 +197,7 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 		if _open_beacon(_queue[0], focus, fx, yaw):
 			_queue.pop_front()
 			_wave_drops += 1
-		if _wave_drops <= 4:
+		if _wave_drops <= _opening_drops:
 			_spawn_cd = 1.35
 		else:
 			_spawn_cd = _rng.randf_range(0.4, 0.75)
@@ -235,7 +237,7 @@ func _open_beacon(archetype: String, player: Walker, fx: Effects, yaw: float) ->
 	if slot == null:
 		return false
 	var is_air := Catalog.is_flying(archetype)
-	var opening := _wave_drops < 4
+	var opening := _wave_drops < _opening_drops
 	var seconds := maxf(Catalog.drop_time(archetype), 2.4 if opening else 1.4)
 	var pos := _pick_spawn_position(is_air, player, seconds, yaw, opening)
 	_place_beacon(slot, archetype, pos, seconds)

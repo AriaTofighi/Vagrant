@@ -10,6 +10,16 @@ Vagrant is a third-person movement shooter. Swing above the machines in Loiterin
 
 **The hunt** — Clear three waves in each Space, bring down the Agent that answers, and build a loadout on the way to the Landlord in the fifth. Play solo or with up to three friends online. The full run and co-op are built but not yet tuned by play. See the [roadmap](ROADMAP.md).
 
+## Vagrant Studio
+
+Run [Open Vagrant Studio.cmd](Open%20Vagrant%20Studio.cmd) on Windows. On other systems, run `python3 tools/studio/server.py` from the repository. Studio needs Python 3.10 or newer. It opens a local browser page. Close the terminal to stop the server.
+
+- **Game Design** opens [Vagrant from scratch](design/from-scratch.md). Search the Markdown documents in `design/`, use the contents list or select **New**. **Split** shows source and preview together.
+- **Upgrades** includes all upgrades, weapon evolutions and salvage. Edit names, card text and combat values. Keep fields such as `{damage_pct}` in the text. The game inserts the number for the current level. Offer weight is a percentage of the usual draw weight. Zero disables the card. Salvage and evolutions use separate rules.
+- **Compare** shows any three cards at the levels you choose. **New trio** samples shared cards independently of the run seed and unlocks.
+
+**Ctrl+S** saves the current file and keeps a backup in `build/studio-history/`. If another editor changed the file, copy your pending edits before reloading. Card edits update [the catalogue](godot/run/catalogue.gd). Restart the local game from source to use them. Exported builds need a new export. Triggers, level count, weapon family and artwork still require source edits.
+
 ## Practice
 
 Select **Solo**, choose **Enemy difficulty** and **Starting weapon**, then select **Start run**. You keep that weapon for the whole run. Select **Practice** for **Free Practice** and **Traversal Trial**. Use the mouse, the arrow keys and Enter, or a controller. The menu remembers your last choice. Locked difficulties and weapons say what opens them. Leave **Seed** empty for a new run, or enter the code from a results screen to play that run again. Select **Co-op** to play with friends.
@@ -26,7 +36,7 @@ On the same network, use the address on the host's page. Over the internet, the 
 
 - **Upgrades:** everyone gets their own choices and builds their own loadout. The fight waits until everybody has chosen. Salvage goes to the whole group.
 - **Contracts:** everyone votes. The host settles a tie.
-- **Kills:** Momentum and health go to whoever made the kill. When an Agent falls, everyone heals.
+- **Kills:** Scrap heals the player who made the kill. When an Agent falls, everyone heals.
 - **Down:** at zero health you go down. A teammate who stays within 3.4 m for 3 seconds picks you up with 40% health. A fallen Agent or an opened medical crate gets you up too. The run ends when everyone is down.
 - **Difficulty:** each extra player adds 60% to Agent health and 25% to other machines, two machines to each group and one more attack at a time.
 - **Records:** co-op runs count towards unlocks, but not records or Clearance Tiers.
@@ -37,22 +47,21 @@ Open **Settings** to adjust controls, camera, display, audio, or practice option
 
 **Loitering** is the first level. After you choose an upgrade, the arena takes shape as the camera descends. The three-second countdown starts as the camera nears your character. You can move throughout the intro. Fire or grapple to take over the camera early. The first drop beacon appears at zero, when the run clock starts.
 
-The arena spans 224 m. Use the white grapple lights to cross the open center. Follow the bank to carry speed around the bowl or slide downhill from any direction. Each side has a pair of walls near the rim for alternating wall jumps.
+The arena spans 224 m. Sidestep incoming shots and slide under fire. Save the grapple for an escape to a white light or a wall when enemies close in. Follow the bank to carry speed around the bowl or slide downhill from any direction. Each side has a pair of walls near the rim for alternating wall jumps.
 
 A Space is three waves and then one Agent. A run is five Spaces: Loitering, Trespass, Breaking In, Resisting and Eviction. The last holds only the Landlord.
 
-1. **A wave lands in small groups.** Each comes down in one or two places ahead of you. The next arrives when the last is nearly gone. The three bars at the upper left fill as you go.
-2. **Clearing a wave pays an upgrade** and a little health.
+1. **Groups overlap.** Look for drop warnings on up to three sides. The next group gets its warning when the number of enemies left falls to 65% of the last group size, or after 6 seconds. Change direction often. If you keep running in a straight line, a group can land beside your route. The three bars at the upper left fill as you go.
+2. **Clearing a wave pays an upgrade** and restores 15 HP.
 3. **After the third wave, the Agent drops in.** It wears a crown in the world, on the radar and on its health bar.
 4. **At half health it calls guards.** Bright lines join it to them, and nothing hurts it until they fall. Then it is stunned and open.
 
 - **Grapple into machines.** A strike destroys anything small and cracks the larger ones open: they are stunned, and take 50% more damage while they glow gold. You get your air dash back, but you can be hit on the way in.
-- **Earn each strike.** You hold one at a time. Killing with your gun or hooking a gold ring brings it back. The gold bracket beside your health shows it is ready.
+- **Earn each strike.** You hold one at a time. A gun kill brings it back. The gold bracket beside your health shows it is ready.
 - **Climb walls.** Push into a wall in the air to run up it for half a second, and over the top if you reach it. You get one climb until you land, jump to another wall or grapple somewhere new.
 - **Jump off walls.** Press jump in the air beside a wall. It launches you and gives your air dash back. The same wall works once until you land, jump off another or grapple somewhere new. Machines cannot be kicked.
 - **Air dashes take a moment to return.** Landing gives one back 1.8 seconds after you used it. A strike or a wall jump gives it back at once.
-- **Gold rings do the Space's work for you.** Hook one and it goes off, holds your swing, then takes 15 to 24 seconds to come back.
-- **Machines leave gold scrap.** It flies to you, heals you and feeds Momentum. This is how you stay alive, so the small ones are worth the shots.
+- **Machines leave gold scrap.** The glowing shards fly to you automatically. Each restores 1 HP. A Skitterer drops 1, a Weaver drops 3, larger machines drop 6 and Agents drop 18. Below 40% health, a kill within 10 m gives 2 extra shards. The white number beside your health shows how much you recovered.
 - **The first Agent of a run evolves your gun.** Later ones pay a Rare or better upgrade.
 - **Contracts:** after each Agent, sign one of two for the next Space. Each shows the Agent at the end of it. The first pays two pieces of salvage. The hard one brings a tougher Agent and bigger groups, and pays another Rare or better upgrade. You never meet the same Agent twice in a run.
 - You enter the next Space at full health with your build.
@@ -77,13 +86,13 @@ Each Agent has its own body and its own few attacks. Below half health it uses t
 
 Loitering holds the Constable, the Witness or the Turnkey until you beat the Landlord. The Bailiff, the Surveyor and the Locksmith appear from the third Space on.
 
-| Space | Where | Its rule | Its gold rings |
-| --- | --- | --- | --- |
-| **Loitering** | A shopping square under a giant clock | Stand around for 4 seconds and a spotlight finds you, followed by Skitterers. | Bells. The toll stuns every machine within 42 m. |
-| **Trespass** | The grounds of a manor | A watchtower sweeps the yards. If a beam catches you in the open, bolts fly faster and beams follow you more tightly for 5 seconds. A roof shakes it off. A sunken lane runs round under the decks, out of the light. | Lamps at the foot of the tower. They turn the light on the machines for 7 seconds. It burns and stuns them, and stops looking for you. |
-| **Breaking In** | Inside a bank vault | It goes down. Each wave you clear opens a shutter to the next of three levels. | Safes. They drop on whatever is below. |
-| **Resisting** | A burning prison city | Every 13 seconds one set of walls sinks and the other rises, after a 2-second warning. A rising wall throws you up, and hurts any machine it lifts. | Counterweights. The walls change places at once. |
-| **Eviction** | A street of crooked houses, by moonlight | The Landlord, and all four rules in turn. | Safes, for the Landlord. |
+| Space | Where | Its rule |
+| --- | --- | --- |
+| **Loitering** | A shopping square under a giant clock | Stand around for 4 seconds and a spotlight finds you, followed by Skitterers. |
+| **Trespass** | The grounds of a manor | A watchtower sweeps the yards. If a beam catches you in the open, bolts fly faster and beams follow you more tightly for 5 seconds. A roof shakes it off. A sunken lane runs round under the decks, out of the light. |
+| **Breaking In** | Inside a bank vault | It goes down. Each wave you clear opens a shutter to the next of three levels. |
+| **Resisting** | A burning prison city | Every 13 seconds one set of walls sinks and the other rises, after a 2-second warning. A rising wall throws you up, and hurts any machine it lifts. |
+| **Eviction** | A street of crooked houses, by moonlight | The Landlord, and all four rules in turn. |
 
 **The Landlord** has four quarters. Each brings in the rule of an earlier Space. Nothing hurts them while they show it off, and then they are out of breath and take 50% more damage. Shoot the lit windows. One hit never skips a quarter.
 
@@ -91,28 +100,55 @@ The Landlord talks to you through the run and grows less sure of themselves as y
 
 ### Unlocks
 
-Runs earn new options, never permanent power. **Settings → Unlocks** lists each one and how to earn it. The Locator, the Blaster, five upgrades and one piece of salvage start locked. If you have played an earlier version, you keep every gun. Beating the Landlord lets any of the nine Agents turn up in Loitering. Clearing a Clearance Tier opens the next.
+Runs earn new options, never permanent power. **Settings → Unlocks** lists each one and how to earn it. The Locator, the Blaster, four upgrades and one piece of salvage start locked. If you have played an earlier version, you keep every gun. Beating the Landlord lets any of the nine Agents turn up in Loitering. Clearing a Clearance Tier opens the next.
 
 A run's code holds its seed and the options it drew from. Start with the same gun and difficulty to get the same Agents, salvage and choices. Runs with a chosen seed, practice aids or developer tools are not saved and earn nothing.
 
-There are 23 shared upgrades in five families: Speed, Tricks, Blasts, Shots and Shock. Each gun adds a family of its own. Most have up to three levels. The second level of a shared upgrade makes it stronger, and the third adds something new, such as shots that explode or a shield that bursts when it breaks. Each family has its own symbol and color. The rim around the symbol shows the rarity, and the marks at the bottom of a card show its level. Upgrades you own, and the rest of their families, are more likely to appear. Effects can set each other off, so an exploding enemy can start a chain.
+Standard offers include two weapon upgrades and one other choice while those options are available. The opening draw skips specialist airborne upgrades. The second wave of each Space offers weapon upgrades. The first Agent lets you choose between two permanent forms of your gun for this run. Each gun also has four upgrades of its own.
 
-Your first Agent kill lets you evolve your gun. Pick one of two forms and keep it for the run. Three more upgrades for each gun turn up among the shared ones.
+**High Caliber** adds 10% shot damage per level. **Rapid Fire** adds 12% fire rate per level. **Opening Salvo** rewards a full magazine, and **Last Call** rewards firing down to the last round. Shot bonuses add together before core and weapon evolution multipliers apply.
+
+**Bank Shot** bounces to a nearby enemy within 14 m for 35% of the original hit. At level 3 the shot can return to the original target after a bounce. **Dead Center** adds 25%, 50% or 75% to Carbine core damage. **Quick Step** increases run and sprint speed by 9%, 16% or 23% and helps you change direction. **Padding** reduces damage by 8%, 15% or 22%. The card shows the level you will get and highlights the change in gold.
+
+**Aftershock** and **Static Charge** appear once you have an upgrade that can trigger them. Aftershock repeats blasts from upgrades such as Marked or Chain Reaction. Static Charge also works with shocks from upgrades such as Bank Shot.
 
 | Gun | Evolutions | Upgrades |
 | --- | --- | --- |
-| Carbine | **Rail Order** pierces everything in line with slow, heavy shots. **Runaway Fire** raises the fire rate by up to 70% as you shoot on the move. | **Paid in Full** returns rounds for core hits. **Return Address** bounces misses into an enemy. **Marked** sets off a blast after repeated hits. |
-| Shotgun | **Final Demand** fires one long-range slug. **Both Barrels** fires two shells and throws you backwards in the air. | **Personal Space** loads shells for close kills. **Heating Bill** sets enemies alight. **Air Rights** tightens the pattern in the air. |
-| Locator | **Swarm** gathers darts around you, then sends them together. **Party Line** links enemies so they share damage. | **Forwarding** sends a new dart after a kill. **Knock Knock** fires darts from wall jumps and grapple strikes. **Late Fees** adds damage for each dart in an enemy. |
-| Blaster | **Sinkhole** drags enemies in before it bursts. **Break Clause** scatters four more blasts. | **Raise the Roof** launches you with your own bursts. **Afterglow** leaves burning plasma. **Growing Concern** strengthens orbs in flight. |
+| Carbine | **Rail Order** pierces everything in line with slow, heavy shots. **Runaway Fire** raises the fire rate by up to 70% as you shoot on the move. It holds that rate through a 0.3-second change of direction. | **Dead Center** increases core damage. **Paid in Full** returns rounds for core hits. **Return Address** bounces misses into an enemy. **Marked** sets off a blast after repeated hits. |
+| Shotgun | **Final Demand** fires one long-range slug. **Both Barrels** fires two shells and throws you backwards in the air. | **Full Choke** tightens the spread and extends range. **Personal Space** loads shells for close kills. **Heating Bill** sets enemies alight. **Air Rights** tightens the pattern in the air. |
+| Locator | **Swarm** gathers darts around you, then sends them together. **Party Line** links enemies so they share damage. | **Guidance** lets darts turn faster. **Forwarding** sends a new dart after a kill. **Knock Knock** launches extra darts every 20 shots. **Late Fees** adds damage for each dart in an enemy. |
+| Blaster | **Sinkhole** drags enemies in before it bursts. **Break Clause** scatters four more blasts. | **Wide Load** increases blast radius. **Raise the Roof** launches you with your own bursts. **Afterglow** leaves burning plasma. **Growing Concern** strengthens orbs in flight. |
 
-**Momentum** raises your damage by up to 50%. Build it with swings, grapple strikes, wall jumps, slides and dives within 40 m of an enemy, and by landing tricks, hitting gold cores and killing at close range. A dash holds it up without building it. Running does neither. It drains about a second after your last move or when you stay far from the fight, and each hit costs some. Landing shots while you hover holds off the drain. Kills within 30 m restore health. Closer kills, larger enemies and more Momentum restore more. With the Shotgun, you take 30% less damage while an enemy is within 11 m.
+**No Fixed Address** adds damage when you strafe and keeps the bonus for a quarter second when you reverse direction. **Foot Traffic** adds damage when an enemy is within 12 m. **Whiplash** boosts a short burst after a dash or grapple. **Trick Shot** lets you reload enhanced rounds by narrowly dodging a bolt. **Rebound** shocks nearby enemies when you take a hit, kick off a wall or land a grapple strike. **Live Wire** sends shocks from a core hit to nearby enemies.
 
-Skitterers leap at low flyers and Striders charge into the air, so keep changing direction. Hover refills slowly here. Grapple strikes, slingshots, wall skims and dive slides load 30% of your magazine and cancel a reload. Chain different tricks within 2.5 seconds to load up to 60%.
+To unlock **Sonic Boom**, narrowly dodge eight bolts in one run. **Foot Traffic** requires five kills within 12 m in one run. **Static Charge** requires 12 core hits in one run.
+
+**Exit Plan** activates when you survive a hit that takes you below 35% health. You get a 25-point shield at level 1 and 40 points at levels 2 and 3. It lasts until spent or until you enter the next Space. Level 3 also restores your ground dash and one air dash. It takes 20 seconds to recharge. To trigger it again, recover to at least 35% health and cross that threshold again.
+
+**Kinetic Plating** gives you a shield for 2 seconds when you narrowly dodge a bolt or start a slide. It absorbs 14 damage at level 1 and 22 at higher levels. It takes damage before Exit Plan and recharges in 6 seconds. At level 3 it explodes if a hit breaks it.
+
+**Hard Landing** clears enemy bolts and damages enemies when you land from a jump, dive or long fall. The radius increases from 6 to 8 to 10 m. It recharges in 4 seconds and stays ready if you land away from enemies and bolts. **Backdraft** leaves a blast behind a ground or air dash every 2 seconds. **Sonic Boom** triggers when two enemies are within 10 m. It recharges in 4 seconds, or 2.5 seconds at level 3. The icons for these upgrades and both shields show recharge progress.
+
+**Clean Getaway** gives back one air dash and 8% hover charge on each kill. The first kill after a ground dash also cuts 0.25 seconds from its remaining cooldown. None of these upgrades shorten the 6-second grapple cooldown.
+
+Solo wave sizes before contracts, crates or other reinforcements are shown below. Difficulty changes enemy health, movement and attack timing. The wave counts are the same on every tier.
+
+| Space | Wave 1 | Wave 2 | Wave 3 |
+| --- | ---: | ---: | ---: |
+| Loitering | 9 | 15 | 22 |
+| Trespass | 18 | 24 | 31 |
+| Breaking In | 24 | 31 | 40 |
+| Resisting | 31 | 40 | 50 |
+
+The first solo wave has five enemies in the first group and four in the second. Each group has one Weaver. Skitterers follow you during the warning if you back away. Step sideways just before the jump. Weavers fire fans with a gap that alternates sides, aimed streams and rings. Step through the gap to keep firing. With **Slipstream**, a close dodge past a bolt gives 20% or 30% more fire rate for 2 seconds. A grapple release or strike gives the same bonus. At level 3, the first half second of a new boost costs no ammo.
+
+**Fresh Legs** reduces the ground dash cooldown by 0.1 seconds per copy, down to 0.65 seconds. **Air Miles** adds 15% or 25% damage as soon as you leave the ground. It lasts for 0.4 seconds after landing. With the Shotgun, you take 20% less damage when the nearest enemy is within 7 m. This protection fades to zero at 14 m.
+
+Skitterers leap at low flyers and Striders charge into the air, so keep changing direction. During a hover, weapon damage can restore up to 60% of the charge you spend. Kills and tricks give their bonuses separately. Grapple strikes, slingshots, wall skims and dive slides load 30% of your magazine and cancel a reload. Chain different tricks within 2.5 seconds to load up to 60%.
 
 The game's AI pilot plays in the trailer. In a development build, press **F9** on the title screen or select **AI Pilot**. **Pilot skill** controls aiming and movement. Choose **Enemy difficulty** (Clearance Tier), **Rounds to clear** and **Seed**, then select **Watch run**. **Experienced** and **Save recording** are on by default. Press **Space** to pause, **H** to hide the pilot display or **Esc** to stop and return to the recordings. See the [Loitering pilot guide](docs/arena-pilot.md) for playback, statistics and video export. To see how much the game leans on one move, [train the pilot without it](docs/balance-trials.md).
 
-**Free Practice** has no timer. Enemy attacks start over the far combat deck. Turn off **Enemy attacks** to practice across the entire arena with passive targets. You can also enable invulnerability, unlimited ammunition, unlimited hover and immediate enemy respawns. Choose the squad under **Encounter**: **Full Triad** (default), **Strider (Solo)**, **Kestrel (Solo)**, **Warden (Solo)** or **Crossfire Squad** (one Strider, two Kestrels and one Warden). **Clearance Tier** runs from **Tier 0 · Standard** to **Tier 5 · Vagrant Protocol**. Higher tiers shorten windups and recoveries, track faster, shorten your hit protection and add one upgrade per enemy. Changing either list rebuilds the squad when you resume. After the last enemy falls, the squad returns after 1.2 seconds, or on the next tick with immediate respawns. Select **Reset targets** to restore all targets without moving your character.
+**Free Practice** has no timer. Enemy attacks start over the far combat deck. Turn off **Enemy attacks** to practice across the entire arena with passive targets. You can also enable invulnerability, unlimited ammunition, unlimited hover and immediate enemy respawns. Choose the squad under **Encounter**: **Full Triad** (default), **Strider (Solo)**, **Kestrel (Solo)**, **Warden (Solo)** or **Crossfire Squad** (one Strider, two Kestrels and one Warden). **Clearance Tier** runs from **Tier 0 · Standard** to **Tier 5 · Vagrant Protocol**. Higher tiers increase health by 3% per tier, up to 15%. Movement speed increases by up to 18%. Enemies track faster and spend less time preparing attacks and recovering. Higher tiers also shorten your hit protection and unlock new enemy attacks. Changing either list rebuilds the squad when you resume. After the last enemy falls, the squad returns after 1.2 seconds, or on the next tick with immediate respawns. Select **Reset targets** to restore all targets without moving your character.
 
 In Free Practice, turn right at spawn for four distance lanes and a fifth bay for shooting over low cover. Each weapon has a pad at spawn: cyan for the carbine, gold for the shotgun, white for the Locator and violet for the Blaster. For movement drills, take the right turn closer to the launch edge. This path stays clear of the firing lanes.
 
@@ -126,7 +162,7 @@ Hold W and jump at the gold line, 10 m from spawn. Hold the right mouse button t
 
 Follow the three arches to the combat arena. The first is straight ahead, the second is 5 m left of center and the third is 6 m right of center. Cyan marks the start of each landing. On the two intermediate decks, gold arrows point toward the next arch and a gold stripe marks takeoff.
 
-To practice one swing at a time, land on each deck and jump again at the gold stripe. To stay airborne, look toward the next arch as you pass under the current one. Release on the upswing and grapple again before you touch down. After the third swing, pass either side of the central barrier to reach the combat deck.
+Release on the upswing and land on the next deck. Wait for the hook timer to clear before jumping again at the gold stripe. After the third swing, pass either side of the central barrier to reach the combat deck.
 
 ### Side routes
 
@@ -156,8 +192,8 @@ In combat, the upper-right radar turns with the camera. The inner ring marks 30 
 
 | Cue | Enemy | Answer |
 | --- | --- | --- |
-| **LUNGE** | Strider, a fast ground rusher | It plants and draws a coral line, then locks its aim for the last third of the windup. Dash, slide, jump or grapple off the line. Shoot the gold core on its chest or back while it skids to a stop. From Tier 3 it leaps onto cover. |
-| **LOCK** | Kestrel, a high sniper | A coral laser tracks you at a capped turn rate and freezes for the final 0.15 seconds. Curve, dash late or break sight behind cover. Its gold reactor shows from below. From Tier 4 it fires twice. |
+| **LUNGE** | Strider, a fast ground rusher | It plants and draws a coral line, then locks its aim for the last 45% of the windup. Dash, slide, jump or grapple off the line. Shoot the gold core on its chest or back while it skids to a stop. From Tier 3 it leaps onto cover. |
+| **LOCK** | Kestrel, a high sniper | The laser brightens and stops tracking 0.15 seconds before the first shot. From Tier 4 a second beam follows 0.62 seconds later. When that laser brightens, you have 0.30 seconds to step sideways. Aim for the gold reactor underneath. |
 | **WAVE** | Warden, a shielded anchor | It slams a coral shockwave across the deck. Jump, grapple, hover or stand on cover to clear it. From Tier 2 a burning ring stays on the floor for 3 seconds. It lobs a mortar at players who stay more than 26 m away. |
 | **FLANK** | Warden recovery | Its facing stays locked. Shoot the gold reactor on its back and crown. Its cyan front shield takes reduced damage. |
 
@@ -173,13 +209,17 @@ Silver hit markers with flat tips indicate front armor. White indicates a body h
 
 From Tier 3, armor drops to 0.40× and cores rise to 2.25×. The carbine always gets another 25% on cores.
 
-The carbine fires 9 rounds per second with no random spread. Its 30-round magazine takes 1.25 seconds to reload. Recoil moves your aim after each shot. The carbine starts at 0.40° and increases to 0.60° per shot. The total rise stops at 2.4°. Release the trigger for 0.14 seconds to start the 0.28-second recovery. Pull down to compensate during a burst. The shotgun lifts your aim by 1.05° per shot. In Loitering, carbine damage starts to drop at 38 m and reaches 40% at 72 m. Free Practice has no carbine falloff.
+The carbine fires 9 rounds per second with no random spread. Its 30-round magazine takes 1.25 seconds to reload. Recoil moves your aim after each shot. The carbine starts at 0.14° and increases to 0.21° per shot. The total rise stops at 0.84°. Release the trigger for 0.14 seconds to start the 0.28-second recovery. Pull down to compensate during a burst. The shotgun lifts your aim by 1.05° per shot. In Loitering, carbine damage starts to drop at 38 m and reaches 40% at 72 m. Free Practice has no carbine falloff.
 
-The eight-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern about 0.98 m wide at 7 m and 1.96 m at 14 m. The sight ring shows the pattern at the center aim point. Each pellet deals 26 damage through 15 m, then gradually drops to 20% at 32 m and beyond. The carbine and shotgun trace up to 320 m.
+The eight-shell shotgun cycles in 0.72 seconds. Its 4° half-angle gives a pattern about 0.98 m wide at 7 m and 1.96 m at 14 m. The sight ring shows the pattern at the center aim point. Each pellet deals 26 damage through 15 m, then gradually drops to 20% at 32 m and beyond.
 
-The **Locator** fires 12 darts per second at 72 m/s. Each dart turns towards an enemy within 10° of its path and 48 m, as long as nothing blocks the way. The turn is limited, so a wide shot at close range still misses. Darts favor the enemy in your sights, then spill over to its neighbors. They leave sleeping Agents alone unless you aim at one. A dart deals 18 damage, which gives 216 damage per second on one body against the carbine's 252. Damage starts to drop after 40 m of flight and reaches 40% at 70 m. The magazine holds 40.
+Every gun fires projectiles. Carbine rounds travel at 360 m/s and shotgun pellets at 280 m/s, for up to 320 m. They keep pace with the target that was under your crosshair, so you do not have to lead it. A carbine round that passes within 16 cm of a machine, or a pellet within 9 cm, still counts as a body hit.
 
-The **Blaster** fires an orb every 0.62 seconds at 85 m/s. It bursts on contact or as it passes close to a machine. Against flying machines it acts like flak: an orb bends slightly towards one within 8° of its path and bursts up to about 3 m away. Orbs aimed at a machine on the ground ignore anything flying past. The blast deals 120 damage at the center and falls to 45% at its 5.5 m edge. It reaches around armor but not through walls, and it cannot hurt you. A direct hit on a gold core takes the core multiplier. The cell holds 8. Darts and orbs keep the damage bonuses you had when you fired.
+The **Locator** fires 12 darts per second at 95 m/s. Each dart can turn up to 120° per second towards a visible enemy within 7° of its path and 48 m. A wide shot at close range can still miss. Darts favor the enemy in your sights until two darts are chasing it, then spread across nearby targets. They leave sleeping Agents alone unless you aim at one. A dart deals 20 damage, which gives 240 damage per second on one body against the carbine's 252. Damage starts to drop after 40 m of flight and reaches 40% at 70 m. The magazine holds 40.
+
+The **Blaster** fires an orb every 0.62 seconds at 85 m/s. It bursts on contact or as it passes close to a machine. An orb bends slightly towards a flying machine within 8° of its path and bursts up to about 3 m away. Orbs aimed at a machine on the ground ignore anything flying past. A direct hit deals 110 damage. The blast radius is 5 m, with 30% damage at the edge. Growing Concern increases the radius and damage as the orb travels. At level 3, an orb that travels 30 m reaches a 7.5 m radius and deals 143 damage on a direct body hit. Blasts bypass armor, stop at walls and cannot hurt you. Only a direct hit gets the core multiplier. The cell holds 8. Every round keeps the damage bonuses you had when you fired.
+
+**Paid in Full** skips the single-round refund on shots boosted by Last Call. Its level 3 bonus still reloads a third of the magazine on a core kill.
 
 ### Default controls
 
@@ -229,7 +269,9 @@ Look above your health bar for the move name. If the speed display is on, you al
 
 ### Grappling
 
-Aim at a machine and grapple to reel yourself in. You strike it, bounce clear and get your air dash back. Speed adds damage. The gold bracket around an enemy shows when it is in reach. A gray one means your strike is spent: kill with your gun or hook a gold ring to earn it back. Until then the hook goes past machines to whatever is behind them.
+The grapple has a **6-second cooldown** after release, a strike, a miss or a canceled shot. The timer appears beside your health. Press again when it clears. Holding the button during cooldown does not queue a shot. If the hook never fires, it stays ready. Landing and earning a new strike do not shorten the wait.
+
+Aim at a machine and grapple to reel yourself in. You strike it, bounce clear and get your air dash back. The gold bracket around an enemy shows when it is in reach. A gray one means your strike is spent: kill with your gun to earn it back. Until then the hook goes past machines to whatever is behind them.
 
 The hook flies to the point selected when you fire. A 30 m shot takes about 0.06 seconds. You can look away during flight. Release the grapple to cancel. The cable only pulls after the hook arrives.
 
@@ -340,7 +382,13 @@ Run `godot --headless --path godot --script res://tools/benchmark_check.gd` to c
 
 ## Developer tools
 
-Debug builds add a **Dev** page to the pause menu during a Solo run. Set any upgrade to any level there, or use these actions. Start any other build with `-- --dev-tools` to include them. A run that uses these tools is never saved.
+To collect your own gameplay for AI training, open **Solo**, turn on **Record for AI** and start a run. **Open folder** shows the local data files. The [human recording guide](docs/human-runs.md) explains how to match them to separately captured footage.
+
+Debug builds include **Settings → Dev**. To enable it in other builds, start the game with `-- --dev-tools`.
+
+Turn on **Allow all Solo difficulties** to choose any tier from 0 to 5 under **Solo → Enemy difficulty**. The game remembers the setting. It leaves weapon unlocks and co-op difficulty unchanged. Runs above your earned tier give no records or unlocks. Runs on earned tiers still count under the usual rules.
+
+During a Solo run, the **Dev** page also lets you set upgrade levels and use the actions below. Using any of these actions or editing your build disables records and unlocks for that run.
 
 | Key | Action |
 | --- | --- |
@@ -361,7 +409,7 @@ Run `godot --headless --path godot --script res://tools/range_check.gd` to check
 
 ## Traversal & Combat
 
-This developer tool measures how a movement or combat change affects a full run: three swings, return fire, a wall jump and a landing. Record the scripted route before and after the change, then compare the numbers. It is separate from the Display menu benchmark, which measures frame rate. It uses the default movement and controls. It ignores saved settings. It fights one Tier 0 Warden. The Display menu benchmark runs against the Full Triad and has its own script, as does the short jump replay. Recordings and benchmark results from before December 22, 2026 used different enemies, so do not compare them with new ones.
+This developer tool measures three swings, return fire, a wall jump and a landing. It disables the grapple cooldown for consecutive swings and otherwise uses the default movement and controls. It ignores saved settings. Record the scripted route before and after a change, then compare the numbers. The route has one Tier 0 Warden. The Display menu benchmark measures frame rate against the Full Triad and has its own script, as does the short jump replay. Recordings and benchmark results from before December 22, 2026 used different enemies, so do not compare them with new ones.
 
 Use Godot 4.8 with an imported project. Run these examples from the repository root. Give each recording a new output folder. Use 60, 120 or 240 FPS. Physics runs at 120 Hz.
 

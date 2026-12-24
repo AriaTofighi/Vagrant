@@ -28,6 +28,8 @@ func begin() -> void:
 	game.menu.practice_encounter = Practice.Squads.Squad.WARDEN
 	game.menu.practice_tier = 0
 	game.rebuild_encounter()
+	# Match the three-arch recording tool.
+	game.tune.hook_cooldown = 0.0
 	var warden := game.enemies[0]
 	var route := Route.new()
 	var body := game.player

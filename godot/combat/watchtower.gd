@@ -11,22 +11,9 @@ const HALF_ANGLE := deg_to_rad(7.0)
 const SPOTTED := 5.0
 const REACH := 150.0
 const SHELTER := 24.0
-# While someone has turned it, it hunts machines instead, and faster.
-const TURNED := 7.0
-const TURNED_PACE := 3.2
-const BURN := 120
-const BURN_STUN := 0.8
-const BURN_REST := 1.0
 
 var angle := 0.0
 var eye := Vector3.ZERO
-# Seconds left on the player's side.
-var turned := 0.0
-# Whoever turned it, by peer.
-var by := 0
-var _burnt: Dictionary[int, float] = {}
-var _paint := StandardMaterial3D.new()
-var _lamps: Array[SpotLight3D] = []
 var _beams: Array[Node3D] = []
 
 func build(at: Vector3) -> void:
@@ -39,7 +26,8 @@ func build(at: Vector3) -> void:
 	cone.cap_top = false
 	cone.cap_bottom = false
 	cone.radial_segments = 24
-	var paint := _paint
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = Color(1.0, 0.93, 0.80, 0.045)
 	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -64,39 +52,11 @@ func build(at: Vector3) -> void:
 		lamp.spot_attenuation = 0.4
 		lamp.rotation.x = tilt
 		arm.add_child(lamp)
-		_lamps.append(lamp)
 	reset()
 
 func reset() -> void:
 	angle = PI * 0.5
-	turned = 0.0
-	_burnt.clear()
-	_tint()
 	_turn()
-
-func turn_on_them(who := 0) -> void:
-	turned = TURNED
-	by = who
-	_tint()
-
-func _tint() -> void:
-	_paint.albedo_color = Color(1.0, 0.70, 0.18, 0.13) if turned > 0.0 else Color(1.0, 0.93, 0.80, 0.045)
-	for lamp in _lamps:
-		lamp.light_color = Color("ffb52e") if turned > 0.0 else Color("fff1d8")
-
-# The machines a beam has just reached.
-func caught(machines: Array, dt: float) -> Array:
-	for id: int in _burnt.keys():
-		_burnt[id] -= dt
-		if _burnt[id] <= 0.0:
-			_burnt.erase(id)
-	if turned <= 0.0:
-		return []
-	var found := machines.filter(func(each) -> bool:
-		return is_instance_valid(each) and each.hp > 0 and not _burnt.has(each.get_instance_id()) and sweeps(each.position))
-	for each in found:
-		_burnt[each.get_instance_id()] = BURN_REST
-	return found
 
 func _turn() -> void:
 	for i in 2:
@@ -120,17 +80,13 @@ func sees(at: Vector3) -> bool:
 	return not roofed(get_world_3d().direct_space_state, at) and Kit.ray(get_world_3d().direct_space_state, eye, at, 1).is_empty()
 
 func sweep(dt: float) -> void:
-	if turned > 0.0:
-		turned -= dt
-		if turned <= 0.0:
-			_tint()
-	angle = wrapf(angle + TAU / TURN * dt * (TURNED_PACE if turned > 0.0 else 1.0), -PI, PI)
+	angle = wrapf(angle + TAU / TURN * dt, -PI, PI)
 	_turn()
 
 # Returns true on the step a beam first catches the player.
 func tick(dt: float, walker: Walker) -> bool:
 	sweep(dt)
-	if turned > 0.0 or not sweeps(walker.position) or not sees(walker.chest()):
+	if not sweeps(walker.position) or not sees(walker.chest()):
 		return false
 	var fresh := walker.spotted <= 0.0
 	walker.spot(SPOTTED)

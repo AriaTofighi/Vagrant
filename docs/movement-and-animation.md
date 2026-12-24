@@ -47,7 +47,7 @@ The sprint covers about 7.34 m per cycle. That distance sets the speed of the ba
 
 ### Keep the shot independent of the shoulder turn
 
-[Practice](../godot/practice.gd) updates equipment, poses the player, then calls `fire_weapon`. [Weapon.wants_fire](../godot/combat/weapon.gd) includes a queued shotgun shot. The camera determines the hit. The muzzle position affects cover checks and the tracer origin.
+[Practice](../godot/practice.gd) updates equipment, poses the player, then calls `fire_weapon`. [Weapon.wants_fire](../godot/combat/weapon.gd) includes a queued shotgun shot. Carbine rounds and shotgun pellets fly along the camera's line of sight, and [bullets.gd](../godot/combat/bullets.gd) finds what they hit. The muzzle position only affects where they appear to start.
 
 Raise the barrel on the trigger tick. Allow about 0.1 s for the chest to turn. The pose holds aim for at least 0.10 s on input. A shot sets the hold to 0.15 s for the carbine or 0.54 s for the shotgun. Check these timers if the gun drops between shots.
 
