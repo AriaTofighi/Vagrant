@@ -706,7 +706,7 @@ func near_miss() -> void:
 			_recharge("trick_shot")
 
 func _slipstream_bonus() -> float:
-	return build.percent("slipstream", "rate_pct") if _slipstream > 0.0 and build.has("slipstream") else 0.0
+	return build.percent("slipstream", "rate_pct") if not is_zero_approx(_slipstream) and build.has("slipstream") else 0.0
 
 func before_move() -> void:
 	var rapid := build.percent("rapid_fire", "rate_pct") if build.has("rapid_fire") else 0.0

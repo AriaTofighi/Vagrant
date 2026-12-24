@@ -11,6 +11,8 @@ const CHAIN_NEAR := 12.0
 const CHAIN_REACH := 58.0
 const CHAIN_TURN := 75.0
 const CHAIN_WIDTH := 0.75
+# Shorter than a Strider's lock, or the chain misses anyone who keeps walking.
+const CHAIN_LOCK := 0.35
 const CHAIN_DAMAGE := 12
 const HAUL := 40.0
 const STOMP_RANGE := 9.0
@@ -114,7 +116,7 @@ func _start_chain(victim: Walker, length: float, fx: Effects) -> void:
 func _aim_chain(dt: float, victim: Walker, fx: Effects) -> void:
 	_rest_feet(dt)
 	aiming = maxf(0.0, aiming - dt)
-	var locked := aiming < _aim_total * LOCK_SHARE
+	var locked := aiming < _aim_total * CHAIN_LOCK
 	if not locked:
 		# Lead a little, and never turn faster than a dash can beat.
 		var goal := hand().direction_to(victim.chest() + victim.velocity * 0.12)
