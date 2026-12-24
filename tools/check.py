@@ -42,6 +42,7 @@ PARTS = {
 # match runs everything. A check's own script always runs that check. This is a
 # shortcut for working on something, so finish with a full run.
 AREAS = [
+    ("update/*", "update"),
     ("network/*", "coop online"),
     ("player/stand_in.gd", "coop"),
     ("ui/coop_page.gd", "title"),

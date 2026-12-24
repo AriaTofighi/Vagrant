@@ -451,6 +451,18 @@ Open `godot/project.godot` in Godot 4.8 stable, press **F5**, then select **Solo
 
 To make a standalone build, install the matching export templates and create a `build` folder at the repository root. Export with the **Windows x64** or **macOS** preset. On Windows, keep `libwebrtc_native.windows.template_release.x86_64.dll` beside `Vagrant.exe`. Without it, co-op only works by address. The project uses Forward+, Jolt and 120 physics ticks per second.
 
+### Release an update
+
+Released Windows builds after v0.3.0 look for a newer release on GitHub at launch. They download it in the background and offer a restart on the title screen. If the new version fails to start, the old one comes back. macOS builds link to the download page instead. A build run from source never checks.
+
+1. Set the same version in `godot/project.godot` and in both presets in `godot/export_presets.cfg`, then commit. Players on an equal or later version are not offered the release.
+2. Run `python tools/release.py`. It exports both builds, checks them and signs the update. The files go to `build/release/v<version>`.
+3. Create a GitHub release tagged `v<version>` and attach all four files, then publish it. Drafts and prereleases are not offered to players. A release without `update.json` turns updates off until the next one that has it.
+
+The signing key is `.vagrant-release/update-key.pem` in your user folder. Set `VAGRANT_UPDATE_KEY` to use another path. Back it up, and never commit it. The game only accepts updates signed with it, so if it is lost, everyone has to download the next version by hand.
+
+`python tools/update_test.py` runs real updates between small test programs, including a broken release and a forged one.
+
 The four player weapons use edited OpenAI Sound recordings in `godot/audio`, named after each gun. Solo, Co-op, Free Practice and Traversal Trial use the same 60-second stereo loop, `practice.ogg`, on the Ambience channel. The menu breeze and machinery fade out when play starts. The original `shot` and `blast` clips still play for enemy attacks and explosions.
 
 To regenerate the Blaster's impact sounds and the legacy dart and orb clips, install NumPy, SciPy and SoundFile and run `python art/arsenal_audio.py`. The Locator and Blaster models come from `blender --background --python art/build_arsenal.py`. Add `-- --preview` to render `art/arsenal.png`. The build bakes the surface of every gun into three textures beside its model, using the recipes in `art/gunsmith.py`.

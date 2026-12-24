@@ -97,6 +97,13 @@ func navigation() -> void:
 	home.configure_solo(game.menu)
 	game.apply_solo_choices()
 	expect(game.chosen_code == "", "an empty one is not")
+	expect(not home._update.visible, "no update notice without an update")
+	home.show_main()
+	home.offer_update("1.20.3", true)
+	home._update.grab_focus()
+	expect(home._update.visible and home._selected == null, "an update can be chosen from the main page")
+	home._show_practice()
+	expect(not home._update.visible, "the notice stays off other pages")
 	home.show_main(true)
 	expect(home._selected == home._main[3], "closing settings returns to Settings")
 	await process_frame
@@ -187,6 +194,16 @@ func frame(tag: String, window: Vector2) -> void:
 	for button in home._main + home._modes:
 		if button.visible:
 			expect(Rect2(Vector2.ZERO, window).encloses(button.get_global_rect()), tag + " row on screen")
+	var version := home._version.get_global_rect()
+	expect(home._version.text == "v" + ProjectSettings.get_setting("application/config/version") and home._version.is_visible_in_tree(), tag + " shows the version")
+	expect(Rect2(Vector2.ZERO, window).encloses(version) and version.end.x > window.x * .9 and version.end.y > window.y * .9, tag + " version in the corner")
+	expect(home._pilot == null or not version.intersects(home._pilot.get_global_rect()), tag + " version clear of the pilot")
+	if home._update.visible:
+		expect(not version.intersects(home._update.get_global_rect()), tag + " version clear of the update notice")
+		var notice := home._update.get_global_rect()
+		expect(Rect2(Vector2.ZERO, window).encloses(notice), tag + " update notice on screen")
+		for other: Button in home._main + [home._pilot]:
+			expect(other == null or not notice.intersects(other.get_global_rect()), tag + " update notice stands clear")
 	var unit := home._unit
 	for text: String in home._details.values() + [home.record]:
 		var wide := MainMenu.BODY.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, home._px(22)).x

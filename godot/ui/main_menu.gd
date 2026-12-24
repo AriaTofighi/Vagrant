@@ -28,6 +28,7 @@ signal practice_selected(mode: int)
 signal settings_requested
 signal pilot_requested
 signal quit_requested
+signal update_requested
 signal moved
 signal chosen
 
@@ -62,6 +63,8 @@ var _mark := Rect2()
 var _shade := GradientTexture2D.new()
 var _floor := GradientTexture2D.new()
 var _pilot: Button
+var _update := Button.new()
+var _version := Label.new()
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -83,6 +86,22 @@ func _ready() -> void:
 		_pilot.add_theme_color_override("font_hover_color", Kit.GOLD)
 		_pilot.pressed.connect(func() -> void: pilot_requested.emit())
 		add_child(_pilot)
+	_version.text = "v" + str(ProjectSettings.get_setting("application/config/version"))
+	_version.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_version.add_theme_font_override("font", BODY)
+	_version.add_theme_color_override("font_color", Color(Kit.WHITE, .7))
+	add_child(_version)
+	_update.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_update.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	for state in ["font_color", "font_hover_color", "font_focus_color", "font_hover_pressed_color", "font_pressed_color"]:
+		_update.add_theme_color_override(state, Kit.WHITE if state == "font_color" else Kit.GOLD)
+	# Clear the highlight on the list while this has the focus.
+	_update.focus_entered.connect(func() -> void: _selected = null)
+	_update.pressed.connect(func() -> void:
+		chosen.emit()
+		update_requested.emit())
+	_update.hide()
+	add_child(_update)
 	for mode: int in [MODE.FREE, MODE.TRAVERSAL]:
 		_option(_modes, Pause.MODE_NAMES[mode], MODE_DETAILS[mode], func() -> void: practice_selected.emit(mode))
 	_option(_modes, "Back", "", show_main)
@@ -98,6 +117,12 @@ func _ready() -> void:
 
 static func developer_tools() -> bool:
 	return Pause.developer_tools()
+
+# A newer release is ready. It takes a restart, or a visit to the download page.
+func offer_update(version: String, restart: bool) -> void:
+	_update.text = ("RESTART TO UPDATE    " if restart else "DOWNLOAD UPDATE    ") + version
+	_update.visible = not choosing_mode
+	_layout()
 
 # Shade the menu side and let the shot open up toward the Wanderer.
 func _build_shade() -> void:
@@ -301,6 +326,7 @@ func _open(group: Array[Button] = []) -> void:
 	coop_page.hide()
 	if _pilot:
 		_pilot.visible = not choosing_mode
+	_update.visible = _update.text != "" and not choosing_mode
 	show()
 	_layout()
 
@@ -327,7 +353,16 @@ func _layout() -> void:
 	if _pilot:
 		_pilot.add_theme_font_size_override("font_size", maxi(16, _px(23)))
 		_pilot.size = Vector2(180, 48) * _unit
-		_pilot.position = size - _pilot.size - Vector2(30, 22) * _unit
+		_pilot.position = size - _pilot.size - Vector2(30, 52) * _unit
+	_version.add_theme_font_size_override("font_size", maxi(14, _px(19)))
+	_version.size = _version.get_minimum_size()
+	_version.position = (size - _version.size - Vector2(30, 22) * _unit).round()
+	# Just above the version. Development builds have the pilot in between.
+	_update.add_theme_font_size_override("font_size", maxi(16, _px(23)))
+	_update.size = Vector2(_update.get_minimum_size().x, _px(48))
+	_update.position = (size - _update.size - Vector2(30, 106 if _pilot else 52) * _unit).round()
+	for button in _main:
+		button.focus_neighbor_right = button.get_path_to(_update) if _update.text != "" else NodePath()
 	if _logo_scale != _unit * LOGO_SCALE:
 		_logo_scale = _unit * LOGO_SCALE
 		_logo = Wordmark.texture(_logo_scale)

@@ -3,6 +3,7 @@ extends Node
 const Practice = preload("res://practice.gd")
 const Benchmark = preload("res://tools/benchmark.gd")
 const Results = preload("res://ui/benchmark_results.gd")
+const Updater = preload("res://update/updater.gd")
 const PilotViewer = preload("res://ui/pilot_viewer.gd")
 
 var play := Practice.new()
@@ -22,10 +23,23 @@ func _ready() -> void:
 		add_child(viewer)
 		play.home.pilot_requested.connect(viewer.open)
 		_monitor_recordings()
+	if OS.has_feature("template") and play.home:
+		_look_for_updates()
 	play.menu.benchmark_requested.connect(start_benchmark, CONNECT_DEFERRED)
 	set_process(false)
 	set_physics_process(false)
 	set_process_input(false)
+
+# Released builds only. A source checkout has nothing to replace.
+func _look_for_updates() -> void:
+	var updater := Updater.new()
+	updater.idle = func() -> bool: return play.at_home and run == null
+	updater.offered.connect(play.home.offer_update)
+	play.home.update_requested.connect(func() -> void:
+		play.menu.save()
+		if updater.accept():
+			get_tree().quit())
+	add_child(updater)
 
 func _monitor_recordings() -> void:
 	# Only the source checkout has the trainer. A standalone export must
