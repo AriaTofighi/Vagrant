@@ -1,8 +1,9 @@
 extends Node
 
 const BANK := "res://audio/"
-const VARIANTS := {"shot": 6, "blast": 6, "action": 3, "echo": 3, "step": 4, "land": 3,
-	"hit": 6, "core": 4, "kill": 3, "dart": 4, "orb": 3, "burst": 3, "voice": 12}
+const VARIANTS := {"carbine": 3, "shotgun": 3, "locator": 4, "blaster": 3,
+	"shot": 6, "blast": 6, "action": 3, "echo": 3, "step": 4, "land": 3,
+	"hit": 6, "core": 4, "kill": 3, "burst": 3, "voice": 12}
 const BEDS := {"wind": -26.0, "air": -29.0, "strain": -23.0, "slide": -25.0}
 # Extra parts of the score, in step with the main loop. One builds with speed
 # and one with danger. Both step back whenever an attack warning sounds.
@@ -44,9 +45,11 @@ var syllables: Array[float] = []
 var _beat := 0.0
 var _pace := 1.0
 var breeze := AudioStreamPlayer.new()
+var in_game := false
+var _game_air := AudioStreamPlayer.new()
+var _game_mix := 0.0
 var machine := AudioStreamPlayer3D.new()
 var _combat := 0.0
-var _metal_delay := 7.0
 var _flyby_delay := 0.0
 
 func _ready() -> void:
@@ -91,6 +94,7 @@ func _ready() -> void:
 	speech.volume_db = SPEECH_DB
 	add_child(music)
 	add_child(breeze)
+	add_child(_game_air)
 	add_child(machine)
 
 func loop_clip(id: String) -> AudioStreamWAV:
@@ -115,6 +119,9 @@ func start_background() -> void:
 	breeze.bus = &"Ambience"
 	breeze.volume_db = music.volume_db - 12
 	breeze.play()
+	_game_air.bus = &"Ambience"
+	_game_air.stream = load(BANK + "practice.ogg")
+	_game_air.volume_db = -80.0
 	machine.stream = loop_clip("machine")
 	machine.position = Vector3(-9, 1, -39)
 	machine.unit_size = 10
@@ -128,6 +135,27 @@ func _process(dt: float) -> void:
 	_talk(dt)
 	if music.playing:
 		blend_score(dt)
+		_blend_ambience(dt)
+
+# The breeze and machine belong to the menu. All courses share one continuous loop.
+func _blend_ambience(dt: float) -> void:
+	_game_mix = move_toward(_game_mix, 1.0 if in_game else 0.0, dt * 2.0)
+	if _game_mix < 1.0:
+		var menu_db := linear_to_db(1.0 - _game_mix)
+		breeze.volume_db = music.volume_db - 12.0 + menu_db
+		machine.volume_db = -22.0 + menu_db
+		if not breeze.playing:
+			breeze.play()
+			machine.play()
+	elif breeze.playing:
+		breeze.stop()
+		machine.stop()
+	if _game_mix > 0.0:
+		_game_air.volume_db = music.volume_db - 5.0 + linear_to_db(_game_mix)
+		if not _game_air.playing:
+			_game_air.play()
+	elif _game_air.playing:
+		_game_air.stop()
 
 func blend_score(dt: float) -> void:
 	var goals: Array[float] = [smoothstep(14.0, 34.0, _speed), clampf(danger, 0.0, 1.0)]
@@ -252,7 +280,7 @@ func confirm(weak: bool, lethal: bool) -> void:
 
 func launch(blaster: bool, empty: bool) -> void:
 	_combat = maxf(_combat, .7)
-	play("orb" if blaster else "dart", -7.0 if blaster else -10.5, &"Weapons")
+	play("blaster" if blaster else "locator", -7.0 if blaster else -10.5, &"Weapons")
 	play("echo", -21 if blaster else -27, &"Weapons", .9 if blaster else 1.25)
 	if empty:
 		play("empty", -15, &"Weapons")
@@ -260,7 +288,7 @@ func launch(blaster: bool, empty: bool) -> void:
 # Keep the muzzle report consistent on hits and misses.
 func fire(shotgun: bool, empty: bool) -> void:
 	_combat = maxf(_combat, .7)
-	play("blast" if shotgun else "shot", -5.5 if shotgun else -6.5, &"Weapons")
+	play("shotgun" if shotgun else "carbine", -5.5 if shotgun else -6.5, &"Weapons")
 	if not shotgun:
 		play("action", -16, &"Weapons")
 	play("echo", -16 if shotgun else -21, &"Weapons", .78 if shotgun else 1.0)
@@ -304,11 +332,6 @@ func motion(speed: float, taut: bool, thrust: float, pump: float, diving: bool, 
 		var duck := 5.0 if _combat > 0 else 0.0
 		var rate := 32.0 if _combat > 0 else 6.0
 		music.volume_db = move_toward(music.volume_db, -17 - duck, dt * rate)
-		breeze.volume_db = music.volume_db - 12
-		_metal_delay -= dt
-		if _metal_delay <= 0:
-			spatial("metal", machine.global_position, -21, &"Ambience")
-			_metal_delay = rng.randf_range(9, 21)
 
 # Settle the movement loops while the world stands still. Music keeps playing.
 func rest() -> void:

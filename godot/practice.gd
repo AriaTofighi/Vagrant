@@ -410,6 +410,7 @@ func load_space(index: int) -> void:
 	apply_settings()
 
 func _attach_world(use_arena: bool) -> void:
+	fx.audio.in_game = not at_home
 	if use_arena:
 		weapon.locked = true
 		if course.is_inside_tree():

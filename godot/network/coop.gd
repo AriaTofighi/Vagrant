@@ -528,7 +528,7 @@ func gunfire(kind: int, ends: PackedVector3Array) -> void:
 	var from := model.muzzle()
 	for i in ends.size():
 		game.fx.trace(from, ends[i], game.cam.global_position, 0.0, 40 + number_of(id) * 8 + i, kind == Weapon.Kind.SHOTGUN)
-	game.fx.audio.spatial(["shot", "blast", "dart", "orb"][clampi(kind, 0, 3)], from, -13, &"Weapons")
+	game.fx.audio.spatial(["carbine", "shotgun", "locator", "blaster"][clampi(kind, 0, 3)], from, -13, &"Weapons")
 
 # A machine touched someone else's character, so tell their game.
 func pass_on(body: StandIn, amount: int, source: String) -> void:

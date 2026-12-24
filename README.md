@@ -392,7 +392,9 @@ Open `godot/project.godot` in Godot 4.8 stable, press **F5**, then select **Solo
 
 To make a standalone build, install the matching export templates and create a `build` folder at the repository root. Export with the **Windows x64** or **macOS** preset. The project uses Forward+, Jolt and 120 physics ticks per second.
 
-The Locator and Blaster sounds are synthesized. To regenerate them, install the same packages and run `python art/arsenal_audio.py`. Their models come from `blender --background --python art/build_arsenal.py`. Add `-- --preview` to render `art/arsenal.png`.
+The four player weapons use edited OpenAI Sound recordings in `godot/audio`, named after each gun. Solo, Co-op, Free Practice and Traversal Trial use the same 60-second stereo loop, `practice.ogg`, on the Ambience channel. The menu breeze and machinery fade out when play starts. The original `shot` and `blast` clips still play for enemy attacks and explosions.
+
+To regenerate the Blaster's impact sounds and the legacy dart and orb clips, install NumPy, SciPy and SoundFile and run `python art/arsenal_audio.py`. The Locator and Blaster models come from `blender --background --python art/build_arsenal.py`. Add `-- --preview` to render `art/arsenal.png`.
 
 The Solo intro includes three stereo WAV files. To regenerate them, install NumPy, SciPy and SoundFile, then run `python art/arrival_audio.py`. In **Settings → Audio**, **Ambience** controls the camera descent and **Movement** controls the suit scan and teleport.
 
