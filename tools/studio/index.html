@@ -2,13 +2,10 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Vagrant Studio</title><link rel="icon" href="data:,">
-<link rel="stylesheet" href="/style.css"><script src="/studio.js" defer></script>
+<link rel="stylesheet" href="/style.css"><script src="/studio.js" defer></script><script src="/compare.js" defer></script>
 </head><body>
 <header><div class="brand"><svg width="31" height="28" viewBox="0 0 32 28" fill="currentColor" aria-hidden="true"><path d="M0 2h8l7 13L23 2h9L15 28z"/><path d="M11 2h9l-5 8z"/></svg>Vagrant <span>Studio</span></div>
 <nav aria-label="Workspace"><button data-page="design">Game Design</button><button data-page="cards">Upgrades</button><button data-page="compare">Compare</button></nav>
 <div class="actions"><span id="status" role="status"></span><button id="undo" hidden>Discard</button><button class="primary" id="save" disabled title="Save (Ctrl + S)">Save</button></div></header>
 <main id="app" aria-busy="true">Opening workspace…</main>
-<dialog id="create"><h2>New design document</h2><label>Title<input id="newtitle" maxlength="80" autocomplete="off"></label>
-<label>File name<input id="filename" maxlength="80" placeholder="world-history"></label><small id="newpath"></small>
-<footer><button id="cancel">Cancel</button><button class="primary" id="make">Create</button></footer></dialog>
 </body></html>

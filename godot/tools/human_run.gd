@@ -4,6 +4,7 @@ extends RefCounted
 # observable BEFORE the following commands, including their camera movements.
 const Command = preload("res://player/command.gd")
 const Enemy = preload("res://combat/enemy.gd")
+const Build = preload("res://run/build.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Walker = preload("res://player/walker.gd")
 const Observation = preload("res://tools/human_observation.gd")
@@ -167,6 +168,8 @@ func _choice(game, index: int) -> void:
 	var run = game.run
 	var cards: Array = run.offer
 	var kind := "upgrade"
+	# Studio compares these with the catalogue, so later card edits stay separate.
+	var shown := {}
 	if not run.contracts.is_empty():
 		kind = "contract"
 		cards = []
@@ -174,10 +177,13 @@ func _choice(game, index: int) -> void:
 			cards.append({"agent": card.agent, "hard": card.hard, "salvage": card.salvage})
 	if index > cards.size():
 		return
+	if kind == "upgrade":
+		for id: String in cards:
+			shown[id] = Build.Catalogue.DATA[id]
 	_choices += 1
 	_write({"type": "choice", "tick": _tick, "ms": _ms(), "space": run.space, "kind": kind,
 		"levels": run.build.levels, "salvage": run.build.salvage, "hp": game.player.health,
-		"options": cards, "selected": index - 1}, true)
+		"options": cards, "cards": shown, "selected": index - 1}, true)
 
 func track(enemy: Enemy) -> void:
 	enemy.health_lost.connect(_health_lost.bind(enemy))

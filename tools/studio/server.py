@@ -1,5 +1,5 @@
-"""Local editor for the design notebook and the game's upgrade catalogue."""
-from datetime import datetime
+"""Local editor for the design document and the game's upgrade catalogue."""
+from datetime import datetime, timezone
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -8,14 +8,22 @@ import json
 import math
 import re
 import secrets
+import sys
 from threading import Lock
 import webbrowser
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from human_runs import default_folder
+
 SAVE_LOCK = Lock()
+IMPORT_LOCK = Lock()
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-DESIGN = ROOT / "design"
+DESIGN = ROOT / "DESIGN.md"
+PREFERENCES = ROOT / ".studio/preferences.json"
+# Picks read from recorded runs. Undo never touches these.
+RECORDED = ROOT / ".studio/recorded-picks.json"
 CAT = ROOT / "godot/run/catalogue.gd"
 HISTORY = ROOT / "build/studio-history"
 TOKEN = secrets.token_urlsafe()
@@ -24,6 +32,7 @@ ASSETS = {
     "/": (HERE / "index.html", "text/html; charset=utf-8"),
     "/style.css": (HERE / "style.css", "text/css"),
     "/studio.js": (HERE / "studio.js", "text/javascript; charset=utf-8"),
+    "/compare.js": (HERE / "compare.js", "text/javascript; charset=utf-8"),
     "/title.ttf": (FONTS / "BarlowSemiCondensed-ExtraBoldItalic.ttf", "font/ttf"),
     "/label.ttf": (FONTS / "BarlowSemiCondensed-Bold.ttf", "font/ttf"),
 }
@@ -49,16 +58,6 @@ def require(ok, message="Invalid edit."):
         raise ValueError(message)
 
 
-def document(name):
-    require(isinstance(name, str) and name.endswith(".md") and
-            not set('/\\:\0').intersection(name) and not name.startswith(".") and
-            not re.fullmatch(r"(?i)(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?", name),
-            "Choose another document name.")
-    path = DESIGN / name
-    require(path.resolve().parent == DESIGN and not path.is_symlink())
-    return path
-
-
 def digest(raw):
     return sha256(raw).hexdigest()
 
@@ -69,16 +68,87 @@ def catalogue(raw):
     return head + sep, json.loads(data)
 
 
+def revision(card):
+    return digest(json.dumps(card, sort_keys=True).encode())
+
+
+def preferences():
+    require(PREFERENCES.resolve() == PREFERENCES and not PREFERENCES.is_symlink())
+    raw = PREFERENCES.read_bytes() if PREFERENCES.exists() else None
+    data = json.loads(raw) if raw is not None else {"picks": [], "reviews": {}}
+    require(isinstance(data, dict) and isinstance(data.get("picks"), list)
+            and isinstance(data.get("reviews"), dict), "Invalid preference file.")
+    return raw, data
+
+
+def read_picks(path, cards):
+    """The upgrade choices in one finished recording. Contracts are not cards."""
+    picks = []
+    with path.open("rb") as stream:
+        start = json.loads(stream.readline())
+        require((start["type"], start["source"], start["format"]) == ("start", "human_solo", 1),
+                "Unsupported recording.")
+        for line in stream:
+            # Frames are nearly all of the file. Skip them without parsing.
+            if not line.startswith(b'{"type":"choice"'):
+                continue
+            row = json.loads(line)
+            if row["kind"] != "upgrade":
+                continue
+            offered = []
+            for key in row["options"]:
+                now = cards.get(key)
+                # Older recordings lack the cards, so assume today's on first import.
+                seen = row.get("cards", {}).get(key, now)
+                if seen is None:
+                    continue
+                level = min(int(row["levels"].get(key, 0)) + 1, seen["levels"])
+                # Equality ignores 5 against 5.0, which would change the hash.
+                offered.append(dict(id=key, name=seen["name"], level=level,
+                                    revision=revision(now if seen == now else seen)))
+            picks.append(dict(run=start["id"], time=start["utc"], space=row["space"], offered=offered,
+                              picked=row["options"][row["selected"]], source="recorded"))
+    return picks
+
+
+def recorded():
+    """Import new recordings once. Later card edits must not change what was seen."""
+    with IMPORT_LOCK:
+        require(RECORDED.resolve() == RECORDED and not RECORDED.is_symlink())
+        raw = RECORDED.read_bytes() if RECORDED.exists() else None
+        runs = json.loads(raw) if raw is not None else {}
+        require(isinstance(runs, dict), "Invalid recorded picks file.")
+        cards, skipped, fresh = catalogue(CAT.read_bytes())[1], [], False
+        for path in sorted(default_folder().glob("*.jsonl")):
+            if path.name in runs:
+                continue
+            try:
+                runs[path.name] = read_picks(path, cards)
+                fresh = True
+            except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+                skipped.append(path.name)
+        if fresh:
+            RECORDED.parent.mkdir(exist_ok=True)
+            replace_file(RECORDED, raw, (json.dumps(runs, ensure_ascii=False, indent=1) + "\n").encode())
+        return dict(runs=len(runs), picks=[pick for name in sorted(runs) for pick in runs[name]], skipped=skipped)
+
+
 def workspace():
-    docs = {}
-    for path in sorted(DESIGN.glob("*.md")):
-        if path.is_file() and not path.is_symlink() and not path.name.startswith("."):
-            raw = document(path.name).read_bytes()
-            docs[path.name] = dict(version=digest(raw), text=raw.decode("utf-8-sig").replace("\r\n", "\n"))
+    require(DESIGN.resolve() == DESIGN and not DESIGN.is_symlink())
+    doc = DESIGN.read_bytes()
     raw = CAT.read_bytes()
+    cards = catalogue(raw)[1]
     glyphs = (ROOT / "godot/ui/glyphs.gd").read_text(encoding="utf8")
     icons = {k: json.loads(v) for k, v in re.findall(r'^\s*"(\w+)": (\[.*\]),?$', glyphs, re.M)}
-    return dict(docs=docs, cards=catalogue(raw)[1], version=digest(raw), icons=icons, limits=LIMITS)
+    result = dict(design=dict(version=digest(doc), text=doc.decode("utf-8-sig").replace("\r\n", "\n")),
+                  cards=cards, version=digest(raw), icons=icons, limits=LIMITS,
+                  revisions={key: revision(card) for key, card in cards.items()})
+    try:
+        prior, data = preferences()
+        result["preferences"] = dict(**data, version=digest(prior or b""))
+    except (ValueError, OSError) as exc:
+        result["preferenceError"] = str(exc)
+    return result
 
 
 def numeric(key, value):
@@ -118,8 +188,49 @@ def update_card(old, new):
     return card
 
 
+def save_preference(data):
+    raw, prefs = preferences()
+    if data["version"] != digest(raw or b""):
+        raise FileExistsError("Picks changed in another tab. Reload Studio before continuing.")
+    catalog = CAT.read_bytes()
+    if data["catalogue"] != digest(catalog):
+        raise FileExistsError("Cards changed on disk. Reload Studio before continuing.")
+    cards = catalogue(catalog)[1]
+    now = datetime.now(timezone.utc).isoformat()
+    if data["kind"] == "pick":
+        ids, levels = data["ids"], data["levels"]
+        require(isinstance(ids, list) and len(ids) == len(set(ids)) == 3 and data["picked"] in ids,
+                "Choose three different cards.")
+        require(isinstance(levels, list) and len(levels) == 3)
+        offered = []
+        for key, level in zip(ids, levels):
+            card = cards[key]
+            require(type(level) is int and 1 <= level <= card["levels"])
+            offered.append(dict(id=key, name=card["name"], level=level, revision=revision(card)))
+        require(data["source"] in ("automatic", "manual"))
+        entry = dict(time=now, offered=offered, picked=data["picked"], source=data["source"])
+        prefs["picks"].append(entry)
+    elif data["kind"] == "undo":
+        require(prefs["picks"], "There are no picks to undo.")
+        entry = prefs["picks"].pop()
+    else:
+        key, action = data["id"], data["decision"]
+        require(key in cards and action in ("Keep", "Rework", "Remove", ""))
+        entry = dict(time=now, decision=action, revision=revision(cards[key]))
+        if action:
+            prefs["reviews"][key] = entry
+        else:
+            prefs["reviews"].pop(key, None)
+    output = (json.dumps(prefs, ensure_ascii=False, indent=2) + "\n").encode()
+    PREFERENCES.parent.mkdir(exist_ok=True)
+    replace_file(PREFERENCES, raw, output)
+    return dict(version=digest(output), entry=entry)
+
+
 def save(data):
     require(isinstance(data, dict))
+    if data["kind"] in ("pick", "undo", "review"):
+        return save_preference(data)
     if data["kind"] == "card":
         path = CAT
         raw = path.read_bytes()
@@ -133,33 +244,38 @@ def save(data):
         content = header.replace("\r\n", "\n") + "{\n" + ",\n".join(rows) + "\n}\n"
     else:
         require(data["kind"] == "doc")
-        path = document(data["id"])
-        raw = path.read_bytes() if path.exists() else None
-        if raw is None:
-            require(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,79}\.md", path.name), "Use a short file name.")
+        path = DESIGN
+        raw = path.read_bytes()
         content = data["text"]
         require(isinstance(content, str) and content.strip() and "\0" not in content, "The document is empty.")
         content = content.replace("\r\n", "\n")
         if raw and raw.startswith(b"\xef\xbb\xbf"):
             content = "\ufeff" + content
     require(path.resolve() == path and not path.is_symlink())
-    if data["version"] != (digest(raw) if raw is not None else None):
+    if data["version"] != digest(raw):
         raise FileExistsError("The file changed on disk. Copy your edits before reloading the page.")
     if raw and b"\r\n" in raw:
         content = content.replace("\n", "\r\n")
     output = content.encode("utf8")
-    if raw is not None:
-        require(HISTORY.resolve() == HISTORY)
-        HISTORY.mkdir(parents=True, exist_ok=True)
-        backup = HISTORY / (datetime.now().strftime("%Y%m%d-%H%M%S-%f-") + path.name)
-        with backup.open("xb") as f:
-            f.write(raw)
+    require(HISTORY.resolve() == HISTORY)
+    HISTORY.mkdir(parents=True, exist_ok=True)
+    backup = HISTORY / (datetime.now().strftime("%Y%m%d-%H%M%S-%f-") + path.name)
+    with backup.open("xb") as f:
+        f.write(raw)
+    replace_file(path, raw, output)
+    result = {"version": digest(output)}
+    if data["kind"] == "card":
+        result["revision"] = revision(cards[key])
+    return result
+
+
+def replace_file(path, raw, output):
     with NamedTemporaryFile(dir=path.parent, delete=False, suffix=".tmp") as tmp:
         temp = Path(tmp.name)
         tmp.write(output)
     try:
         if raw is None:
-            # Do not replace an existing document on a concurrent create.
+            # Another Studio process may have saved the first pick.
             path.hardlink_to(temp)
         else:
             if path.read_bytes() != raw:
@@ -167,7 +283,6 @@ def save(data):
             temp.replace(path)
     finally:
         temp.unlink(missing_ok=True)
-    return {"version": digest(output)}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -191,6 +306,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path == "/api":
                 return self.reply(200, dict(token=TOKEN, **workspace()))
+            if self.path == "/recorded":
+                return self.reply(200, recorded())
             if self.path in ASSETS:
                 path, mime = ASSETS[self.path]
                 return self.reply(200, path.read_bytes(), mime)

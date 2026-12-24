@@ -14,9 +14,12 @@ Vagrant is a third-person movement shooter. Swing above the machines in Loiterin
 
 Run [Open Vagrant Studio.cmd](Open%20Vagrant%20Studio.cmd) on Windows. On other systems, run `python3 tools/studio/server.py` from the repository. Studio needs Python 3.10 or newer. It opens a local browser page. Close the terminal to stop the server.
 
-- **Game Design** opens [Vagrant from scratch](design/from-scratch.md). Search the Markdown documents in `design/`, use the contents list or select **New**. **Split** shows source and preview together.
+- **Game Design** opens [DESIGN.md](DESIGN.md). Search the sections and answers in the contents list. **Split** shows the Markdown source and preview together.
 - **Upgrades** includes all upgrades, weapon evolutions and salvage. Edit names, card text and combat values. Keep fields such as `{damage_pct}` in the text. The game inserts the number for the current level. Offer weight is a percentage of the usual draw weight. Zero disables the card. Salvage and evolutions use separate rules.
-- **Compare** shows any three cards at the levels you choose. **New trio** samples shared cards independently of the run seed and unlocks.
+- **Compare** asks which of three upgrades you would take. Select a card to save your pick and draw the next three. **Skip trio** records nothing. **Undo last simulated pick** cancels the most recent choice made here. Automatic draws favour upgrades you have seen less often at level 1. They can include shared cards and cards for one weapon. You can also set each card and level yourself.
+- **Compare → View results** shows picks divided by offers, with the lowest rates first. It counts the picks you make here and the ones from your [recorded Solo runs](docs/human-runs.md). Choose **My runs** or **Simulated** to see one kind. New recordings load when you open the results or come back to the window. Filter by level or select a card to review it. **Keep**, **Rework** and **Remove** record decisions and advance to the next unreviewed card. They do not change the catalogue.
+
+Studio saves the three offers, their levels, your pick and your review decisions in `.studio/preferences.json` on this computer. Git ignores this file. Results count only offers for the current version of each card. Earlier picks stay in the file. Picks from recordings go in `.studio/recorded-picks.json`, so they remain if you delete a recording. Use the rates to find cards to investigate. A low rate can reflect personal taste or the other cards in the offer.
 
 **Ctrl+S** saves the current file and keeps a backup in `build/studio-history/`. If another editor changed the file, copy your pending edits before reloading. Card edits update [the catalogue](godot/run/catalogue.gd). Restart the local game from source to use them. Exported builds need a new export. Triggers, level count, weapon family and artwork still require source edits.
 

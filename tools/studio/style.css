@@ -4,7 +4,7 @@
 *{box-sizing:border-box}
 body{margin:0;color:var(--ink);font:15px/1.55 "Segoe UI",system-ui,sans-serif;background:var(--paper)}
 button,input,textarea,select{font:inherit;color:inherit}
-button,input,select,textarea,dialog{border:1px solid #bbc6cf;border-radius:5px;background:white;padding:8px 10px}
+button,input,select,textarea{border:1px solid #bbc6cf;border-radius:5px;background:white;padding:8px 10px}
 button{border:1px solid transparent;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;background:transparent;padding:7px 12px}
 button:hover:not(:disabled){background:#e1e8ee}
 button:disabled{opacity:.45;cursor:default}
@@ -40,12 +40,12 @@ aside .row{margin-bottom:13px}
 .outline{border-color:#bbc6cf;background:white}
 input,textarea,select{display:block;width:100%;min-width:0;font-size:14px}
 .row>*{min-width:0}
+select{appearance:none;padding-right:32px;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(-45deg,transparent 50%,var(--muted) 50%);background-position:right 16px center,right 11px center;background-size:5px 5px;background-repeat:no-repeat}
 #list{padding:0 10px 18px;overflow:auto}
 #list button{white-space:normal;display:flex;align-items:center;text-align:left;width:100%;padding:11px;gap:12px;overflow-wrap:anywhere;line-height:1.32}
 #list small{display:block;margin-top:4px;font-weight:400}
-#list button.active,.switch button.active,.toc button.active{background:#d8eeed;color:#005a5b}
+#list button.active,.switch button.active{background:#d8eeed;color:#005a5b}
 #list svg{flex:none}
-#list h3,.toc h3{color:var(--muted);font-size:13px;font-weight:600;margin:17px 12px 6px}
 #filter{margin-top:9px}
 section{min-width:0}
 .workspace{display:flex;flex-direction:column;min-height:0}
@@ -53,7 +53,7 @@ section{min-width:0}
 .titlebar .muted{overflow-wrap:anywhere}
 .switch{gap:2px}
 .switch button{padding:6px 12px;font-size:13px}
-.paper{display:grid;grid-template-columns:minmax(0,1fr) 226px;flex:1;min-height:0}
+.paper{display:grid;grid-template-columns:minmax(0,1fr);flex:1;min-height:0}
 article{padding:42px max(4vw,calc((100% - 745px)/2)) 15vh;overflow:auto;overflow-wrap:anywhere;font-size:16px;line-height:1.7}
 article h1{font-size:36px;margin-bottom:25px;letter-spacing:-1.4px}
 article h2{font-size:25px;margin-top:42px;padding-top:10px;border-top:1px solid var(--line)}
@@ -65,10 +65,8 @@ blockquote{border-left:3px solid #3aaba8;padding:5px 0 5px 21px;color:#314d5b}
 table{width:100%;border-collapse:collapse;font-size:14px;margin:18px 0}
 th,td{padding:8px 14px;text-align:left;border-bottom:1px solid var(--line)}
 th{background:var(--gray)}
-.toc{overflow:auto;padding:23px 12px;border-left:1px solid var(--line)}
-.toc button{display:block;width:100%;text-align:left;white-space:normal;color:var(--muted);padding:6px 12px;font-size:13px;font-weight:500}
 #source{resize:none;padding:28px 3vw;border:0;border-radius:0;font:15px/1.75 Consolas,monospace;height:100%;outline-offset:-2px}
-.paper.split{grid-template-columns:1fr 1fr}
+.paper.split{grid-template-columns:repeat(2,minmax(0,1fr))}
 .paper.split article{padding:24px;border-left:1px solid var(--line)}
 .controls{display:grid;grid-template-columns:minmax(300px,1fr) minmax(270px,350px);gap:4vw;padding:32px 4vw 90px;overflow:auto;align-items:start}
 label,.fieldtitle{display:block;font-size:13px;color:var(--muted);font-weight:600;margin:17px 0 6px}
@@ -83,6 +81,7 @@ fieldset{border:none;padding:0;margin:0;min-width:0}
 .stats .single{grid-column:2/-1}
 .comparison-stats{min-height:92px;font-size:14px}
 .comparison-stats .row{padding:3px 0;border-bottom:1px solid var(--line)}
+.notice{color:#a3341f;margin-top:6px}
 .helper{font-size:13px;color:var(--muted);margin-top:10px}
 .preview{position:sticky;top:0}
 .preview>.row{margin-bottom:16px}
@@ -95,15 +94,43 @@ fieldset{border:none;padding:0;margin:0;min-width:0}
 .game .bonus{color:#ffbc32}
 .game s{color:#9ca9bd}
 .game footer{margin-top:auto;padding-top:26px;font-size:17px;color:#bac6d7}
-.comparison{grid-column:1/-1;overflow:auto;background:var(--gray);padding:40px 5vw}
-.comparison>.row,.columns{max-width:1220px;margin:auto}
-.columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2vw;margin-top:30px}
-.columns>div{display:flex;flex-direction:column;gap:15px}
-.columns .game{flex:1;min-height:410px}
+.comparison{grid-column:1/-1;overflow:auto;background:var(--gray);padding:28px 4vw 45px}
+.compare-body{max-width:1220px;margin:auto}
+.compare-heading,.compare-tools,.compare-tools .row{flex-wrap:wrap}
+.compare-tools{margin:18px 0}
+#filters{display:flex;gap:10px;flex-wrap:wrap}
+#filters select{width:auto;flex:1 0 auto}
+.columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2vw}
+.columns>div{display:flex;flex-direction:column;gap:12px;min-width:0}
+.offer{position:relative;display:flex;flex-direction:column;flex:1;background:var(--nav)}
+.offer .game{flex:1}
+.pick,.columns .edit{white-space:normal;overflow-wrap:anywhere}
+.pick{margin:0 24px 22px;padding:10px;background:var(--sky);color:var(--nav);font-size:16px}
+.pick::after{content:"";position:absolute;inset:0}
+.pick:hover:not(:disabled){background:#98fff0}
+.offer:has(.pick:hover:not(:disabled)),.offer:focus-within{outline:3px solid var(--teal);outline-offset:2px}
 .columns .row select{flex:1}
-dialog{width:min(420px,92vw);padding:24px;color:var(--ink)}
-dialog::backdrop{background:#0a182972}
-dialog footer{margin-top:24px;justify-content:flex-end}
-@media(max-width:1120px){header{gap:18px;padding:0 14px}.brand span{display:none}.controls{gap:20px;padding:24px}.toc{display:none}.paper{grid-template-columns:1fr}.stats .row{grid-template-columns:1fr repeat(3,58px)}}
+.results{display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,32%);gap:3vw;align-items:start;margin-top:18px}
+.ranking{overflow-x:auto}
+.ranking table{background:white;margin:0;font-variant-numeric:tabular-nums}
+.ranking th,.ranking td{text-align:right;padding:9px 12px;white-space:nowrap}
+.ranking th{background:#e4eaf0}
+.ranking :is(th,td):first-child{text-align:left}
+.ranking td:first-child{padding:0}
+.ranking button{display:block;width:100%;text-align:left;padding:11px 12px;white-space:normal;min-width:125px;overflow-wrap:anywhere}
+.ranking .current,.ranking .current button{background:#d8eeed;color:#005a5b}
+.rate{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.rate meter{width:clamp(40px,6vw,95px);height:14px}
+.rate meter::-webkit-meter-optimum-value{background:var(--teal)}
+#review{position:sticky;top:0;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+#review>.row{min-height:34px}
+#review h3{margin-top:5px}
+#review .helper{margin:0}
+.decisions{display:flex;gap:6px}
+.decisions button{flex:1}
+.decisions [aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:white}
+@media(max-width:1120px){header{gap:18px;padding:0 14px}.brand span{display:none}.controls{gap:20px;padding:24px}.stats .row{grid-template-columns:1fr repeat(3,58px)}.columns .switch button{padding:6px 8px}.ranking th,.ranking td{padding:9px 6px}}
+@media(max-height:800px){.comparison .game{min-height:290px;padding:18px}.comparison .game svg{margin:10px 0 12px;width:56px;height:56px}.comparison .game footer{padding-top:10px}.comparison{padding-top:18px}.pick{margin:0 18px 18px}#review{position:static}}
+@media(max-width:900px){.results{display:flex;flex-direction:column-reverse}.ranking,#review{width:100%}#review{position:static}.compare-heading h1{font-size:23px}.offer .game{min-height:0}.columns>div{margin-bottom:16px}.comparison-stats{min-height:0}}
 @media(max-width:900px){.controls{display:block}.preview{position:static;margin-top:24px}.columns{grid-template-columns:1fr}.columns .game{min-height:280px}.brand{font-size:0}.actions{gap:2px}.brand svg{width:24px}nav button{padding:3px 7px 0}.paper.split{display:flex;flex-direction:column}.split #source,.split article{height:50%}}
 @media(max-width:720px){header{height:auto;min-height:92px;flex-wrap:wrap;gap:0 6px;padding:9px 10px 0}.brand{font-size:20px}nav{order:3;width:100%;height:42px}.actions button{padding:6px 9px}main{display:block;height:auto}aside{max-height:290px}aside>div:first-child{padding:12px 14px 4px}aside .row{margin-bottom:5px}#list{min-height:88px}.paper{height:78dvh;flex:auto}article{padding:24px}.titlebar{padding:12px 18px}#status:not(.error){display:none}.stats .row{grid-template-columns:1fr repeat(3,minmax(50px,62px))}.comparison{padding:25px 18px}}

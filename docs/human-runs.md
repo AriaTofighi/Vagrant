@@ -37,7 +37,7 @@ Each line is a JSON object. One file contains one attempt.
 | --- | --- |
 | `start` | Run ID, game and engine versions, UTC start, seed, unlock pool, tier, weapon, initial settings, simulation rate, action columns and button order |
 | `frame` | Observation, first tick, up to eight consecutive commands and their outcome events |
-| `choice` | Upgrade IDs or contracts in display order, current build and zero-based selection |
+| `choice` | Upgrade IDs or contracts in display order, the text and values of each upgrade shown, current build and zero-based selection |
 | `pause` | Break in gameplay for the pause menu or build sheet |
 | `end` | End reason, counts, final build, kills, damage, result statistics, assistance flag and video status |
 

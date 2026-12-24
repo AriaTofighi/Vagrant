@@ -1,8 +1,8 @@
 // The server accepts one document or a single catalogue entry per save.
 /**
  * @typedef {{save: HTMLButtonElement, source: HTMLTextAreaElement, fields: HTMLFormElement,
- * create: HTMLDialogElement, search: HTMLInputElement, filter: HTMLSelectElement,
- * newtitle: HTMLInputElement, filename: HTMLInputElement}} Controls
+ * search: HTMLInputElement, filter: HTMLSelectElement, levelFilter: HTMLSelectElement,
+ * pool: HTMLSelectElement, sourceFilter: HTMLSelectElement, order: HTMLSelectElement}} Controls
  */
 /**
  * @template {string} K
@@ -21,11 +21,8 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 const options = (items, current) => items.map(([id,label]) =>
   '<option value="'+esc(id)+'" '+(current === id ? 'selected' : '')+'>'+esc(label)+'</option>').join('')
 const keys = Object.keys
-let db, page = 'design', doc = 'from-scratch.md', card = 'no_fixed_address', rank = 1
+let db, page = 'design', card = 'no_fixed_address', rank = 1
 let mode = 'Read', draft, dirty = false, saving = false, family = '', query = '', searchDocs = ''
-const compare = ['split_round','opening_salvo','exit_plan']
-const ranks = [1,1,1]
-const title = text => text.match(/^#\s+(.+)$/m)?.[1] || 'Untitled'
 const words = text => (text.trim().match(/\S+/g)||[]).length.toLocaleString()
 const sorted = () => keys(db.cards).sort((a,b)=>db.cards[a].name.localeCompare(db.cards[b].name))
 function setStatus(text, error=false) {
@@ -57,7 +54,7 @@ async function commit(payload) {
     const response = await fetch('/save',{method:'POST',headers:{'Content-Type':'application/json','X-Studio':db.token},body:JSON.stringify(payload)})
     const data = await response.json()
     if(!response.ok) throw Error(data.error || 'Save failed.')
-    return data.version
+    return data
   } catch(e) {
     setStatus(e.message, true)
   } finally {
@@ -68,15 +65,15 @@ async function commit(payload) {
 async function save() {
   if(!dirty || saving) return
   if(page==='design') {
-    const version = await commit({kind:'doc',id:doc,version:db.docs[doc].version,text:draft})
-    if(!version) return
-    db.docs[doc]={version,text:draft}
-    listDocuments()
+    const result = await commit({kind:'doc',version:db.design.version,text:draft})
+    if(!result) return
+    db.design={version:result.version,text:draft}
   } else {
     if(!$('fields').reportValidity()) return
-    const version = await commit({kind:'card',id:card,version:db.version,card:draft})
-    if(!version) return
-    db.version=version
+    const result = await commit({kind:'card',id:card,version:db.version,card:draft})
+    if(!result) return
+    db.version=result.version
+    db.revisions[card]=result.revision
     db.cards[card]=structuredClone(draft)
     listCards()
   }
@@ -154,29 +151,12 @@ function markdown(text) {
   return {html,toc}
 }
 function design() {
-  draft=db.docs[doc].text
-  app.innerHTML='<aside><div><div class="row"><h2>Documents</h2><button class="outline" id="new">+ New</button></div><input type="search" id="search" placeholder="Search all documents" aria-label="Search all documents"></div><div id="list"></div></aside>'+
-    '<section class="workspace"><div class="titlebar"><span class="muted">design / '+esc(doc)+' · <span id="words"></span></span><div class="switch" id="modes"></div></div><section class="paper" id="paper"></section></section>'
-  $('new').onclick=()=>{
-    if(!leave())return
-    draft=db.docs[doc].text
-    showPaper()
-    $('newtitle').value=$('filename').value=$('newpath').textContent=''
-    $('create').showModal()
-    $('newtitle').focus()
-  }
+  draft=db.design.text
+  app.innerHTML='<aside><div><div class="row"><h2>Contents</h2></div><input type="search" id="search" placeholder="Find a section or answer" aria-label="Find a section or answer"></div><div id="list"></div></aside>'+
+    '<section class="workspace"><div class="titlebar"><span class="muted">DESIGN.md · <span id="words"></span></span><div class="switch" id="modes"></div></div><section class="paper" id="paper"></section></section>'
   $('search').value=searchDocs
-  $('search').oninput=()=>{searchDocs=$('search').value;listDocuments()}
-  listDocuments()
+  $('search').oninput=()=>{searchDocs=$('search').value;previewDoc()}
   showPaper()
-}
-function listDocuments() {
-  const found=keys(db.docs).filter(id=>(id+' '+db.docs[id].text).toLowerCase().includes(searchDocs.toLowerCase()))
-  $('list').innerHTML=found.map(id=>'<button data-id="'+esc(id)+'" class="'+(doc===id?'active':'')+'"><span>'+esc(title(db.docs[id].text))+'<small>'+esc(id)+'</small></span></button>').join('')||'<p class="helper">No matching documents.</p>'
-  $('list').querySelectorAll('button').forEach(b=>b.onclick=()=>{
-    if(b.dataset.id===doc || !leave())return
-    doc=b.dataset.id;design()
-  })
 }
 function showPaper() {
   const paper=$('paper')
@@ -184,11 +164,11 @@ function showPaper() {
   $('modes').innerHTML=['Read','Edit','Split'].map(v=>'<button class="'+(mode===v?'active':'')+'">'+v+'</button>').join('')
   $('modes').querySelectorAll('button').forEach(b=>b.onclick=()=>{mode=b.textContent;showPaper()})
   paper.className='paper '+mode.toLowerCase()
-  paper.innerHTML=(mode!=='Read'?'<textarea id="source" aria-label="Markdown source"></textarea>':'')+(mode!=='Edit'?'<article id="doc"></article>':'')+(mode!=='Split'?'<div class="toc" id="toc"></div>':'')
+  paper.innerHTML=(mode!=='Read'?'<textarea id="source" aria-label="Markdown source"></textarea>':'')+(mode!=='Edit'?'<article id="doc"></article>':'')
   if($('source')) {
     $('source').value=draft
     $('source').setSelectionRange(pos,pos)
-    $('source').oninput=()=>{draft=$('source').value;changed(draft!==db.docs[doc].text);previewDoc()}
+    $('source').oninput=()=>{draft=$('source').value;changed(draft!==db.design.text);previewDoc()}
     if(mode==='Split')$('source').onscroll=()=>{
       const a=$('source'),b=$('doc')
       b.scrollTop=(b.scrollHeight-b.clientHeight)*a.scrollTop/Math.max(1,a.scrollHeight-a.clientHeight)
@@ -200,12 +180,16 @@ function previewDoc() {
   $('words').textContent=words(draft)+' words'
   const {html,toc}=markdown(draft)
   if($('doc'))$('doc').innerHTML=html
-  if(!$('toc'))return
-  $('toc').innerHTML='<h3>Contents</h3>'+toc.map(x=>'<button>'+esc(x.label)+'</button>').join('')
-  const links=[...$('toc').querySelectorAll('button')]
+  const lines=draft.split('\n'), term=searchDocs.trim().toLowerCase()
+  $('list').innerHTML=toc.map((x,i)=>{
+    const match=lines.slice(x.line,toc[i+1]?.line).join('\n').toLowerCase().includes(term)
+    return '<button '+(match?'':'hidden')+'>'+esc(x.label)+'</button>'
+  }).join('')
+  const links=[...$('list').querySelectorAll('button')]
+  if(!links.some(b=>!b.hidden)) $('list').insertAdjacentHTML('beforeend','<p class="helper">No matching sections.</p>')
   links.forEach((b,i)=>b.onclick=()=>{
     if($('doc')) $(toc[i].id).scrollIntoView({block:'start'})
-    else {
+    if($('source')) {
       const el=$('source'), offset=draft.split('\n').slice(0,toc[i].line).join('\n').length
       el.focus();el.setSelectionRange(offset,offset)
       el.scrollTop=el.scrollHeight*offset/Math.max(1,draft.length)
@@ -217,28 +201,6 @@ function previewDoc() {
     toc.forEach((x,i)=>{if($(x.id).getBoundingClientRect().top<=$('doc').getBoundingClientRect().top+50) sel=i})
     links.forEach((x,i)=>x.classList.toggle('active',i===sel))
   }
-}
-$('newtitle').oninput=()=>{
-  $('filename').value=$('newtitle').value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')
-  updatePath()
-}
-function updatePath() { $('newpath').textContent='design/'+$('filename').value+'.md' }
-$('filename').oninput=updatePath
-$('cancel').onclick=()=>$('create').close()
-$('make').onclick=async()=>{
-  const id=$('filename').value+'.md', label=$('newtitle').value.trim()
-  if(!label||!/^[a-z0-9][a-z0-9-]{0,79}\.md$/.test(id)||db.docs[id]) {
-    $('newpath').textContent='Use a title and a unique file name with lowercase letters, numbers or hyphens.'
-    return
-  }
-  const text='# '+label+'\n\n'
-  const version=await commit({kind:'doc',id,text,version:null})
-  if(!version){$('newpath').textContent=$('status').textContent;return}
-  db.docs[id]={text,version}
-  $('create').close()
-  doc=id;mode='Edit';searchDocs='';design()
-  $('source').focus();$('source').setSelectionRange(text.length,text.length)
-  setStatus('Created')
 }
 const colors={Speed:'#27f5fa',Tricks:'#c08cff',Blasts:'#ff8b3d',Shots:'#fff4d6',Shock:'#6f9dff',Salvage:'#ffbc32'}
 function glyph(id,size) {
@@ -342,9 +304,7 @@ function editCard() {
   }
   $('compare').onclick=()=>{
     if(!leave())return
-    let slot=compare.indexOf(card)
-    if(slot<0){slot=0;compare[0]=card}
-    ranks[slot]=rank
+    compareWith(card,rank)
     page='compare';render()
   }
   renderPreview()
@@ -354,34 +314,14 @@ function renderPreview() {
   $('ranks').innerHTML=rankButtons(draft,rank)
   $('ranks').querySelectorAll('button').forEach(b=>b.onclick=()=>{rank=Number(b.textContent);renderPreview()})
 }
-function comparison() {
-  const choices=sorted().map(id=>[id,db.cards[id].name])
-  app.innerHTML='<section class="comparison"><div class="row"><h1>Compare upgrades</h1><button class="outline" id="shuffle">New trio</button></div><div class="columns">'+compare.map((id,i)=>{
-    const c=db.cards[id]
-    return '<div><div class="row"><select aria-label="Card '+(i+1)+'">'+options(choices,id)+'</select><div class="switch">'+rankButtons(c,ranks[i])+'</div></div>'+
-      preview(id,c,ranks[i])+'<div class="comparison-stats">'+keys(c.stats).map(k=>'<div class="row"><span>'+human(k)+'</span><b>'+esc(c.stats[k][Math.min(ranks[i],c.stats[k].length)-1])+'</b></div>').join('')+'</div><button class="outline">Edit '+esc(c.name)+'</button></div>'
-  }).join('')+'</div></section>'
-  document.querySelectorAll('.columns>div').forEach((column,i)=>{
-    const select=column.querySelector('select')
-    select.onchange=()=>{compare[i]=select.value;ranks[i]=1;comparison()}
-    buttons('.switch button',column).forEach(b=>b.onclick=()=>{ranks[i]=Number(b.textContent);comparison()})
-    buttons('.outline',column)[0].onclick=()=>{card=compare[i];rank=ranks[i];family=query='';navigate('cards')}
-  })
-  $('shuffle').onclick=()=>{
-    const shared=sorted().filter(id=>['Shots','Speed','Tricks','Shock','Blasts'].includes(db.cards[id].family)&&db.cards[id].weight>0)
-    if(shared.length<3){setStatus('Enable at least three shared upgrades.',true);return}
-    for(let i=0;i<3;i++){compare[i]=shared.splice(Math.floor(Math.random()*shared.length),1)[0];ranks[i]=1}
-    comparison()
-  }
-}
 async function start() {
   try {
     const result=await fetch('/api')
     db=await result.json()
     if(!result.ok)throw Error(db.error)
-    if(!db.docs[doc])doc=keys(db.docs)[0]
     app.removeAttribute('aria-busy')
     render()
+    loadRecorded()
   } catch(e) {app.textContent='Could not open the workspace. '+e.message}
 }
-start()
+window.addEventListener('DOMContentLoaded',start)

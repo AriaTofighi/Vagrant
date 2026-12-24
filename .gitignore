@@ -1,6 +1,7 @@
 godot/.godot/
 godot/export_credentials.cfg
 build/
+.studio/
 art/__pycache__/
 tools/__pycache__/
 .DS_Store
