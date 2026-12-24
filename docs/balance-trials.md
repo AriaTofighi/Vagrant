@@ -14,7 +14,15 @@ python3 tools/pilot_train.py test build/dash --tier 3
 python3 tools/pilot_train.py test build/dash --tier 0
 ```
 
-Training takes about 50 minutes on four cores and saves after each generation. Run it again to carry on. Use a new folder after changing the game, because old scores no longer apply.
+Training takes about 12 minutes on eight cores and saves after each generation. It uses the processor, not the graphics card, and leaves a quarter of it free. The game is copied first, so you can keep working on it. Run it again to carry on. Use a new folder after changing the game, because old scores no longer apply.
+
+Fights run as fast as the processor allows, in [a copy of the game with nothing to see or hear](../godot/tools/bare_game.gd). After changing the game, make sure it still plays like the real one:
+
+```sh
+python3 tools/pilot_train.py check
+```
+
+The two should match about as often as the real game matches itself.
 
 ## What it does
 

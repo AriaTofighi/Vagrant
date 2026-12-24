@@ -5,8 +5,12 @@ extends SceneTree
 # Usage: pilot_trial.gd -- fight '{"distance":12}' air_dash,strike 90 0 Expert 1:101 2:102
 # The arguments are the style, banned moves or none, seconds, Clearance Tier, skill
 # profile, and a Space and seed for each fight.
+# Or keep going, one fight for each JSON line sent to it, until the input closes:
+# -- serve, then {"style":{},"bans":"none","seconds":90,"tier":0,"skill":"Expert","space":1,"seed":101}
+# Add "full":true to play the whole game, sights and sounds included.
 # Or record a run from Space 1 to watch: -- save BASE STYLE BANS ROUNDS TIER SEED
 const Practice = preload("res://practice.gd")
+const BareGame = preload("res://tools/bare_game.gd")
 const Run = preload("res://tools/pilot_run.gd")
 const Style = preload("res://tools/pilot_style.gd")
 const Build = preload("res://run/build.gd")
@@ -24,6 +28,8 @@ var limit := 90.0
 var tier := 0
 var skill := "Experienced"
 var saving := false
+var serving := false
+var full := false
 var running := false
 var seconds := 0.0
 var ready_to_fight := false
@@ -36,6 +42,8 @@ var near_ticks := 0
 func _initialize() -> void:
 	Engine.physics_ticks_per_second = Run.HZ
 	Engine.max_fps = 0
+	# Nobody is watching, so one frame can hold a whole second.
+	Engine.max_physics_steps_per_frame = Run.HZ
 	call_deferred("begin")
 
 func fail(why: String) -> void:
@@ -44,22 +52,15 @@ func fail(why: String) -> void:
 
 func begin() -> void:
 	var args := OS.get_cmdline_user_args()
+	if args.size() == 1 and args[0] == "serve":
+		serving = true
+		return listen()
 	saving = args.size() == 7 and args[0] == "save"
 	if not saving and (args.size() < 7 or args[0] != "fight"):
 		return fail("Expected fight STYLE BANS SECONDS TIER SKILL SPACE:SEED... or save BASE STYLE BANS ROUNDS TIER SEED")
 	var at := 2 if saving else 1
-	var parsed: Variant = JSON.parse_string(args[at])
-	if not parsed is Dictionary or not Style.valid(parsed):
-		return fail("Not a style: " + args[at])
-	style = parsed
-	if args[at + 1] != "none":
-		for move in args[at + 1].split(","):
-			if move not in Style.BANS:
-				return fail("Cannot ban " + move)
-			banned.append(move)
-	tier = int(args[at + 3])
-	if tier < 0 or tier > 5:
-		return fail("Tiers run from 0 to 5")
+	if not choose(JSON.parse_string(args[at]), args[at + 1], int(args[at + 3])):
+		return
 	if saving:
 		# Playback uses the normal bracket, so it cannot repeat this one.
 		if banned.has("strike"):
@@ -71,20 +72,56 @@ func begin() -> void:
 		fights = [Vector2i(1, int(args[6]))]
 		limit = INF
 	else:
-		limit = float(args[3])
-		skill = args[5]
-		if skill not in Run.Skill.PROFILES:
-			return fail("No such skill: " + skill)
 		for pair in args.slice(6):
 			var parts := pair.split(":")
-			if parts.size() != 2 or int(parts[0]) < 1 or int(parts[0]) > 4 or limit <= 0.0:
-				return fail("Not a Space and seed: " + pair)
-			fights.append(Vector2i(int(parts[0]), int(parts[1])))
+			if parts.size() != 2 or not add_fight(int(parts[0]), int(parts[1]), float(args[3]), args[5]):
+				return fail("Not a fight: " + pair)
+	next()
+
+func choose(how: Variant, bans: String, level: int) -> bool:
+	if not how is Dictionary or not Style.valid(how):
+		fail("Not a style: " + str(how))
+		return false
+	style = how
+	banned.clear()
+	if bans != "none":
+		for move in bans.split(","):
+			if move not in Style.BANS:
+				fail("Cannot ban " + move)
+				return false
+			banned.append(move)
+	tier = level
+	if tier < 0 or tier > 5:
+		fail("Tiers run from 0 to 5")
+		return false
+	return true
+
+func add_fight(space: int, variation: int, longest: float, profile: String) -> bool:
+	if space < 1 or space > 4 or longest <= 0.0 or profile not in Run.Skill.PROFILES:
+		return false
+	limit = longest
+	skill = profile
+	fights.append(Vector2i(space, variation))
+	return true
+
+# Wait for the next fight. Starting Godot once saves two seconds on each.
+func listen() -> void:
+	var line := OS.read_string_from_stdin(4096).strip_edges()
+	if line == "":
+		return quit(0)
+	var job: Variant = JSON.parse_string(line)
+	if not job is Dictionary:
+		return fail("Not a fight: " + line)
+	if not choose(job.style, job.bans, int(job.tier)):
+		return
+	full = job.get("full", false)
+	if not add_fight(int(job.space), int(job.seed), float(job.seconds), job.skill):
+		return fail("Not a fight: " + line)
 	next()
 
 # A new game for every fight, so nothing carries over.
 func next() -> void:
-	game = Practice.new()
+	game = Practice.new() if saving or full else BareGame.new()
 	game.automated = true
 	game.load_saved_settings = false
 	root.add_child(game)
@@ -182,6 +219,8 @@ func report(hunt: Hunt, cleared: bool) -> void:
 	await process_frame
 	if not ok:
 		fail("Could not save the recording")
+	elif fights.is_empty() and serving:
+		listen()
 	elif fights.is_empty():
 		quit(0)
 	else:
