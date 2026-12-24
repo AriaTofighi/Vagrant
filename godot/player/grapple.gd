@@ -314,6 +314,10 @@ static func middle(enemy: Node3D) -> Vector3:
 func catchable(enemy: Variant) -> bool:
 	return is_instance_valid(enemy) and not enemy.is_queued_for_deletion() and enemy.hp > 0 and enemy.arriving <= 0.0
 
+# Shorten the wait for the next shot. Kills made mid-swing count as well.
+func refund(seconds: float) -> void:
+	cooldown_left = maxf(0.0, cooldown_left - seconds)
+
 # Bring the strike back. True if it was spent.
 func ready_strike() -> bool:
 	var spent := not strike_ready

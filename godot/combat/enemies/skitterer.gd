@@ -156,7 +156,8 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 			if timer <= 0.0:
 				state = State.POUNCE
 				timer = POUNCE_TIME
-				var launch := POUNCE_SPEED + minf(7.5, _run_up * 0.55)
+				# Carrying the whole run-up lands on a straight retreat. Turning still beats it.
+				var launch := POUNCE_SPEED + (_run_up if difficulty.punishes_retreat else minf(7.5, _run_up * 0.55))
 				velocity.x = pounce_dir.x * launch
 				velocity.z = pounce_dir.z * launch
 				velocity.y = POUNCE_HOP

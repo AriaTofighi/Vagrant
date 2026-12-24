@@ -20,6 +20,8 @@ const STREAM_COUNT := 4
 const STREAM_GAP := 0.18
 const FAN_SPEED := 16.5
 const STREAM_SPEED := 20.5
+const FULL_LEAD_TIME := 1.6
+const FULL_LEAD_SPEED := 30.0
 const RING_SPEED := 15.0
 const BOLT_DAMAGE := 12
 
@@ -191,12 +193,24 @@ func _fire_stream_shot(victim: Walker, fx: Effects) -> void:
 	# but the lead is capped so a turn or a dash can still beat the stream.
 	var target := victim.chest()
 	if _shots_left % 2 == 1:
-		var lead_t := minf(dist / STREAM_SPEED, 0.60 * difficulty.move_scale)
-		target += victim.velocity.slide(Vector3.UP).limit_length(16.0) * lead_t
+		if difficulty.punishes_retreat:
+			target = _intercept(origin, target, victim.velocity.slide(Vector3.UP).limit_length(FULL_LEAD_SPEED))
+		else:
+			var lead_t := minf(dist / STREAM_SPEED, 0.60 * difficulty.move_scale)
+			target += victim.velocity.slide(Vector3.UP).limit_length(16.0) * lead_t
 	var aim := origin.direction_to(target)
 	volley_pool.fire_bolt(origin, aim * STREAM_SPEED, scaled_damage(BOLT_DAMAGE), 0.44, 4.2)
 	if fx:
 		fx.audio.spatial("shot", origin, -13, &"Enemies", 1.32)
+
+# Where a bolt meets a player who holds this course. A few passes settle the
+# flight time, which grows as the player runs away.
+func _intercept(origin: Vector3, from: Vector3, course: Vector3) -> Vector3:
+	var speed: float = STREAM_SPEED * volley_pool.haste
+	var at := from
+	for i in 6:
+		at = from + course * minf(origin.distance_to(at) / speed, FULL_LEAD_TIME)
+	return at
 
 func _pick_goal(victim: Walker) -> void:
 	_drift_timer = _rng.randf_range(2.2, 3.6)

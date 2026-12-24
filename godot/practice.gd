@@ -1210,8 +1210,9 @@ func step_local(cmd: Command, dt: float) -> void:
 			(enemy as Plate).fade(cam, player.chest())
 	if _combat_active:
 		hazards.tick(dt, players)
+	projectiles.haste = active_difficulty.bolt_scale
 	if wave_spawner:
-		projectiles.haste = (wave_spawner as Hunt).bolts_haste
+		projectiles.haste *= (wave_spawner as Hunt).bolts_haste
 	projectiles.tick(dt, players)
 	if run:
 		run.after_combat(dt)
@@ -1239,6 +1240,8 @@ func _hook_strike(enemy: Enemy) -> void:
 	else:
 		enemy.shove(push, tune.reel_damage)
 		enemy.present_hit(false, enemy.damage(roundi(tune.reel_damage)), fx)
+	if enemy.hp <= 0:
+		player.hook.refund(tune.hook_cooldown)
 
 func present_movement(cmd: Command, dt: float) -> void:
 	if player.hook.released:
@@ -1268,6 +1271,10 @@ func present_movement(cmd: Command, dt: float) -> void:
 		var transfer := clampf(player.slide_gain / maxf(motion.dive_bonus_limit, .001), 0.0, 1.0)
 		fx.audio.play("dive_slide", -21 + 11 * transfer, &"Movement", 1.12 - .28 * transfer)
 		fx.dust.dive_slide(player, transfer)
+	elif player.slide_boost > 0.0:
+		var push := clampf(player.slide_boost / maxf(motion.slide_boost, .001), 0.0, 1.0)
+		fx.audio.play("dive_slide", -21 + 6 * push, &"Movement", 1.12)
+		fx.dust.dive_slide(player, .5 * push)
 	elif player.landing_speed > 1.5:
 		var force := smoothstep(2, 32, player.landing_speed)
 		fx.audio.play("land", -22 + force * 12, &"Movement", 1.12 - force * .32)
@@ -1420,6 +1427,9 @@ func reward_hits(shot: Weapon.Shot) -> void:
 		if run and player.hovering:
 			refund = run.claim_hover(refund)
 		player.add_hover_charge(refund + kills * motion.hover_kill_bonus)
+		if not run:
+			# A run pays for every kill when it counts them, not only for shots.
+			player.hook.refund(kills * tune.hook_kill_refund)
 		if run:
 			run.after_shot(shot)
 

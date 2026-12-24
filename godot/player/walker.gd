@@ -97,6 +97,9 @@ var climb_left := 0.0
 var _jump_buffer := 0.0
 var hop_count := 0
 var slide_gain := 0.0
+# Speed this step's slide added from a run. Not a trick, so it loads no rounds.
+var slide_boost := 0.0
+var slide_boost_rest := 0.0
 var pump_strength := 0.0
 var skim_gain := 0.0
 var _ground_time := 0.0
@@ -176,6 +179,8 @@ func reset() -> void:
 	hop_count = 0
 	_ground_time = 0.0
 	slide_gain = 0.0
+	slide_boost = 0.0
+	slide_boost_rest = 0.0
 	pump_strength = 0.0
 	skim_gain = 0.0
 	mode = Mode.AIR
@@ -377,6 +382,16 @@ func _land_slide(approach: Vector3, wish: Vector3, motion: Motion, earned: bool)
 		room = 0.0
 	slide_gain = minf(room, minf(motion.dive_bonus_limit, (impact - 6.0) * motion.dive_transfer))
 	velocity = direction * (carried + slide_gain) + Vector3.UP * velocity.y
+
+# Kick off into a slide from a run. Anything already faster keeps its speed
+# and leaves the boost ready.
+func _boost_slide(flat: Vector3, motion: Motion) -> Vector3:
+	var speed := flat.length()
+	if slide_boost_rest > 0.0 or speed < motion.slide_boost_min_speed or speed >= motion.slide_boost_limit:
+		return flat
+	slide_boost = minf(motion.slide_boost, motion.slide_boost_limit - speed)
+	slide_boost_rest = motion.slide_boost_cooldown
+	return flat / speed * (speed + slide_boost)
 
 func _dash_carry(flat: Vector3, direction: Vector3, motion: Motion) -> float:
 	# Keep the full speed forward, a fraction sideways and none on reversal.
@@ -594,6 +609,8 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	climbing = false
 	var grounded := is_on_floor()
 	slide_gain = 0.0
+	slide_boost = 0.0
+	slide_boost_rest = maxf(0.0, slide_boost_rest - dt)
 	pump_strength = 0.0
 	skim_gain = 0.0
 	dash_started = false
@@ -724,6 +741,8 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			# The ground dash sets and bleeds its own burst below.
 			pass
 		elif sliding or low:
+			if slide_started:
+				flat = _boost_slide(flat, motion)
 			flat = slide_velocity(flat, wish, motion, dt)
 		else:
 			flat = ground_velocity(flat, wish, speed, motion, dt)

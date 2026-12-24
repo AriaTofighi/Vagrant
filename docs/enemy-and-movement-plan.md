@@ -129,7 +129,8 @@ Create `godot/tuning/difficulty.gd` (`extends Resource`, matching Vagrant's `pre
 | `tier` | `0` | `1` | `2` | `3` | `4` | `5` |
 | `title` | `"Standard"` | `"Overclock"` | `"Scorched Deck"` | `"Relentless"` | `"Crossfire"` | `"Vagrant Protocol"` |
 | `hp_scale` | `1.00` | `1.03` | `1.06` | `1.09` | `1.12` | `1.15` |
-| `move_scale` | `1.00` | `1.05` | `1.09` | `1.12` | `1.15` | `1.18` |
+| `move_scale` | `1.00` | `1.05` | `1.09` | `1.25` | `1.35` | `1.44` |
+| `bolt_scale` | `1.00` | `1.00` | `1.00` | `1.15` | `1.25` | `1.35` |
 | `damage_scale` | `1.00` | `1.00` | `1.00` | `1.05` | `1.20` | `1.25` |
 | `windup_scale` | `1.00` | `0.88` | `0.85` | `0.82` | `0.78` | `0.75` |
 | `recovery_scale` | `1.00` | `0.88` | `0.85` | `0.82` | `0.78` | `0.75` |
@@ -141,6 +142,7 @@ Create `godot/tuning/difficulty.gd` (`extends Resource`, matching Vagrant's `pre
 | `kestrel_double_shot` | `false` | `false` | `false` | `false` | `true` | `true` |
 | `warden_lingering_ring` | `false` | `false` | `true` | `true` | `true` | `true` |
 | `strider_cover_leap` | `false` | `false` | `false` | `true` | `true` | `true` |
+| `punishes_retreat` | `false` | `false` | `false` | `true` | `true` | `true` |
 | `director_stagger` | `0.60` | `0.50` | `0.45` | `0.40` | `0.35` | `0.30` |
 
 Provide a static factory `static func for_tier(level: int) -> Resource` returning a configured `DifficultyProfile` instance.

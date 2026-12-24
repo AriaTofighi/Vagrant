@@ -569,6 +569,7 @@ func _enemy_defeated(enemy: Enemy) -> void:
 	if enemy.struck_by == 0:
 		kills += 1
 		_count_kill(enemy)
+		game.player.hook.refund(game.tune.hook_kill_refund)
 		# Paid in scrap, which has to reach the player first.
 		var bits := LARGE_SCRAP
 		if enemy.agent:

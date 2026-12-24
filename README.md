@@ -274,7 +274,7 @@ Look above your health bar for the move name. If the speed display is on, you al
 
 ### Grappling
 
-The grapple has a **6-second cooldown** after release, a strike, a miss or a canceled shot. The timer appears beside your health. Press again when it clears. Holding the button during cooldown does not queue a shot. If the hook never fires, it stays ready. Landing and earning a new strike do not shorten the wait.
+The grapple has a **6-second cooldown** after release, a strike, a miss or a canceled shot. Each kill takes a second off, even while you swing. A grapple strike that kills clears it. The timer appears beside your health. Press again when it clears. Holding the button during cooldown does not queue a shot. If the hook never fires, it stays ready. Landing does not shorten the wait.
 
 Aim at a machine and grapple to reel yourself in. You strike it, bounce clear and get your air dash back. The gold bracket around an enemy shows when it is in reach. A gray one means your strike is spent: kill with your gun to earn it back. Until then the hook goes past machines to whatever is behind them.
 
@@ -297,6 +297,8 @@ The hook preserves motion across the cable. The first pull builds over 0.12 seco
 ### Practice controls
 
 Try the marked beam at the bottom of the right ramp. Slide under it, let go of Ctrl and fire at the plate beyond it. The character stays low until there is room to stand. Sliding off an edge with Ctrl held gives a normal fall.
+
+Slide out of a run or sprint for a burst of up to 6.5 m/s, to a limit of 26 m/s. The burst takes 3 seconds to come back. A dash or swing that is already faster keeps its speed and does not use it.
 
 Steer across a slide to turn, or pull back to brake. Slopes change your speed. To dive after leaving an edge, release Ctrl and press it again in the air. Hold it through touchdown to transfer some downward speed into the slide. A low impact sound and a fan of dust indicate a speed gain.
 
@@ -373,9 +375,9 @@ Run `godot --headless --fixed-fps 120 --path godot --script res://tools/coop_che
 
 Raise `VERSION` in `godot/network/coop.gd` whenever a message between players changes.
 
-## Main menu check
-
 `online_check.gd` joins with codes over WebRTC, through a signaling server on this computer. It needs Node. Run `npm ci` in `server` once, then `python tools/check.py online`.
+
+## Main menu check
 
 Run `godot --headless --path godot --script res://tools/title_check.gd` to check navigation, text layout and the framing of the title shot at five window sizes.
 

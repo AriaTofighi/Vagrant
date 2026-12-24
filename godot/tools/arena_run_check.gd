@@ -175,6 +175,8 @@ func test_grapple() -> void:
 	first.dormant = true
 	expect(await grapple_into(first) > 0 and first.hp <= 0, "a strike kills")
 	expect(not p.hook.strike_ready, "but its own kill does not bring it back")
+	expect(p.hook.cooldown_left == 0.0, "though it clears the cooldown")
+	p.hook.cooldown_left = 6.0
 	var second := spawn("WARDEN", Vector3(0, 0.02, -4))
 	second.dormant = true
 	hold(Vector3(0, 12, 26))
@@ -875,7 +877,7 @@ func test_top_levels() -> void:
 	run = game.run
 	give_top("chain_reaction")
 	target = spawn("SKITTERER", Vector3(0, 0.02, 0))
-	small = spawn("SKITTERER", Vector3(9, 0.02, 0))
+	var small := spawn("SKITTERER", Vector3(9, 0.02, 0))
 	await physics_frame
 	target.damage(500)
 	run._destroyed(target, 0)

@@ -5,6 +5,11 @@ extends Resource
 @export var hop_bonus_limit := 1.0
 @export var hop_friction := 0.65
 @export var slide_drag := 3.5
+# Speed added by sliding out of a run, up to the limit, once per cooldown.
+@export var slide_boost := 6.5
+@export var slide_boost_limit := 26.0
+@export var slide_boost_min_speed := 10.0
+@export var slide_boost_cooldown := 3.0
 @export var downhill_gain := 1.85
 @export var slide_steering := 13.0
 @export var dive_acceleration := 48.0
