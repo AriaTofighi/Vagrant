@@ -8,6 +8,46 @@
 
 Only human Solo runs are recorded. Each attempt produces a pair of files with the same name. The `.jsonl` file contains game commands and state. The silent `.mp4` shows the game and its HUD, including upgrade choices and the pause menu. Desktop windows, microphone input and system audio are excluded. Both files stay on this computer. Recording does not change scores or unlocks. These files are separate from the AI Pilot replay list.
 
+## Train the Imitation pilot
+
+Use the source checkout with Python 3.10 or later and PyTorch. A CPU installation is sufficient. The trainer uses two PyTorch CPU threads. Training reads the JSONL data. The optional MP4 is for visual review.
+
+1. Start **Play Vagrant.cmd** or run the main scene from the editor. The game starts a local monitor automatically. It checks for finished recordings at startup and every five seconds until the game closes. Exports can record runs, but only the source checkout starts training.
+2. Turn on **Solo → Record for AI**. Finish a run with a random seed. You can use **Allow all Solo difficulties** to play a tier you have not unlocked. The run is eligible for training but still cannot earn records or unlocks. Both wins and losses count. You can start another run immediately.
+3. Open **F9 → AI Pilot**, turn on **Imitate my play**, select **Experienced** and choose **Watch run**. The pilot loads the latest model when the attempt starts. A later training pass does not change an active attempt. A saved pilot replay uses its recorded commands and loadout.
+4. Compare several attempts with your own runs. Check the timing of turns, shots, jumps, dashes and grapples. A higher survival rate alone cannot show whether the pilot plays like you.
+
+The monitor waits for each training pass to finish before starting another. It checks for new recordings again after each pass. A pass already in progress can finish after you close the game. The next launch picks up any missed recordings. Unfinished `.partial` files are ignored. Review `build/imitation/monitor.log` for activity, excluded attempts and errors. Set `VAGRANT_PYTHON` to the full path of the Python executable that has PyTorch installed if the default interpreter cannot find it.
+
+For a manual training pass, use **Train Imitation Pilot.cmd** or the first command below. The second command starts a standalone watcher for use while the game is closed. Press **Ctrl+C** to stop that watcher.
+
+```sh
+python tools/train_imitation.py
+python tools/train_imitation.py --watch
+```
+
+The trainer skips frames and choices while invulnerability, unlimited ammunition or unlimited hover is active. If you turn an aid off, training can use the rest of the run. A chosen seed or a developer change to the fight or build excludes the entire attempt. Use `--include-assisted` only to bypass these filters. Use `--folder PATH` for a collection elsewhere. The trainer ignores partial files and skips abandoned attempts, incompatible versions and malformed recordings. If no run qualifies, it leaves the current model in place.
+
+Older recordings only have a combined assistance flag. The trainer skips flagged attempts unless you have reviewed them. The local file `build/imitation/reviewed.json` maps each reviewed JSONL file's lowercase SHA-256 digest to its first allowed physics tick. Use zero for a whole recording or the first tick after an assisted opening. Keep this file for future training passes. The original recordings stay unchanged.
+
+The current model is `build/imitation/model.json`. Each training pass stores a copy and a `report.json` in `build/imitation/runs/<revision>/`. The build folder is local and ignored by Git. The report lists the training runs, scores for new recordings, excluded recordings and the number of positive examples for each action.
+
+### How to read the results
+
+The trainer first measures how well the current model predicts your actions on each new eligible recording. If several runs arrive together, it scores each one with the same model. It then trains a new model from all eligible recordings, including the runs it just scored. Keep the recordings in the folder so future training passes include them.
+
+Each entry in `before_training` identifies the run and the model that made the predictions. A true `seed_seen` means the earlier model trained on another run with the same seed. A new recording can still contain familiar situations. The first training pass has no previous model to score. A manual rebuild with the same recordings also produces no new scores.
+
+Movement accuracy measures how often the predicted direction matches your input, including standing still. Compare it with always choosing the most common training direction. Each button has a Brier score, the mean squared difference between the predicted probability and the actual input. Lower is better. The constant baseline uses that button's frequency in training. These scores measure predictions on recorded situations. They do not measure how well the pilot recovers from its own mistakes.
+
+The network uses the latest observation and one from up to 0.2 seconds earlier. It predicts nine movement directions including idle, plus seven action probabilities. For each weapon the trainer measures which keys you press next, how long you hold them and how your direction changes with the distance to visible enemies. It also measures repeated jumps, fast turns, the angle at which you start firing and how often you aim at a visible Agent during a boss fight. Only training runs contribute to these measurements.
+
+For each weapon the pilot also learns pauses of up to one second between bursts. Time spent looking for another target counts toward that pause. When a jump coincides with a slide, the pilot samples the recorded delay between releasing Slide and pressing Jump. It can also keep holding Slide if you did so in the recordings. A dash can start together with a slide. The pilot avoids starting a dash in the middle of a slide.
+
+The pilot uses a delayed mouse controller for aiming. It does not reproduce individual mouse movements or train on the video. All three skill levels use the same recordings. They vary reaction time, turns, aim error and how long they hold movement keys.
+
+Card choices use how often you selected each option when offered. In **AI Pilot**, choose the weapon independently of the seed. If the model has no recordings for that weapon, it borrows habits from the other weapon in its pair (Carbine and Locator, or Shotgun and Blaster). If neither is available, it uses the first recorded profile. The pilot always equips the weapon you select. Command-line Imitation runs still rotate through recorded loadouts by seed, starting with seed 1.
+
 ## Video setup
 
 Use a build of FFmpeg with the `libx264` encoder. Put FFmpeg on your PATH or set the `FFMPEG` environment variable to the full path of the executable before starting Vagrant. **NO VIDEO** means the recorder is saving data only. Check FFmpeg and free disk space before the next run.
@@ -43,10 +83,10 @@ Each line is a JSON object. One file contains one attempt.
 
 Ticks start at zero. Each command advances the game by one physics tick, normally 1/120 second. Waiting on menus does not advance this counter. The `ms` field measures real milliseconds from the start of the recording. Several ticks can run in one rendered frame.
 
-The normal observation rate is 15 Hz. Each observation precedes the actions in its frame. A single command marked by `state.resumed` can already include a camera change. Skip that frame for imitation. End a sequence at each pause, choice or change of Space. Keep entire runs and repeated seeds together when dividing the data into training and evaluation sets.
+The normal observation rate is 15 Hz. Each observation precedes the actions in its frame. A single command marked by `state.resumed` can already include a camera change. Skip that frame for imitation. End a sequence at each pause, choice or change of Space. Score each new recording before using any of its frames for training.
 
 - Read action fields in `start.columns` order. Bit `i` of the button mask corresponds to `start.buttons[i]`. Movement is camera-relative. Turn and tilt are effective input changes in radians since the preceding simulation step. Angles include separate pitch and recoil fields. FOV is in degrees.
 - Positions are world XYZ in metres. Depth holds nine distances to architecture in screen order, capped at 80 m. Enemy and projectile visibility uses the camera frustum and a ray to a representative point. This approximation can miss partially visible objects. The radar is a separate source of information about nearby enemies behind cover.
 - Enemy rows contain ID, type, centre, urgent warning, guarding, warded, carrying salvage and health fraction when available. Radar rows contain ID, horizontal offsets X and Z, height band, Agent, guarding and salvage flags. Bolt rows contain pool slot, position and radius. Slots can be reused. Estimate motion from previous observations.
 - Events start with the absolute tick and event name. `fire` carries the shot sequence, weapon, heading and sight target. `hit` carries the same sequence, target ID and counts by body, armour and core. One shot can land more than once. `damage` gives the enemy ID, health lost and health remaining, including effects and strikes. `hurt` gives player health lost and source. Keep events and end statistics out of the model inputs.
-- A run can end with `won`, `lost`, `reset`, `left` or `quit`. Only the first two settle the outcome. Use the end record to identify assisted runs, including chosen seeds and developer tools.
+- A run can end with `won`, `lost`, `reset`, `left` or `quit`. Only the first two settle the outcome. The `assisted` flag is for game records. New recordings also store `difficulty_override` at the start, `aided` on frames and choices, and `developer_changed` at the end.

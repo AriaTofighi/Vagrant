@@ -10,6 +10,7 @@ const Warden = preload("res://combat/enemies/warden.gd")
 const Aim = preload("res://tools/pilot_aim.gd")
 const Skill = preload("res://tools/pilot_skill.gd")
 const Style = preload("res://tools/pilot_style.gd")
+const Imitation = preload("res://tools/imitation.gd")
 const UP := Vector3.UP
 const HZ := 120.0
 var game: Practice
@@ -55,6 +56,7 @@ var _held_keys := Vector2.ZERO
 var _release_at := -1
 # Set for a trained pilot, which can also strike and rest moves.
 var style: Style
+var imitation: Imitation
 var _marked: Node3D
 var _strike_at := 0
 var _strike_start := -1
@@ -439,8 +441,23 @@ func _search() -> Vector3:
 
 func act() -> Command:
 	if game.run.halted():
+		if imitation:
+			imitation.reset_context()
+			aim.interrupt(tick)
+			turn = Vector2.ZERO
+			trigger = false
 		return choose()
 	tick += 1
+	var cmd := Command.new()
+	if imitation:
+		# Imitation never scans the hidden world or invokes the route planner.
+		turn = imitation.drive(game, tick, aim, cmd, turn)
+		visible = imitation.visible
+		mouse = -turn / (HZ * deg_to_rad(game.tune.sensitivity))
+		game.cam.look(mouse, game.tune)
+		cmd.fire_pressed = cmd.fire and not trigger
+		trigger = cmd.fire
+		return cmd
 	if tick % 7 == 1 or (focus != null and (not is_instance_valid(focus) or focus.hp <= 0)):
 		scan()
 	if tick >= _plan_at:
@@ -448,7 +465,6 @@ func act() -> Command:
 		_plan_at = tick + skill.plan_ticks
 		if not skill.reference:
 			_plan_at += _movement_rng.randi_range(-2, 2)
-	var cmd := Command.new()
 	if not style:
 		traverse(cmd)
 	elif not strike(cmd):
@@ -508,7 +524,7 @@ func _enforce(cmd: Command) -> void:
 		else:
 			cmd.dash_pressed = false
 
-# Read the cards for a moment, then take one at random.
+# Pause before choosing. Imitation uses the player's recorded preferences.
 func choose() -> Command:
 	var cmd := Command.new()
 	mouse = Vector2.ZERO
@@ -520,6 +536,6 @@ func choose() -> Command:
 		cmd.choice = 1 + absi(hash([_variation, 8111, _picks])) % cards
 		reading = 0
 	elif reading > 150 and cards > 0:
-		cmd.choice = rng.randi_range(1, cards)
+		cmd.choice = imitation.choice(game.run) if imitation else rng.randi_range(1, cards)
 		reading = 0
 	return cmd

@@ -5,6 +5,8 @@ const Practice = preload("res://practice.gd")
 const Pilot = preload("res://tools/arena_pilot.gd")
 const Aim = preload("res://tools/pilot_aim.gd")
 const Skill = preload("res://tools/pilot_skill.gd")
+const Imitation = preload("res://tools/imitation.gd")
+const PROFILES := Skill.PROFILES + Imitation.PROFILES
 const Style = preload("res://tools/pilot_style.gd")
 const Tape = preload("res://tools/arena_tape.gd")
 const Weapon = preload("res://combat/weapon.gd")
@@ -21,6 +23,9 @@ var game: Practice
 var pilot: Pilot
 var tape := Tape.new()
 var profile := Skill.DEFAULT
+var starting_weapon := int(Weapon.Kind.CARBINE)
+var policy: Imitation
+var error := ""
 # How a trained pilot plays, and the moves it has to do without.
 var style: Style
 var replay := false
@@ -39,10 +44,21 @@ var _expected := {}
 # What to credit when a shot in the air lands, by shot number.
 var _flying := {}
 
-func record(base: String, style: String, variation: int, goal: int, tier: int, save: bool) -> bool:
-	if style not in Skill.PROFILES or goal < 1 or goal > Practice.Hunt.ROUNDS or tier < 0 or tier > 5:
+func record(base: String, style: String, variation: int, goal: int, tier: int, save: bool,
+		weapon_index := -1) -> bool:
+	if style not in PROFILES or goal < 1 or goal > Practice.Hunt.ROUNDS or tier < 0 or tier > 5:
+		return false
+	if weapon_index < -1 or weapon_index >= Weapon.NAMES.size():
+		error = "Choose a valid weapon."
 		return false
 	profile = style
+	starting_weapon = maxi(0, weapon_index)
+	if profile in Imitation.PROFILES:
+		policy = Imitation.new()
+		if not policy.load_policy(variation, profile, weapon_index):
+			error = "No model ready. Finish a recorded Solo run and allow time for training."
+			return false
+		starting_weapon = policy.weapon
 	if save:
 		if FileAccess.file_exists(base + ".bin") or FileAccess.file_exists(base + ".json"):
 			return false
@@ -66,6 +82,8 @@ func playback(base: String) -> bool:
 		return false
 	_expected = metadata(base)
 	profile = str(_expected.get("profile", "Recorded"))
+	# Standard recordings made before weapon selection always used the Carbine.
+	starting_weapon = clampi(int(_expected.get("weapon", Weapon.Kind.CARBINE)), 0, Weapon.NAMES.size() - 1)
 	return true
 
 func begin(world: Practice) -> void:
@@ -75,6 +93,12 @@ func begin(world: Practice) -> void:
 	game.menu.select_mode(Practice.Pause.PracticeMode.ARENA)
 	game.menu.practice_tier = tape.tier
 	game.run_seed = tape.variation
+	# Replays need the original loadout but never need the model itself.
+	game.starting_weapon = starting_weapon as Weapon.Kind
+	if policy:
+		game.run_pool = policy.pool
+	elif replay and profile in Imitation.PROFILES:
+		game.run_pool = int(_expected.get("pool", game.run_pool))
 	game.reset()
 	game.cam.update_fov(game.tune)
 	game.shot_fired.connect(_on_shot)
@@ -82,7 +106,10 @@ func begin(world: Practice) -> void:
 	if not replay:
 		if style and not style.allows("strike"):
 			game.tune.reel_speed = 0.0
-		pilot = Pilot.new(game, tape.variation, profile, style)
+		pilot = Pilot.new(game, tape.variation, Skill.DEFAULT if policy else profile, style)
+		pilot.imitation = policy
+		if policy:
+			policy.configure(pilot.aim)
 
 func _on_landed(shot: Weapon.Shot, _at: Vector3) -> void:
 	if shot.hits.is_empty() or not _flying.has(shot.number):
@@ -95,7 +122,7 @@ func _on_landed(shot: Weapon.Shot, _at: Vector3) -> void:
 func _on_shot(shot: Weapon.Shot) -> void:
 	shots += 1
 	var p := game.player
-	var weapon := "Shotgun" if game.weapon.kind == Weapon.Kind.SHOTGUN else "Carbine"
+	var weapon: String = Weapon.NAMES[shot.kind]
 	var move := p.movement_label()
 	if p.hook.timed_release or ticks < _sling_until:
 		move = "Slingshot"
@@ -162,13 +189,16 @@ func step(dt: float) -> Command:
 	return cmd
 
 func summary() -> Dictionary:
-	var info := {"profile": profile, "seed": str(tape.variation), "tier": tape.tier, "goal": tape.goal,
+	var info := {"profile": profile, "weapon": starting_weapon, "seed": str(tape.variation), "tier": tape.tier, "goal": tape.goal,
 			"cleared": game.wave_spawner.cleared(), "ticks": ticks, "outcome": result, "kills": total,
 			"damage": damage, "shots": shots, "hits": hits, "stats": stats,
 			"checkpoint": str(_checkpoint()), "version": ProjectSettings.get_setting("application/config/version")}
 	if style:
 		info["style"] = style.values()
 		info["banned"] = style.banned
+	if policy:
+		info["model"] = policy.revision
+		info["pool"] = policy.pool
 	return info
 
 func finish() -> bool:

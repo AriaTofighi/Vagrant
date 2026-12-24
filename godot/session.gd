@@ -21,10 +21,27 @@ func _ready() -> void:
 		var viewer := PilotViewer.new(play)
 		add_child(viewer)
 		play.home.pilot_requested.connect(viewer.open)
+		_monitor_recordings()
 	play.menu.benchmark_requested.connect(start_benchmark, CONNECT_DEFERRED)
 	set_process(false)
 	set_physics_process(false)
 	set_process_input(false)
+
+func _monitor_recordings() -> void:
+	# Only the source checkout has the trainer. A standalone export must
+	# never look for Python scripts alongside an installed game.
+	if not OS.has_feature("editor") or DisplayServer.get_name() == "headless":
+		return
+	var script := ProjectSettings.globalize_path("res://").path_join("../tools/monitor_imitation.py").simplify_path()
+	if not FileAccess.file_exists(script):
+		return
+	var python := OS.get_environment("VAGRANT_PYTHON")
+	if python.is_empty():
+		python = "python.exe" if OS.get_name() == "Windows" else "python3"
+	var folder := ProjectSettings.globalize_path(Practice.HumanRun.DIRECTORY)
+	var args := PackedStringArray(["-u", script, str(OS.get_process_id()), folder])
+	if OS.create_process(python, args, false) < 0:
+		push_warning("Automatic training unavailable. Set VAGRANT_PYTHON to the Python executable.")
 
 func start_benchmark() -> void:
 	if run or not play.menu.visible:

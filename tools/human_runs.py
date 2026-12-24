@@ -24,8 +24,8 @@ def clock(ms):
     return f"{minutes:02d}:{remainder / 1000:06.3f}"
 
 
-def inspect_run(path, timeline=False):
-    """Check the stream in order. Never assume a frame has eight commands."""
+def read_run(path, timeline=False, consume=None):
+    """Validate in order. Consumers must discard their samples if the footer fails."""
     ticks = frames = choices = play_ticks = last_ms = 0
     counts = Counter()
     end = None
@@ -33,6 +33,8 @@ def inspect_run(path, timeline=False):
         start = json.loads(stream.readline())
         if (start["type"], start["source"], start["format"]) != ("start", "human_solo", 1):
             raise ValueError("unsupported recording")
+        if consume:
+            consume(start)
         columns = start["columns"]
         time_index = columns.index("ms")
         mask_index = columns.index("buttons")
@@ -61,6 +63,8 @@ def inspect_run(path, timeline=False):
                     play_ticks += len(actions)
                 ticks += len(actions)
                 frames += 1
+                if consume:
+                    consume(row)
                 continue
             if row["ms"] < last_ms:
                 raise ValueError(f"clock went backwards on line {line}")
@@ -78,8 +82,16 @@ def inspect_run(path, timeline=False):
                 end = row
             else:
                 raise ValueError(f"unknown record on line {line}")
+            if consume:
+                consume(row)
     if end is None or end["frames"] != frames or end["choices"] != choices:
         raise ValueError("missing or inconsistent end record")
+    return start, end, counts, play_ticks
+
+
+def inspect_run(path, timeline=False):
+    start, end, counts, play_ticks = read_run(path, timeline)
+    choices = end["choices"]
     seconds = play_ticks / start["hz"]
     flag = " assisted" if end["assisted"] else ""
     video = end.get("video", {})

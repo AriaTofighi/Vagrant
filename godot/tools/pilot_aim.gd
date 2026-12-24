@@ -221,7 +221,8 @@ func drive(now: int, cam: Camera, w: Weapon, cmd: Command, turn: Vector2, search
 	_read(now)
 	_recoil(now, w, turn)
 	if now < _react_at or not _view or not _view.id:
-		cmd.fire = now < _burst_end and not w.switching and w.ammo > 0
+		if cmd:
+			cmd.fire = now < _burst_end and not w.switching and w.ammo > 0
 		if now < _react_at:
 			return turn * 0.85
 	var target := search
@@ -237,13 +238,13 @@ func drive(now: int, cam: Camera, w: Weapon, cmd: Command, turn: Vector2, search
 	var flat := maxf(0.1, delta.slide(Vector3.UP).length())
 	var error := Vector2(wrapf(atan2(-delta.x, -delta.z) - cam.yaw, -PI, PI),
 			atan2(delta.y, flat) - cam.pitch - _rise)
-	var desired := (error * 8.0).limit_length(3.0)
+	var desired := (error * 8.0).limit_length(3.0 if cmd else 5.2 * skill.turn_speed)
 	if tracking:
 		var d := maxf(delta.length(), 1.0)
 		var rate := Vector2(-relative.dot(cam.aim.x) / flat, relative.dot(cam.aim.y) / d)
 		desired = _sweep(now, error, rate.limit_length(5.0), w.kind == Weapon.Kind.SHOTGUN)
 		var reach := cam.eye.distance_to(target)
-		if not w.locked and now >= _swap_at and not w.switching:
+		if cmd and not w.locked and now >= _swap_at and not w.switching:
 			if w.kind == Weapon.Kind.CARBINE and reach < 13 and w.shells > 0 and not w.reloading:
 				cmd.weapon_slot = 2
 			elif w.kind == Weapon.Kind.SHOTGUN and reach > 18 and not w.reloading:
@@ -251,9 +252,9 @@ func drive(now: int, cam: Camera, w: Weapon, cmd: Command, turn: Vector2, search
 			if cmd.weapon_slot:
 				_swap_at = now + 96
 				_burst_end = 0
-		if not cmd.weapon_slot:
+		if cmd and not cmd.weapon_slot:
 			cmd.fire = _trigger(now, w, reach, error, turn)
-	elif w.ammo < w.capacity / 3.0 and not cmd.fire:
+	elif cmd and w.ammo < w.capacity / 3.0 and not cmd.fire:
 		cmd.reload_pressed = true
 	if attention == Attention.DISORIENTED:
 		desired *= 0.42

@@ -387,6 +387,8 @@ Run `godot --headless --path godot --script res://tools/benchmark_check.gd` to c
 
 To collect your own gameplay for AI training, open **Solo**, turn on **Record for AI** and start a run. With FFmpeg on your PATH, each attempt automatically saves a silent MP4 and a matching data file. Select **Open folder** to see both. See the [human recording guide](docs/human-runs.md) for setup and timing.
 
+While you play from source, Vagrant automatically trains on finished Solo recordings. In **F9 → AI Pilot**, turn on **Imitate my play** and select **Experienced** for the closest match. **Average** reacts more slowly and **Expert** reacts faster. See [training and evaluation](docs/human-runs.md#train-the-imitation-pilot) for requirements and report details.
+
 Debug builds include **Settings → Dev**. To enable it in other builds, start the game with `-- --dev-tools`.
 
 Turn on **Allow all Solo difficulties** to choose any tier from 0 to 5 under **Solo → Enemy difficulty**. The game remembers the setting. It leaves weapon unlocks and co-op difficulty unchanged. Runs above your earned tier give no records or unlocks. Runs on earned tiers still count under the usual rules.

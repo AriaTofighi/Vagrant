@@ -56,7 +56,7 @@ func configure(args: PackedStringArray) -> bool:
 	var tier := int(args[4]) if args.size() > 4 else 0
 	var profile := args[5].capitalize() if args.size() > 5 else Run.Skill.DEFAULT
 	if FileAccess.file_exists(path + ".csv") or not attempt.record(path, profile, variation, goal, tier, true):
-		printerr("Check the profile, goal, tier and output path. Use a fresh name.")
+		printerr(attempt.error if attempt.error != "" else "Check the profile, goal, tier and output path. Use a fresh name.")
 		return false
 	events = FileAccess.open(path + ".csv", FileAccess.WRITE)
 	if not events:

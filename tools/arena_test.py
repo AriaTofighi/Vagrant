@@ -13,7 +13,8 @@ def main():
     parser.add_argument('--godot', default='godot')
     parser.add_argument('--goal', type=int, default=3)
     parser.add_argument('--tier', type=int, default=0)
-    parser.add_argument('--profile', choices=['average', 'experienced', 'expert', 'reference'],
+    parser.add_argument('--profile', choices=['average', 'experienced', 'expert', 'reference',
+                                              'imitation_average', 'imitation', 'imitation_expert'],
                         default='experienced')
     parser.add_argument('--require-clear', action='store_true',
                         help='Also fail if any pilot does not reach its goal.')

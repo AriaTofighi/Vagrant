@@ -28,6 +28,7 @@ var _frames := 0
 var _choices := 0
 var _damage := 0
 var _assisted := false
+var _aided_frame := false
 var _stepping := false
 var _look := Vector2.ZERO
 var _state := {}
@@ -72,6 +73,7 @@ func start(game) -> void:
 	_choices = 0
 	_damage = 0
 	_assisted = game.run.assisted()
+	_aided_frame = false
 	_stepping = false
 	_state.clear()
 	_actions.clear()
@@ -98,6 +100,7 @@ func start(game) -> void:
 		"engine": Engine.get_version_info().string, "utc": stamp,
 		"seed": game.run_seed, "code": game.run.code(), "pool": game.run_pool,
 		"tier": game.encounter_tier, "weapon": Weapon.NAMES[game.weapon.kind],
+		"difficulty_override": game.run.difficulty_override,
 		"setup": _settings(game.tune), "motion": _settings(game.motion),
 		"chosen_seed": game.chosen_code != "", "invulnerable": game.menu.immortal,
 		"unlimited_ammo": game.menu.unlimited, "unlimited_hover": game.menu.unlimited_hover,
@@ -123,6 +126,7 @@ func before_step(game, cmd: Command) -> void:
 		if cmd.choice > 0:
 			_choice(game, cmd.choice)
 		return
+	_aided_frame = _aided_frame or game.run.practice_aids()
 	if _state.is_empty():
 		# On resume the camera may already have moved. Keep this one command
 		# separate so a learner can discard it without losing the next seven.
@@ -182,6 +186,7 @@ func _choice(game, index: int) -> void:
 			shown[id] = Build.Catalogue.DATA[id]
 	_choices += 1
 	_write({"type": "choice", "tick": _tick, "ms": _ms(), "space": run.space, "kind": kind,
+		"aided": run.practice_aids(),
 		"levels": run.build.levels, "salvage": run.build.salvage, "hp": game.player.health,
 		"options": cards, "cards": shown, "selected": index - 1}, true)
 
@@ -213,7 +218,9 @@ func _commit() -> void:
 		return
 	_frames += 1
 	_write({"type": "frame", "tick": _tick - _actions.size(), "state": _state,
+		"aided": _aided_frame,
 		"actions": _actions, "events": _events}, _frames % 30 == 0)
+	_aided_frame = false
 	_state = {}
 	_actions.clear()
 	_events.clear()
@@ -235,6 +242,7 @@ func finish(game, reason: String) -> void:
 	_video = null
 	var run = game.run
 	_write({"type": "end", "reason": reason, "ms": ms, "video": video, "ticks": _tick, "frames": _frames,
+		"developer_changed": run.developer_changed,
 		"choices": _choices, "assisted": _assisted or run.assisted(), "space": run.space,
 		"elapsed": run.elapsed, "hp": game.player.health, "kills": run.kills,
 		"damage_dealt": _damage, "damage_taken": run.damage_taken, "killer": run.killer,

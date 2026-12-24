@@ -191,8 +191,9 @@ var space := 1
 var met: Array[String] = []
 # The Space is clear. Its choices come next, then the one after it.
 var _between := false
-# Developer tools changed this run, so it is never saved.
-var _tampered := false
+# Both flags block records. Only a difficulty override is allowed for imitation.
+var difficulty_override := false
+var developer_changed := false
 var _outro := -1.0
 # The Agent has fallen, so the field clears on the next step.
 var _boss_down := false
@@ -243,7 +244,8 @@ func release() -> void:
 func begin() -> void:
 	last_killer = killer
 	# Remember the override even if the switch changes partway through the run.
-	_tampered = not game.automated and not game.coop.active and game.encounter_tier > progression.highest_unlocked_tier
+	difficulty_override = not game.automated and not game.coop.active and game.encounter_tier > progression.highest_unlocked_tier
+	developer_changed = false
 	build = Build.new()
 	build.gun = game.weapon.kind
 	build.locked = Unlocks.missing(game.run_pool)
@@ -498,12 +500,12 @@ func take(id: String) -> void:
 # --- Developer tools -----------------------------------------------------
 
 func dev_level(id: String, change: int) -> void:
-	_tampered = true
+	developer_changed = true
 	build.set_level(id, build.level(id) + change)
 	_apply()
 
 func dev_clear() -> void:
-	_tampered = true
+	developer_changed = true
 	for id: String in build.upgrades.duplicate():
 		build.set_level(id, 0)
 	_apply()
@@ -511,7 +513,7 @@ func dev_clear() -> void:
 func dev(action: String) -> void:
 	if state != State.FIGHTING:
 		return
-	_tampered = true
+	developer_changed = true
 	var p = game.player
 	match action:
 		"offer":
@@ -1415,8 +1417,11 @@ func core_ratio() -> float:
 # counts towards a record.
 func assisted() -> bool:
 	if game.coop.active:
-		return _tampered
-	return _tampered or game.chosen_code != "" or game.menu.immortal or game.menu.unlimited or game.menu.unlimited_hover
+		return developer_changed
+	return developer_changed or difficulty_override or game.chosen_code != "" or practice_aids()
+
+func practice_aids() -> bool:
+	return game.menu.immortal or game.menu.unlimited or game.menu.unlimited_hover
 
 func _finish(result: State) -> void:
 	state = result

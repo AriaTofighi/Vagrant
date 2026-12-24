@@ -14,6 +14,8 @@ var _unit := 1.0
 var _sized: Array[Callable] = []
 var _panel := VBoxContainer.new()
 var _profile := OptionButton.new()
+var _imitate := CheckBox.new()
+var _weapon := OptionButton.new()
 var _tier := OptionButton.new()
 var _goal := SpinBox.new()
 var _seed := SpinBox.new()
@@ -47,26 +49,32 @@ func _ready() -> void:
 	_sized.append(func() -> void: columns.add_theme_constant_override("separation", _px(46)))
 	var setup := _column(columns, 466)
 	_heading(setup, "RUN OPTIONS", 30)
-	# Display names and the separator must never change a recording's profile key.
 	for profile: String in Run.Skill.PROFILES:
-		if profile == Run.Skill.REFERENCE:
-			_profile.add_separator()
-		_profile.add_item(profile_label(profile))
-		_profile.set_item_metadata(_profile.item_count - 1, profile)
+		if profile != Run.Skill.REFERENCE:
+			_profile.add_item(profile)
 	for tier in Difficulty.MAX_TIER + 1:
 		_tier.add_item(Difficulty.label(tier))
 	_field(setup, "Pilot skill", _profile)
-	_profile.tooltip_text = "Controls aiming, dodges, route choices and grapple timing."
+	_profile.tooltip_text = "Average reacts more slowly. Expert reacts faster and aims more consistently."
+	_imitate.text = "Imitate my play"
+	_imitate.tooltip_text = "Use your recorded Solo runs. Experienced is the closest match to you."
+	setup.add_child(_imitate)
+	for weapon: String in Run.Weapon.NAMES:
+		_weapon.add_item(weapon)
+	_weapon.select(Run.Weapon.Kind.CARBINE)
+	_weapon.tooltip_text = "Keep the same seed to compare weapons. Imitation borrows timing from a similar weapon until you record this one."
+	_field(setup, "Weapon", _weapon)
 	_field(setup, "Enemy difficulty", _tier)
 	_tier.tooltip_text = "Sets the arena's Clearance Tier. Pilot skill stays the same."
-	_select_setup(Run.Skill.DEFAULT, 0)
+	_select_setup(Run.Imitation.PROFILE if Run.Imitation.available() else Run.Skill.DEFAULT, 0)
 	_goal.min_value = 1
 	_goal.max_value = Run.Practice.Hunt.ROUNDS
 	_goal.value = 4
 	_field(setup, "Rounds to clear", _goal)
 	_goal.tooltip_text = "Each Space has three waves and an Agent. The Landlord is round 17."
 	var seeds := HBoxContainer.new()
-	_seed.max_value = 2147483647
+	# Recorded Solo seeds use the full unsigned 32-bit range.
+	_seed.max_value = 4294967295
 	_seed.value = 5
 	_seed.size_flags_horizontal = SIZE_EXPAND_FILL
 	seeds.add_child(_seed)
@@ -186,17 +194,17 @@ func _field(parent: Control, words: String, editor: Control) -> void:
 	row.add_child(editor)
 
 static func profile_label(profile: String) -> String:
-	return "Original AI (Reference)" if profile == Run.Skill.REFERENCE else profile
+	return "Imitation Experienced" if profile == Run.Imitation.PROFILE else profile
 
 func _select_setup(profile: String, tier: int) -> void:
-	for row in _profile.item_count:
-		if _profile.get_item_metadata(row) == profile:
-			_profile.select(row)
-			break
+	_imitate.button_pressed = profile in Run.Imitation.PROFILES
+	_profile.select(Run.Imitation.PROFILES.find(profile) if _imitate.button_pressed else Run.Skill.PROFILES.find(profile))
 	_tier.select(tier)
 
 func _profile_key() -> String:
-	return str(_profile.get_item_metadata(_profile.selected))
+	if _imitate.button_pressed:
+		return Run.Imitation.PROFILES[_profile.selected]
+	return _profile.get_item_text(_profile.selected)
 
 func open(message := "", select_base := "") -> void:
 	show()
@@ -222,8 +230,9 @@ func _record() -> void:
 	var stamp := Time.get_datetime_string_from_system().replace(":", "-")
 	var base := FOLDER.path_join("pilot-" + stamp + "-%06d" % (Time.get_ticks_usec() % 1000000))
 	var attempt := Run.new()
-	if not attempt.record(base, _profile_key(), int(_seed.value), int(_goal.value), _tier.selected, _save.button_pressed):
-		_feedback.text = "Could not create the recording. Check the folder or turn off Save recording."
+	if not attempt.record(base, _profile_key(), int(_seed.value), int(_goal.value),
+			_tier.selected, _save.button_pressed, _weapon.selected):
+		_feedback.text = attempt.error if attempt.error != "" else "Could not create the recording. Check the folder or turn off Save recording."
 		return
 	_selected = base if _save.button_pressed else ""
 	watch.emit(attempt)
@@ -267,7 +276,7 @@ func _select(index: int) -> void:
 	var tape := Run.Tape.new()
 	var valid := tape.open_replay(_selected + ".bin")
 	_replay.disabled = not valid
-	_copy.disabled = not valid or info.get("profile") not in Run.Skill.PROFILES
+	_copy.disabled = not valid or info.get("profile") not in Run.PROFILES or info.profile == Run.Skill.REFERENCE
 	_delete.disabled = false
 	if not valid:
 		_details.text = "Incomplete or incompatible recording."
@@ -275,8 +284,12 @@ func _select(index: int) -> void:
 	tape.close(0)
 	_details.text = "%s     Cleared %d / %d     Seed %d     %s" % [Difficulty.label(tape.tier), int(info.get("cleared", 0)),
 			tape.goal, tape.variation, duration(tape.ticks)]
-	_details.text += "\n%d kills     %d damage taken     %s     %s" % [int(info.get("kills", 0)), int(info.get("damage", 0)),
-			_accuracy(info, "Carbine"), _accuracy(info, "Shotgun")]
+	_details.text += "\n%d kills     %d damage taken" % [int(info.get("kills", 0)), int(info.get("damage", 0))]
+	var stats: Variant = info.get("stats")
+	if stats is Dictionary:
+		for weapon: String in Run.Weapon.NAMES:
+			if stats.has(weapon):
+				_details.text += "     " + _accuracy(info, weapon)
 
 func _accuracy(info: Dictionary, weapon: String) -> String:
 	var stats: Variant = info.get("stats")
@@ -287,11 +300,12 @@ func _accuracy(info: Dictionary, weapon: String) -> String:
 
 func _use_settings() -> void:
 	var attempt := Run.new()
-	if not attempt.playback(_selected) or attempt.profile not in Run.Skill.PROFILES:
+	if not attempt.playback(_selected) or attempt.profile not in Run.PROFILES or attempt.profile == Run.Skill.REFERENCE:
 		_feedback.text = "Settings unavailable for this recording."
 		return
 	attempt.tape.close(0)
 	_select_setup(attempt.profile, attempt.tape.tier)
+	_weapon.select(attempt.starting_weapon)
 	_goal.value = attempt.tape.goal
 	_seed.value = attempt.tape.variation
 	_feedback.text = "Settings copied. Watch run starts a new attempt."
