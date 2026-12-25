@@ -5,9 +5,10 @@ extends SubViewportContainer
 # color of the upgrade's family. The selected card's model turns.
 const Art = preload("res://art/upgrade_art.gd")
 const Build = preload("res://run/build.gd")
+# Each family's color. The passive shares the Stats one.
 const FIELDS := {
-	"Weapon": Color("3f9b5c"), "Exploit": Color("1a93b8"), "Movement": Color("8258cf"),
-	"Stat": Color("66789a"),
+	"Weapon": Color("d8432f"), "Exploit": Color("2f6fd0"), "Movement": Color("f0b429"),
+	"Stat": Color("2e9e7a"), "Passive": Color("2e9e7a"),
 }
 # Overhead light and fill add up to 1 on the floor, so it melts into the field
 # and only the shadow shows.

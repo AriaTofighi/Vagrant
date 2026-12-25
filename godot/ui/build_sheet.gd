@@ -73,7 +73,7 @@ class Core extends Spot:
 			var gem := PackedVector2Array([at + Vector2(0, -r), at + Vector2(r, 0), at + Vector2(0, r), at + Vector2(-r, 0)])
 			draw_colored_polygon(gem, tint if i < build.tier(what) else Color("3d4d68"))
 		if lit:
-			Symbol.outline(self, Symbol.hexagon(middle, radius - px(1)), Kit.WHITE, px(3))
+			draw_rect(Rect2(middle - Vector2.ONE * (radius - px(3) * 0.5), Vector2.ONE * (radius * 2.0 - px(3))), Kit.WHITE, false, px(3))
 
 # The gun's silhouette. Pointing at it lists the numbers.
 class Gun extends Spot:

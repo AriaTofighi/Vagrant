@@ -211,7 +211,7 @@ function previewDoc() {
   }
 }
 // The first row matches ui/upgrade_symbol.gd. The second is for cards from earlier versions.
-const colors={Weapon:'#7de38d',Exploit:'#27f5fa',Movement:'#c08cff',Stat:'#9db7dd',Passive:'#6f9dff',
+const colors={Weapon:'#e68578',Exploit:'#78a1e0',Movement:'#f5ce74',Stat:'#77c0a9',Passive:'#77c0a9',
   Synergy:'#ff8b3d',Speed:'#27f5fa',Tricks:'#c08cff',Blasts:'#ff8b3d',Shots:'#fff4d6',Shock:'#6f9dff',Salvage:'#ffbc32'}
 function glyph(id,size) {
   if(!db.icons[id]) return ''
@@ -238,7 +238,7 @@ function preview(id,c,n) {
     if(bonus||old===now) return now
     return (n>1?'<s>'+old+'</s> ':'')+'<strong>'+now+'</strong>'
   })
-  const color=colors[c.family]||'#7de38d'
+  const color=colors[c.family]||'#e68578'
   return '<div class="game"><div class="row"><span style="color:'+color+'">'+esc(c.family)+'</span><span>'+esc(c.rarity===c.family||c.rarity==="Common"?"":c.rarity)+'</span></div><div style="color:'+color+'">'+glyph(id,77)+'</div><h2>'+esc(c.name)+'</h2><p>'+fill(c.text)+'</p>'+
     (c.bonus&&n===c.levels?'<p class="bonus">'+fill(c.bonus,true)+'</p>':'')+'<footer>'+(c.levels>1?'Level '+n+' / '+c.levels:'')+'</footer></div>'
 }

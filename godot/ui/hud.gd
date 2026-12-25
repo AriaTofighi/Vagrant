@@ -290,9 +290,9 @@ func draw_exploit(at: Vector2) -> void:
 	var middle := (at * _unit).round()
 	var radius := roundf(19.0 * _unit)
 	var ready: bool = exploit.charges > 0
-	draw_colored_polygon(Symbol.hexagon(middle, radius), Color(Symbol.PLATE, .8))
-	var id: String = run.build.part("Exploit")
-	Symbol.Glyphs.draw(self, id, middle, radius * .58, Symbol.ink(id) if ready else Color(MUTED, .55))
+	var field: Color = Symbol.Picture.FIELDS["Exploit"] if ready else Color("2a3342")
+	draw_circle(middle, radius, field, true, -1.0, true)
+	Symbol.Glyphs.draw(self, run.build.part("Exploit"), middle, radius * .62, Symbol.PAPER if ready else MUTED.lerp(field, .45))
 	draw_arc(middle, radius + 3.0 * _unit, 0, TAU, 48, SHADOW, 5.0 * _unit, true)
 	var share: float = exploit.progress()
 	draw_arc(middle, radius + 3.0 * _unit, -PI * .5, -PI * .5 + TAU * share, 48, Kit.GOLD if share >= 1.0 else (Kit.WHITE if ready else MUTED), 3.0 * _unit, true)
@@ -312,7 +312,7 @@ func draw_level(bottom: float) -> void:
 	var risen := smoothstep(0.0, .5, run.level_left)
 	words(Vector2(GUTTER, y), "Level %d" % now.level, LABEL, Kit.WHITE.lerp(Kit.GOLD, risen))
 	var bar := Rect2(Vector2(GUTTER, y + 7) * _unit, Vector2(WIDTH, 5) * _unit)
-	meter(bar, now.progress(), Kit.GOLD if now.full() else Symbol.TINTS["Exploit"])
+	meter(bar, now.progress(), Kit.GOLD if now.full() else Symbol.tint("Exploit"))
 	if risen > 0.0:
 		slab(bar.grow(2.0 * _unit * risen), Color(Kit.GOLD, .65 * risen))
 	var due := mini(now.pending(), 8)
@@ -331,7 +331,7 @@ func draw_marks() -> void:
 		var spot := camera.unproject_position(at)
 		if not Rect2(Vector2.ZERO, size).has_point(spot):
 			continue
-		var tint: Color = Symbol.TINTS["Passive"]
+		var tint := Symbol.tint("Passive")
 		var reach := (9.0 if enemy.is_fodder else 14.0) * _unit
 		# Two halves slightly out of step, like the picture for it.
 		for side: int in [-1, 1]:
@@ -438,7 +438,7 @@ func draw_build() -> void:
 		if tier == 0:
 			continue
 		var spot := (at + Vector2(lines * 42, 2)) * _unit
-		Symbol.draw_owned(self, run.build.path(slot), 0, spot, 18.0 * _unit)
+		Symbol.draw_owned(self, run.build.path(slot), 0, spot, 17.0 * _unit)
 		for i in tier:
 			_diamond(spot + Vector2((i - (tier - 1) * .5) * 10.0, 23) * _unit, 3.4 * _unit, Symbol.tint(slot))
 		lines += 1
