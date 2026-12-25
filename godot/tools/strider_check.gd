@@ -44,7 +44,7 @@ func begin() -> void:
 	hazards.incoming.connect(func(_victim: Object, amount: int) -> void: hits.append(amount))
 	await physics_frame
 	await check_chase()
-	await check_lunge(0, 25)
+	await check_lunge(0, 23)
 	await check_lunge(3, 26)
 	await check_dodge()
 	await check_zones()

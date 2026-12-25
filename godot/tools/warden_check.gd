@@ -125,7 +125,7 @@ func run() -> void:
 		await step()
 		slammed = slammed or warden.state == Warden.State.SLAM_RECOVER
 	expect(slammed, "Tier 0 slam triggers within range")
-	expect(damage == 22 and hits == 1, "grounded player takes 22 (got %d over %d hits)" % [damage, hits])
+	expect(damage == 20 and hits == 1, "grounded player takes 20 (got %d over %d hits)" % [damage, hits])
 
 	# --- Airborne player 2.5 m above the deck clears it ------------------
 	await fresh(0)

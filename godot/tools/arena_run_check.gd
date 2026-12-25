@@ -751,7 +751,7 @@ func test_exploits() -> void:
 	before = lost(target)
 	land(target, 10.0)
 	run._run_blasts(DT)
-	expect(lost(target) - before == 10, "every time")
+	expect(lost(target) - before == 11, "every time, with 10 percent more against a marked enemy")
 	give("reinforced_core")
 	give("heavy_computing")
 	expect(is_equal_approx(run.exploit_power(), 1.10), "Heavy Computing turns health into power (%.2f)" % run.exploit_power())

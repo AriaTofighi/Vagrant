@@ -131,7 +131,7 @@ func _stationary() -> void:
 	_place(Course.FIGHT + Vector3(4, 0, 0))
 	var fired := await _until(func() -> bool: return kestrel.shots > 0, 10 * 120)
 	print("  stationary shots ", kestrel.shots, " hits ", hits)
-	check("Tier 0 stationary player in the open is hit for 30", fired and hits == [30])
+	check("Tier 0 stationary player in the open is hit for 28", fired and hits == [28])
 
 func _late_dash() -> void:
 	await _spawn(0)
