@@ -6,7 +6,7 @@ Vagrant is a third-person movement shooter. Dash through the machines of Server 
 
 [Download Vagrant for Windows or macOS](https://github.com/AriaTofighi/Vagrant/releases/latest) · [Watch the trailer with sound (MP4)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/trailer.mp4) · [Build from source](#build-from-source)
 
-**[v0.4.0](https://github.com/AriaTofighi/Vagrant/releases/tag/v0.4.0)** is the latest release. This page describes the source, which has since moved to three new Spaces, levels, evolutions and a class. Both builds are unsigned. On Windows x64, extract the ZIP and keep `Vagrant.exe` and `Vagrant.pck` together. On macOS, extract the ZIP and open `Vagrant.app`. The universal build supports Apple silicon and Intel Macs. From v0.4.0 on, Windows builds update themselves.
+**[v0.5.0](https://github.com/AriaTofighi/Vagrant/releases/tag/v0.5.0)** includes full runs through the three Spaces, solo or in online co-op, along with Free Practice. Both builds are unsigned. On Windows x64, extract the ZIP and keep `Vagrant.exe` and `Vagrant.pck` together. On macOS, extract the ZIP and open `Vagrant.app`. The universal build supports Apple silicon and Intel Macs. From v0.4.0 on, Windows builds update themselves.
 
 | Page | What it covers |
 | --- | --- |
