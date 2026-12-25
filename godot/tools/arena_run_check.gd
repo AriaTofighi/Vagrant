@@ -331,7 +331,7 @@ func test_dash_rest() -> void:
 		jump.jump = true
 		jump.jump_held = true
 		await step(jump)
-		expect(p.jump_number == p.Jump.NONE and not p.dash_ready and machine.hp == machine.maximum, "no kicking off a " + kind)
+		expect(p.jump_number != p.Jump.WALL and not p.dash_ready and machine.hp == machine.maximum, "no kicking off a " + kind)
 	finished += 1
 
 func shot_at(victim: Enemy, raw: float, core := false, critical := false) -> Weapon.Shot:
@@ -445,7 +445,7 @@ func test_passives() -> void:
 	game.hurt(p, 100, "STRIDER")
 	expect(p.health == 48, "Armour Plating takes its share (%d)" % p.health)
 	give_top("low_gravity")
-	expect(p.extra_jumps == 1, "Low Gravity ends with a second jump")
+	expect(p.extra_jumps == 1, "Low Gravity adds a third jump")
 	for i in 60:
 		hold(Vector3(0, 30, 0))
 		await step()
@@ -457,7 +457,7 @@ func test_passives() -> void:
 		var had := p._jumps_left
 		await step(cmd)
 		jumps += int(p.jump_number == p.Jump.AIR and p._jumps_left < had)
-	expect(jumps == 1, "and it is one jump in the air (%d)" % jumps)
+	expect(jumps == 2, "and it is two jumps in the air (%d)" % jumps)
 	finished += 1
 
 func test_survival() -> void:

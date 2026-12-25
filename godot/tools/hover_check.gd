@@ -344,8 +344,11 @@ func test_jump_hover() -> void:
 	check(not body.is_on_floor() and not body.hovering, "a jump held from the ground does not hover")
 	place_player(Vector3(200, 10.02, 20.0))
 	run_ticks(5, func(_i: int) -> Command: return Command.new())
-	run_ticks(70, jump.call(20))
-	check(body.hovering, "a second press in midair does")
+	var twice: Callable = jump.call(20)
+	run_ticks(21, twice)
+	check(body.jump_number == body.Jump.AIR and body.dash_ready, "double jump keeps the air dash")
+	run_ticks(49, func(i: int) -> Command: return twice.call(i + 21))
+	check(body.hovering, "holding the second jump hovers after the rise")
 	run_ticks(2, func(_i: int) -> Command: return Command.new())
 	check(not body.hovering, "until it is released")
 	# Fall, press just above the deck, and it is an early jump.

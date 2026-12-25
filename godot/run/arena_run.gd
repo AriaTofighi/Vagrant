@@ -727,11 +727,14 @@ func _finish(result: State) -> void:
 	state = result
 	if result == State.WON:
 		var tier: int = game.active_difficulty.tier
-		if game.automated or assisted() or game.coop.active:
+		var eligible: bool = not game.automated and not assisted()
+		if eligible and not game.coop.active:
+			record = progression.record_run_clear(tier, elapsed, damage_taken, core_ratio(), chains)
+		else:
 			record = {"rank": Progression.rank_for(elapsed, damage_taken, core_ratio(), chains,
 				progression.par_time, progression.damage_limit, progression.chain_goal)}
-		else:
-			record = progression.record_run_clear(tier, elapsed, damage_taken, core_ratio(), chains)
+			if eligible and game.coop.active:
+				record.unlocked_next = progression.record_coop_clear(tier)
 	game.fx.audio.rest()
 	game.screen.results(self)
 	game.update_mouse()

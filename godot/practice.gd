@@ -719,6 +719,11 @@ func configure_practice(restart := false) -> void:
 	hud.invulnerable = aids and menu.immortal and not automated
 	weapon.unlimited = aids and menu.unlimited
 	player.hover_unlimited = aids and menu.unlimited_hover
+	var free_practice := aids and arena == null and not automated
+	player.unlimited_jumps = free_practice and menu.unlimited_jumps
+	player.unlimited_dashes = free_practice and menu.unlimited_dashes
+	player.unlimited_climb = free_practice and menu.unlimited_climb
+	player.half_gravity = free_practice and menu.half_gravity
 	if arena != null:
 		if menu.reset_targets:
 			menu.reset_targets = false

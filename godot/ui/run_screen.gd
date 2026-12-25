@@ -97,6 +97,10 @@ class Spine extends Control:
 signal picked(index: int)
 signal retry
 signal _kept
+signal _next_result
+const PIECES_PER_PAGE := 18
+var _result_page := 0
+var _build_pages := 0
 signal replay
 signal leave
 
@@ -129,6 +133,9 @@ func _ready() -> void:
 		if visible and _rebuild.is_valid():
 			_rebuild.call())
 	_kept.connect(_later)
+	_next_result.connect(func() -> void:
+		_result_page = (_result_page + 1) % (_build_pages + 1)
+		_rebuild.call())
 	hide()
 
 func _process(dt: float) -> void:
@@ -204,6 +211,12 @@ func choose_contract(contracts: Array) -> void:
 	_rebuild.call()
 
 func results(run) -> void:
+	_result_page = 0
+	_build_pages = ceili(run.build.upgrades.size() / float(PIECES_PER_PAGE))
+	for slot in Build.Evolutions.SLOTS:
+		if run.build.tier(slot) > 0:
+			_build_pages = maxi(1, _build_pages)
+			break
 	choosing = false
 	evolving = false
 	_waiting = false
@@ -241,6 +254,7 @@ func pad(event: InputEvent) -> void:
 		JOY_BUTTON_DPAD_RIGHT when choosing: _select(wrapi(_selected + 1, 0, _cards.size()))
 		JOY_BUTTON_A when choosing: _pick(_selected)
 		JOY_BUTTON_Y when evolving: _later()
+		JOY_BUTTON_X when not choosing and _build_pages > 0: _next_result.emit()
 		JOY_BUTTON_A: retry.emit()
 		JOY_BUTTON_Y when not choosing: replay.emit()
 		JOY_BUTTON_B when not choosing: leave.emit()
@@ -603,29 +617,78 @@ func _build_owned(parent: Control, build: Build) -> void:
 		group.add_child(marks)
 		_owned[id] = group
 
-func _build_list(parent: Control, build: Build) -> void:
-	var names: Array[String] = []
-	for id in build.upgrades:
-		names.append(Build.title(id) + (" %d" % build.level(id) if build.level(id) > 1 else ""))
-	if not names.is_empty():
-		_wrapped(parent, "Upgrades", "  ·  ".join(names), Kit.WHITE)
-	names.clear()
-	for slot in Build.Evolutions.SLOTS:
-		if build.tier(slot) > 0:
-			names.append(Build.Evolutions.title(build.path(slot), build.tier(slot)) + " (%s %d)" % [slot, build.tier(slot)])
-	if not names.is_empty():
-		_wrapped(parent, "Evolutions", "  ·  ".join(names), Color("d5dbe5"))
-
-func _wrapped(parent: Control, heading: String, words: String, tint: Color) -> void:
+func _result_piece(grid: Control, id: String, title: String, level: int) -> void:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", _px(16))
-	parent.add_child(row)
-	var name_label := _text(row, heading, 18, MUTED)
-	name_label.custom_minimum_size.x = 104 * _unit
-	name_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	var list := _text(row, words, 18, tint)
-	list.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.custom_minimum_size.x = _px(290)
+	row.add_theme_constant_override("separation", _px(10))
+	grid.add_child(row)
+	var icon := Symbol.new(id, false, level)
+	icon.custom_minimum_size = Vector2.ONE * _px(36)
+	row.add_child(icon)
+	var label := _text(row, title, 19)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var count := _text(row, str(level), 19, Symbol.ink(id))
+	count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+func _result_build(column: Control, build: Build) -> void:
+	var page := "   %d / %d" % [_result_page, _build_pages] if _build_pages > 1 else ""
+	_text(column, "Build" + page, 22, MUTED, true)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", _px(30))
+	grid.add_theme_constant_override("v_separation", _px(9))
+	column.add_child(grid)
+	for slot in Build.Evolutions.SLOTS:
+		var tier := build.tier(slot)
+		if tier > 0:
+			var path := build.path(slot)
+			_result_piece(grid, path, Build.Evolutions.title(path, tier), tier)
+	var start := (_result_page - 1) * PIECES_PER_PAGE
+	for id: String in build.upgrades.slice(start, start + PIECES_PER_PAGE):
+		_result_piece(grid, id, Build.title(id), build.level(id))
+
+func _result_summary(column: Control, run, won: bool) -> void:
+	var strip := HBoxContainer.new()
+	strip.add_theme_constant_override("separation", _px(16))
+	column.add_child(strip)
+	var stats := [["Time", _clock(run.elapsed)], ["Kills", str(run.kills)],
+		["Damage taken", str(run.damage_taken)], ["Core hits", "%d%%" % roundi(run.core_ratio() * 100)],
+		["Level", str(run.experience.level)]]
+	for stat: Array in stats:
+		var cell := VBoxContainer.new()
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.add_theme_constant_override("separation", _px(3))
+		strip.add_child(cell)
+		var rule := ColorRect.new()
+		rule.color = Color("52647c")
+		rule.custom_minimum_size.y = _px(2)
+		cell.add_child(rule)
+		_text(cell, stat[1], 40, Kit.WHITE, true)
+		_text(cell, stat[0], 19, MUTED)
+	_gap(column, 10)
+	var rewards := PackedStringArray()
+	if won and run.record.get("unlocked_next", false) and not run.progression.save_failed:
+		rewards.append("Clearance Tier %d" % run.progression.highest_unlocked_tier)
+	for id: String in run.earned:
+		rewards.append(run.Unlocks.LOCKED[id][0])
+	if not rewards.is_empty():
+		var unlocked := _text(column, "Unlocked    " + "  /  ".join(rewards), 23, Kit.GOLD)
+		unlocked.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if won and (run.record.has("stats") or run.record.get("unlocked_next", false)) and run.progression.save_failed:
+		_text(column, "Could not save progress.", 20, DANGER)
+	elif won and run.record.has("stats"):
+		var best: Dictionary = run.record.stats
+		var time := "New best time" if run.record.new_best_time else "Best time  " + _clock(best.best_time)
+		_text(column, "%s      Best rank  %s      Clears  %d" % [time, best.best_rank, best.clears], 19, MUTED)
+	elif won and run.assisted():
+		_text(column, "Assisted run or custom seed. No personal record.", 18, MUTED)
+	var quote: String = run.narrator.last_word()
+	if quote != "":
+		_gap(column, 6)
+		var line := _text(column, quote, 18, QUIET)
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 func _clock(seconds: float) -> String:
 	var whole := floori(seconds)
@@ -633,52 +696,26 @@ func _clock(seconds: float) -> String:
 
 func _build_results(run) -> void:
 	var won: bool = run.state == run.State.WON
-	var column := _column(820)
+	var column := _column(940)
 	var top := HBoxContainer.new()
 	column.add_child(top)
 	var words := VBoxContainer.new()
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(words)
 	_text(words, "NOTICE REFUSED" if won else "EVICTED", 52, Kit.WHITE, true)
-	var summary := "%s is down." % Catalog.title(run.game.wave_spawner.agent_id) if won else "You reached %s, Space %d of %d." % [run.game.wave_spawner.theme, run.space, run.last_space]
-	_text(words, summary, 20, MUTED)
+	var mode := "Co-op" if run.game.coop.active else "Solo"
+	var summary := "%s defeated" % Catalog.title(run.game.wave_spawner.agent_id) if won else "%s, Space %d of %d" % [run.game.wave_spawner.theme, run.space, run.last_space]
+	_text(words, "%s    /    Tier %d    /    %s" % [mode, run.game.active_difficulty.tier, summary], 20, MUTED)
 	if won:
 		var badge := _text(top, run.record.rank, 92, Kit.GOLD, true)
 		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var quote: String = run.narrator.last_word()
-	if quote != "":
-		var line := _text(column, "“%s”" % quote, 21, Kit.GOLD)
-		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_gap(column, 8)
-	var grid := GridContainer.new()
-	grid.columns = 5
-	grid.add_theme_constant_override("h_separation", _px(38))
-	column.add_child(grid)
-	var stats := [["Time", _clock(run.elapsed)], ["Kills", str(run.kills)],
-		["Damage taken", str(run.damage_taken)], ["Core hits", "%d%%" % roundi(run.core_ratio() * 100)],
-		["Level", str(run.experience.level)]]
-	for stat: Array in stats:
-		_text(grid, stat[0], 17, MUTED)
-	for stat: Array in stats:
-		_text(grid, stat[1], 30, Kit.WHITE, true)
-	if won and run.game.coop.active:
-		_text(column, "Co-op runs keep what you unlock, but do not count for records or tiers.", 18, MUTED)
-	elif won and run.assisted():
-		_text(column, "Runs with a chosen seed, practice aids or dev tools do not count for personal records.", 18, MUTED)
-	elif won and run.record.has("stats"):
-		var best: Dictionary = run.record.stats
-		var note := "New best time." if run.record.new_best_time else "Best time %s." % _clock(best.best_time)
-		_text(column, "%s Best rank %s. Clears %d.%s" % [note, best.best_rank, best.clears,
-			" The result could not be saved." if run.progression.save_failed else ""], 18, MUTED)
-	if not run.earned.is_empty():
-		var names: Array[String] = []
-		for id: String in run.earned:
-			names.append(run.Unlocks.LOCKED[id][0])
-		_text(column, "Unlocked   " + "  ·  ".join(names), 21, Kit.GOLD)
-	_gap(column, 8)
-	_build_list(column, run.build)
-	_wrapped(column, "Seed", run.code(), Color("d5dbe5"))
+	_gap(column, 12)
+	if _result_page == 0:
+		_result_summary(column, run, won)
+	else:
+		_result_build(column, run.build)
 	_gap(column, 14)
+	_text(column, "Seed    " + run.code(), 17, QUIET)
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", _px(16))
 	column.add_child(actions)
@@ -689,6 +726,9 @@ func _build_results(run) -> void:
 	else:
 		_action(actions, "Run again    " + ("A" if on_pad else run.game.controls.label("Reset")), true, retry)
 		_action(actions, "Same seed" + ("    Y" if on_pad else ""), false, replay)
+	if _build_pages > 0:
+		var caption := "Build" if _result_page == 0 else ("Next" if _result_page < _build_pages else "Stats")
+		_action(actions, caption + ("    X" if on_pad else ""), false, _next_result)
 	_action(actions, ("Leave" if run.game.coop.active else "Main Menu") + ("    B" if on_pad else ""), false, leave)
 
 func _action(parent: Control, caption: String, primary: bool, event: Signal) -> void:

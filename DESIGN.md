@@ -328,7 +328,7 @@ Up to four players, one of them hosting. Offline play never needs a connection.
 - **Revives:** no lives and no timer. Stand next to someone who is down. The run ends when nobody is standing.
 - **Difficulty:** more health on machines, a bigger crowd and more attacks at once. The attacks themselves stay the same.
 - **Dodging:** your own game decides whether you were hit, so a dodge on your screen counts.
-- **Records:** co-op earns unlocks. Records and Clearance Tiers stay solo.
+- **Co-op** earns unlocks. Each player who clears their highest open tier or higher earns one Clearance Tier, up to Tier 5. Personal records stay solo.
 
 ### Between runs
 
@@ -357,7 +357,6 @@ Death ends the run. You keep new **options**, never permanent power. Feats unloc
 ### Open questions
 
 - **Are 29 upgrades and four evolution points the right number?** Playtests will show whether builds come together too slowly or get lost in the noise.
-- **Should co-op clears open Clearance Tiers?** They do not for now.
 - **How long should an air dash rest?** 1.1 seconds for now. Too short and dashing wins again. Too long and it feels stuck.
 - **Does the vagrant answer back?** The Oracle thinks aloud. The vagrant could stay silent or reply.
 - **Names.** The Agents, upgrades and evolutions have working names. Keep them for now and revisit them during playtests.

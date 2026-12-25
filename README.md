@@ -2,9 +2,9 @@
 
 Vagrant is a third-person movement shooter. Dash through the machines of Server Central, dive into a slide to reload, and build a loadout to bring down the Agents in your way. Then face the Oracle, alone or with up to three friends.
 
-[![Trailer from an earlier version, with Spaces and Agents that have since been replaced](docs/trailer.webp)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/trailer.mp4)
+[![Vagrant gameplay in Server Central. Select the preview for the 12-second video with sound.](docs/server-central.webp)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/server-central.mp4)
 
-[Download Vagrant for Windows or macOS](https://github.com/AriaTofighi/Vagrant/releases/latest) · [Watch the trailer with sound (MP4)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/trailer.mp4) · [Build from source](#build-from-source)
+[Download Vagrant for Windows or macOS](https://github.com/AriaTofighi/Vagrant/releases/latest) · [Watch gameplay with sound (MP4)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/server-central.mp4) · [Build from source](#build-from-source)
 
 **[v0.5.1](https://github.com/AriaTofighi/Vagrant/releases/tag/v0.5.1)** includes full runs through the three Spaces, solo or in online co-op, along with Free Practice. Both builds are unsigned. On Windows x64, extract the ZIP and keep `Vagrant.exe` and `Vagrant.pck` together. On macOS, extract the ZIP and open `Vagrant.app`. The universal build supports Apple silicon and Intel Macs. From v0.4.0 on, Windows builds update themselves.
 
@@ -21,7 +21,7 @@ Vagrant is a third-person movement shooter. Dash through the machines of Server 
 
 ## Playing
 
-Select **Solo**, choose **Enemy difficulty** and **Starting weapon**, then select **Start run**. You keep that weapon for the whole run. Select **Practice** to try moves and weapons without a run. Use the mouse, the arrow keys and Enter, or a controller. The menu remembers your last choice. Locked difficulties and weapons say what opens them. Leave **Seed** empty for a new run, or enter the code from a results screen to play that run again. Select **Co-op** to play with friends.
+Select **Solo**, choose **Enemy difficulty** and **Starting weapon**, then select **Start run**. You keep that weapon for the whole run. Select **Practice** to try moves and weapons without a run. Use the mouse, the arrow keys and Enter, or a controller. The menu remembers your last choice. Locked difficulties and weapons say what opens them. Leave **Seed** empty for a new run, or enter the code from a results screen to play that run again. Select **Co-op** to play with friends. After a run, select **Build** (X on a controller) to see your upgrades and evolutions.
 
 Open **Settings** to adjust controls, camera, display, audio, or practice options. During a run, press **Esc** to pause. Select **Resume** to continue or **Main Menu** to leave the run. You can also switch between a run and Free Practice under **Game → Practice mode** while paused. This restarts the course when you resume.
 
@@ -90,7 +90,7 @@ If the server does not answer, the host's page shows an address instead. Friends
 - **Kills:** Scrap heals the player who made the kill. When an Agent falls, everyone heals.
 - **Down:** at zero health you go down. A teammate who stays within 3.4 m for 3 seconds picks you up with 40% health. A fallen Agent or an opened medical crate gets you up too. The run ends when everyone is down.
 - **Difficulty:** each extra player adds 60% to Agent health and 25% to other machines, two machines to each group and one more attack at a time.
-- **Records:** co-op runs count towards unlocks, but not records or Clearance Tiers.
+- **Clearance Tiers** advance for each player who wins at or above their highest unlocked tier. Each win opens one tier, up to Tier 5. Personal records stay solo.
 
 Opening the menu does not pause a co-op run. If the host leaves, the run ends for everyone.
 
@@ -118,7 +118,7 @@ The **Blaster** fires an orb every 0.62 seconds at 85 m/s. It bursts on contact 
 
 ### Free Practice
 
-**Free Practice** has no timer. Turn off **Enemy attacks** to practice against passive targets. You can also enable invulnerability, unlimited ammunition, unlimited hover and immediate enemy respawns. Choose the squad under **Encounter**: **Full Triad** (default), **Strider (Solo)**, **Kestrel (Solo)**, **Warden (Solo)** or **Crossfire Squad** (one Strider, two Kestrels and one Warden). **Clearance Tier** runs from **Tier 0 · Standard** to **Tier 5 · Vagrant Protocol**. Higher tiers increase health by 3% per tier, up to 15%. Movement speed increases by up to 18%. Enemies track faster and spend less time preparing attacks and recovering. Higher tiers also shorten your hit protection and unlock new enemy attacks. Changing either list rebuilds the squad when you resume. After the last enemy falls, the squad returns after 1.2 seconds, or on the next tick with immediate respawns. Select **Reset targets** to restore all targets without moving your character.
+**Free Practice** has no timer. Turn off **Enemy attacks** to practice against passive targets. You can also enable invulnerability, unlimited ammunition, unlimited hover and immediate enemy respawns. Only in Free Practice, you can also turn on **Unlimited jumps**, **Unlimited dashes**, **Unlimited wall climb** and **Half gravity** under **Practice aids**. These four settings have no effect on runs. Choose the squad under **Encounter**: **Full Triad** (default), **Strider (Solo)**, **Kestrel (Solo)**, **Warden (Solo)** or **Crossfire Squad** (one Strider, two Kestrels and one Warden). **Clearance Tier** runs from **Tier 0 · Standard** to **Tier 5 · Vagrant Protocol**. Higher tiers increase health by 3% per tier, up to 15%. Movement speed increases by up to 18%. Enemies track faster and spend less time preparing attacks and recovering. Higher tiers also shorten your hit protection and unlock new enemy attacks. Changing either list rebuilds the squad when you resume. After the last enemy falls, the squad returns after 1.2 seconds, or on the next tick with immediate respawns. Select **Reset targets** to restore all targets without moving your character.
 
 Practice is a drained swimming pool. You start on the deck, with the weapon pads in front of you: cyan for the carbine, gold for the shotgun, white for the Bow and violet for the Blaster. The shooting range is on the right, with targets at 8, 16, 26 and 40 m and a bay for shooting over low cover.
 
@@ -154,10 +154,10 @@ In combat, the upper-right radar turns with the camera. The inner ring marks 30 
 | Move | WASD. Sprint forward automatically. |
 | Fire | Left click |
 | Exploit | Press E or the right mouse button. |
-| Jump, climb and mantle | Press Space to jump, or to jump off a wall. Push into a wall in the air to climb it and mantle. |
+| Jump, climb and mantle | Press Space to jump. Press it again in the air to double jump. Landing or jumping off a wall restores your air jump. At maximum Low Gravity, you can jump twice in the air. Push into a wall in the air to climb it and mantle. |
 | Booster dash | Press Shift on the ground or in the air for the same 0.17-second burst. A ground dash stays flat on the deck and has a 0.85-second cooldown. In the air, Shift spends one dash charge. |
 | Slide and dive | Hold Ctrl to slide. Press Ctrl in the air to dive. Keep it down through landing to slide. A dive only pays off after a 3.4 m drop or an air dash. |
-| Hover | Press Space in the air and hold it, or hold F. Hover starts once you stop rising. Holding Space from the ground is only a jump. Beside a wall, Space jumps off it instead. Turn off **Hover with Jump** in the settings to use only F, or turn on **Toggle hover** to press F once. |
+| Hover | Hold Space after a double jump, or hold F to hover without using a jump. Hover starts once you stop rising. Holding Space from the ground is only a jump. Beside a wall, Space jumps off it instead. Turn off **Hover with Jump** in the settings to use only F, or turn on **Toggle hover** to press F once. |
 | Change weapons | In Free Practice, Q or mouse wheel to swap. Press 1 for the carbine, 2 for the shotgun, 3 for the Bow or 4 for the Blaster. |
 | Reload | R |
 | See your build | Hold Tab. Solo play pauses. |

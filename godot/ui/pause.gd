@@ -32,6 +32,10 @@ const HINTS := {
 	"immortal": "Take no damage. Solo runs will not be saved.",
 	"unlimited": "Never reload. Solo runs will not be saved.",
 	"unlimited_hover": "Hover as long as you like. Solo runs will not be saved.",
+	"unlimited_jumps": "Press Jump repeatedly in the air without landing.",
+	"unlimited_dashes": "Dash again immediately on the ground or in the air.",
+	"unlimited_climb": "Keep moving into a wall to climb as long as you like.",
+	"half_gravity": "Jump higher and fall more slowly.",
 	"instant_respawn": "Defeated targets return at once.",
 	"taunts": "Hear the Oracle think aloud during a run and on the results screen.",
 	"practice_encounter": "The squad on the combat deck. Changing it restores all targets.",
@@ -47,7 +51,7 @@ const HINTS := {
 	"distance": "How far the camera sits behind you.",
 	"shoulder": "Moves the camera left or right of center.",
 	"toggle_hover": "Press the Hover key once to hover and again to drop. Landing also ends it.",
-	"jump_hover": "Press and hold Jump in midair to hover. The Hover key works too.",
+	"jump_hover": "Hold Jump after a double jump to hover. The Hover key works too.",
 	"pad_speed": "How fast the right stick turns the camera.",
 	"pad_assist": "Turning with a stick slows near an enemy. It never moves your aim for you.",
 	"auto_hop": "Hold Jump to keep hopping as you land.",
@@ -89,7 +93,8 @@ var enemy_attacks := true
 var taunts := true
 var hit_pause := true
 # Chosen on the Solo screen.
-const OPTIONS := ["show_speed", "enemy_attacks", "taunts", "hit_pause", "immortal", "unlimited", "unlimited_hover", "instant_respawn", "practice_encounter",
+const OPTIONS := ["unlimited_jumps", "unlimited_dashes", "unlimited_climb", "half_gravity",
+	"show_speed", "enemy_attacks", "taunts", "hit_pause", "immortal", "unlimited", "unlimited_hover", "instant_respawn", "practice_encounter",
 	"practice_tier", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale", "retro_picture"]
 const AUDIO := ["Master", "Hitmarkers", "Weapons", "Impacts", "Movement", "Enemies", "Ambience", "Music"]
 const AUDIO_KEYS := ["master", "hitmarkers", "weapons", "impacts", "movement", "enemies", "ambience", "music"]
@@ -109,6 +114,11 @@ var immortal := false
 var practice_mode := PracticeMode.FREE
 var unlimited := false
 var unlimited_hover := false
+var unlimited_jumps := false
+var unlimited_dashes := false
+var unlimited_climb := false
+var half_gravity := false
+var free_aid_rows: Array[Control] = []
 var instant_respawn := true
 var practice_encounter: int = Squads.Squad.FULL_TRIAD
 var practice_tier := 0
@@ -319,6 +329,10 @@ func _build_game(game: VBoxContainer) -> void:
 	check(options, "Invulnerable", self, "immortal")
 	check(options, "Unlimited ammunition", self, "unlimited")
 	check(options, "Unlimited hover", self, "unlimited_hover")
+	free_aid_rows.append(check(options, "Unlimited jumps", self, "unlimited_jumps"))
+	free_aid_rows.append(check(options, "Unlimited dashes", self, "unlimited_dashes"))
+	free_aid_rows.append(check(options, "Unlimited wall climb", self, "unlimited_climb"))
+	free_aid_rows.append(check(options, "Half gravity", self, "half_gravity"))
 	_fit(func() -> void: options.add_theme_constant_override("separation", _px(4)))
 	restart.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_fit(func() -> void: restart.custom_minimum_size.y = _px(40))
@@ -528,6 +542,8 @@ func select_mode(index: int) -> void:
 	mode_choice.select(index)
 	var is_free := practice_mode == PracticeMode.FREE
 	var is_arena := practice_mode == PracticeMode.ARENA
+	for aid in free_aid_rows:
+		aid.visible = is_free
 	if enemy_attacks_row:
 		enemy_attacks_row.visible = is_free
 	if instant_respawn_row:

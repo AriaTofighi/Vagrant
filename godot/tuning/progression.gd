@@ -50,6 +50,14 @@ static func rank_for(elapsed: float, damage_taken: int, core_ratio: float, tech_
 func select_tier(tier: int) -> void:
 	selected_tier = clampi(tier, 0, highest_unlocked_tier)
 
+# A guest can play above their own tier. Award one step without changing solo stats.
+func record_coop_clear(tier: int) -> bool:
+	if tier < highest_unlocked_tier or highest_unlocked_tier >= MAX_TIER:
+		return false
+	highest_unlocked_tier += 1
+	save_data()
+	return true
+
 func record_run_clear(tier: int, elapsed: float, damage_taken: int, core_ratio: float,
 		tech_chains: int) -> Dictionary:
 	tier = clampi(tier, 0, MAX_TIER)

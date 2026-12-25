@@ -42,8 +42,17 @@ var extra_dashes := 0
 var spare_dashes := 0
 var _dash_rest := 0.0
 # Jumps in the air that a build adds, and how many remain.
-var extra_jumps := 0
-var _jumps_left := 0
+var _jumps_left := 1
+var extra_jumps := 0:
+	set(value):
+		# Apply a change of build even if the player is already airborne.
+		_jumps_left = clampi(_jumps_left + value - extra_jumps, 0, 1 + value)
+		extra_jumps = value
+# Free Practice only.
+var unlimited_jumps := false
+var unlimited_dashes := false
+var unlimited_climb := false
+var half_gravity := false
 var dash_time := 0.0
 var dash_direction := Vector3.ZERO
 var dash_climb := 0.0
@@ -71,7 +80,7 @@ var hover_recharge_rate := 0.0
 var _hover_delay := 0.0
 # An empty tank stays shut until the player lets go of aim or lands.
 var _hover_spent := false
-# The jump held now was pressed in midair with nothing to jump from.
+# The jump held now was pressed in midair. Hover can start after the rise.
 var _jump_hover := false
 # A low ceiling can keep the capsule short after a slide ends.
 var low := false
@@ -206,7 +215,7 @@ func reset() -> void:
 	plating = 0
 	overflow = 0
 	phasing = 0.0
-	_jumps_left = extra_jumps
+	_jumps_left = 1 + extra_jumps
 	spotted = 0.0
 	plating_left = 0.0
 	dash_started = false
@@ -477,7 +486,7 @@ func wall_jump(normal: Vector3, wish: Vector3, motion: Motion) -> void:
 # Pushing into a wall in the air runs up it for a moment. A jump keeps its own
 # rise first, so the climb only starts once that has slowed.
 func can_climb(face: Vector3, wish: Vector3, motion: Motion) -> bool:
-	return (climb_left > 0.0 and wish.dot(face) < -0.5 and velocity.y <= motion.climb_speed
+	return ((unlimited_climb or climb_left > 0.0) and wish.dot(face) < -0.5 and velocity.y <= motion.climb_speed
 		and not low and not diving and dash_time <= 0.0)
 
 func update_wall_contact(motion: Motion, dt: float) -> void:
@@ -588,8 +597,8 @@ func step(cmd: Command, motion: Motion, dt: float) -> void:
 	_dash_rest = maxf(0.0, _dash_rest - dt)
 	phasing = maxf(0.0, phasing - dt)
 	if grounded:
-		_jumps_left = extra_jumps
-	if grounded and _dash_rest <= 0.0:
+		_jumps_left = 1 + extra_jumps
+	if unlimited_dashes or (grounded and _dash_rest <= 0.0):
 		dash_ready = true
 		spare_dashes = extra_dashes
 	landing_speed = 0.0
@@ -606,7 +615,7 @@ func step(cmd: Command, motion: Motion, dt: float) -> void:
 		if mantling:
 			mode = Mode.GROUND
 		_mantle_ready = false
-	ground_dash_cooldown = maxf(0.0, ground_dash_cooldown - dt)
+	ground_dash_cooldown = 0.0 if unlimited_dashes else maxf(0.0, ground_dash_cooldown - dt)
 	var request_air_dash := cmd.dash_pressed and not grounded and not mantling and dash_ready
 	var request_ground_dash := (cmd.dash_pressed and grounded and not mantling
 		and ground_dash_cooldown <= 0.000001 and can_stand())
@@ -643,10 +652,11 @@ func step(cmd: Command, motion: Motion, dt: float) -> void:
 			jump_number = Jump.WALL
 			restore_dash()
 			climb_left = motion.climb_time
-			_jumps_left = extra_jumps
+			_jumps_left = 1 + extra_jumps
 			takeoff = true
-		elif _jumps_left > 0 and cmd.jump and not _landing_soon():
-			_jumps_left -= 1
+		elif motion.air_jump <= 0.0 and (unlimited_jumps or _jumps_left > 0) and cmd.jump and not _landing_soon():
+			if not unlimited_jumps:
+				_jumps_left -= 1
 			jump_number = Jump.AIR
 			velocity.y = maxf(velocity.y, motion.jump * AIR_JUMP)
 			takeoff = true
@@ -671,7 +681,7 @@ func step(cmd: Command, motion: Motion, dt: float) -> void:
 				mode = Mode.DASH
 	elif takeoff:
 		mode = Mode.DASH if dash_time > 0.0 else Mode.AIR
-	if takeoff or grounded or not cmd.jump_held:
+	if (takeoff and jump_number != Jump.AIR) or grounded or not cmd.jump_held:
 		_jump_hover = false
 	elif cmd.jump and cmd.jump_hover:
 		_jump_hover = true
@@ -681,7 +691,7 @@ func step(cmd: Command, motion: Motion, dt: float) -> void:
 		_jump_buffer = 0.0
 	climbing = braced and not grounded and not takeoff and not dash_started and can_climb(face, wish, motion)
 	var airborne_now := not grounded or takeoff
-	var can_hover := airborne_now and not climbing and not mantling and not diving and not dash_started and dash_time <= 0.0
+	var can_hover := airborne_now and not takeoff and not climbing and not mantling and not diving and not dash_started and dash_time <= 0.0
 	# A press just short of a floor or wall is an early jump, so let it land.
 	var jump_floats := _jump_hover and (was_hovering or _jump_buffer <= 0.0
 			or not test_move(global_transform, velocity * _jump_buffer + Vector3.DOWN * 0.2))
@@ -756,6 +766,8 @@ func step(cmd: Command, motion: Motion, dt: float) -> void:
 	velocity.z = flat.z
 	if not grounded or takeoff:
 		var gravity := motion.fall_gravity if velocity.y < 0.0 else motion.gravity
+		if half_gravity:
+			gravity *= 0.5
 		if climbing:
 			climb_left = maxf(0.0, climb_left - dt)
 			velocity.y = move_toward(velocity.y, motion.climb_speed, motion.wall_brake * dt)

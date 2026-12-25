@@ -54,6 +54,17 @@ func _initialize() -> void:
 	expect(q.tier_stats[0].clears == 3 and is_equal_approx(q.tier_stats[0].best_time, 70.0),
 		"round trip tier 0 values")
 
+	expect(not q.record_coop_clear(5), "co-op respects the tier cap")
+	var team := fresh()
+	expect(team.record_coop_clear(0), "co-op unlocks the next tier")
+	expect(not team.record_coop_clear(0), "replaying lower tiers gives no progress")
+	expect(team.record_coop_clear(4), "a guest earns one step on a higher tier")
+	var guest := fresh()
+	guest.load_data()
+	expect(guest.highest_unlocked_tier == 2, "co-op progress persists without skipping tiers")
+	expect(guest.tier_stats[0] == Progression.blank() and guest.tier_stats[4] == Progression.blank(),
+		"co-op leaves solo records alone")
+
 	# Saves from when every tier was open.
 	DirAccess.remove_absolute(PATH)
 	var old := fresh()
