@@ -334,7 +334,15 @@ Up to four players, one of them hosting. Offline play never needs a connection.
 
 Death ends the run. You keep new **options**, never permanent power. Feats unlock weapons and upgrades, and [unlocks.gd](godot/run/unlocks.gd) lists them. Clearing a run opens the next Clearance Tier. Every run has a seed that plays it again. Best times and ranks are saved.
 
-**Run Complete** grades only damage taken and completion time. Each is worth 50 points. Damage points fall linearly from 50 at zero damage to zero at 700 damage. Time points stay at 50 through 15 minutes and fall linearly to zero at 45 minutes. Add the two displayed scores, each rounded to tenths. S starts at 85, A at 70 and B at 50. Other clears earn C. **Run Failed** shows the run stats without a grade.
+**Run Complete** grades damage taken and completion time independently. Each grade has equal weight in the overall result. Average the grades from D (0) through S (4) and round half grades up, so A and B earn A overall. Hover, tap or select a stat to see its next target. **Run Failed** shows the run stats without a grade.
+
+| Grade | Damage taken | Completion time |
+| --- | --- | --- |
+| S | ≤ 100 | ≤ 15:00 |
+| A | ≤ 200 | ≤ 20:00 |
+| B | ≤ 350 | ≤ 25:00 |
+| C | ≤ 500 | ≤ 35:00 |
+| D | > 500 | > 35:00 |
 
 ### Design rules
 

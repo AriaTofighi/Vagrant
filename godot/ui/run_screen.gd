@@ -681,23 +681,16 @@ func _show_target(index: int) -> void:
 	for i in _score_hints.size():
 		_score_hints[i].visible = i == index
 
-func _score_hint(score: Dictionary, timed: bool) -> String:
-	var points: float = score.time_points if timed else score.damage_points
-	if points == Progression.MAX_POINTS:
-		return "Maximum points"
-	var goal := roundi((points + score.get("needed", 0.0)) * 10) / 10.0
-	var rank_goal := score.has("next_rank") and goal <= Progression.MAX_POINTS
-	var caption := "For %d / %d" % [Progression.MAX_POINTS, Progression.MAX_POINTS]
-	if rank_goal:
-		caption = "%s rank at this %s" % [score.next_rank, "damage" if timed else "time"]
-	var target := Progression.score_target(goal if rank_goal else Progression.MAX_POINTS, timed)
+func _score_hint(rank: String, timed: bool) -> String:
+	var index := Progression.RANKS.find(rank)
+	if index == Progression.RANKS.size() - 1:
+		return "Top grade"
+	var next: String = Progression.RANKS[index + 1]
 	if timed:
-		return caption + "\n%s.%d or faster" % [_clock(target / 10.0), target % 10]
-	if target == 0:
-		return caption + "\nTake no damage"
-	return caption + "\n%d damage or less" % target
+		return "%s requires %s or faster" % [next, _clock(Progression.TIME_TARGETS[index])]
+	return "%s requires %d or less" % [next, Progression.DAMAGE_TARGETS[index]]
 
-func _score_part(row: Control, title: String, value: String, points: float, hint: String) -> void:
+func _score_part(row: Control, title: String, value: String, rank: String, timed: bool) -> void:
 	var cell := VBoxContainer.new()
 	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cell.add_theme_constant_override("separation", _px(7))
@@ -705,12 +698,11 @@ func _score_part(row: Control, title: String, value: String, points: float, hint
 	var line := HBoxContainer.new()
 	cell.add_child(line)
 	_text(line, title, 21, MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_text(line, "%s / %d" % [str(points).trim_suffix(".0"), Progression.MAX_POINTS], 21, Kit.GOLD, true)
+	_text(line, rank, 26, Kit.GOLD, true)
 	var detail := HBoxContainer.new()
 	cell.add_child(detail)
 	_text(detail, value, 40).add_theme_font_override("font", _numbers)
-	var target := _text(detail, hint, 18, Kit.GOLD)
-	target.add_theme_constant_override("line_spacing", mini(3, _px(2)))
+	var target := _text(detail, _score_hint(rank, timed), 18, Kit.GOLD)
 	target.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	target.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	target.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -730,7 +722,7 @@ func _score_part(row: Control, title: String, value: String, points: float, hint
 	cell.add_child(bar)
 	var fill := ColorRect.new()
 	fill.color = Kit.GOLD
-	fill.anchor_right = points / Progression.MAX_POINTS
+	fill.anchor_right = float(Progression.RANKS.find(rank) + 1) / Progression.RANKS.size()
 	fill.anchor_bottom = 1.0
 	bar.add_child(fill)
 	for child in [line, detail, bar, fill]:
@@ -741,25 +733,19 @@ func _performance(column: Control, run) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", _px(42))
 	column.add_child(row)
-	_score_part(row, "Damage taken", str(run.damage_taken), score.damage_points, _score_hint(score, false))
-	_score_part(row, "Completion time", _clock(run.elapsed), score.time_points, _score_hint(score, true))
+	_score_part(row, "Damage taken", str(run.damage_taken), score.damage_rank, false)
+	_score_part(row, "Completion time", _clock(ceilf(run.elapsed)), score.time_rank, true)
 
 func _rank(top: Control, score: Dictionary) -> void:
-	var points := VBoxContainer.new()
-	points.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_theme_constant_override("separation", _px(24))
-	top.add_child(points)
-	_text(points, "%s / 100" % str(score.total).trim_suffix(".0"), 30, Kit.WHITE, true).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	if score.has("next_rank"):
-		var gap := "%s to %s rank" % [str(score.needed).trim_suffix(".0"), score.next_rank]
-		_text(points, gap, 18, MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_text(top, "Overall", 22, MUTED).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_text(top, score.rank, 84, Kit.GOLD, true).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 func _run_details(column: Control, run) -> void:
 	var detail := "%d %s    /    Level %d" % [run.kills, "kill" if run.kills == 1 else "kills", run.experience.level]
 	if run.record.has("stats") and not run.progression.save_failed:
 		var best: Dictionary = run.record.stats
-		detail += "    /    Best time %s    /    Best rank %s    /    Clears %d" % [_clock(best.best_time), best.best_rank, best.clears]
+		detail += "    /    Best time %s    /    Best rank %s    /    Clears %d" % [_clock(ceilf(best.best_time)), best.best_rank, best.clears]
 	_text(column, detail, 18, MUTED)
 
 func _failure_stats(column: Control, run) -> void:

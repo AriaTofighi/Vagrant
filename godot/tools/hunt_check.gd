@@ -658,7 +658,11 @@ func check_run() -> void:
 			await process_frame
 			expect(hints[index].visible and not hints[1 - index].visible, "only selected target appears")
 		game.screen._show_target(-1)
-		expect("%s / 100" % str(expected.total).trim_suffix(".0") in labels, "%s shows the final score" % window)
+		expect("Overall" in labels and expected.rank in labels and expected.damage_rank in labels and expected.time_rank in labels,
+			"%s shows overall and category grades" % window)
+		expect(game.screen._score_hint("A", false) == "S requires 100 or less", "damage target is fixed")
+		expect(game.screen._score_hint("B", true) == "A requires 20:00 or faster", "time target is fixed")
+		expect(game.screen._score_hint("S", true) == "Top grade", "S has no higher target")
 	finished += 1
 
 func check_dev() -> void:

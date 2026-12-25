@@ -3,12 +3,10 @@ extends RefCounted
 # Clearance campaign progress. Free Practice reads tiers but never records here.
 const SAVE := "user://progression-v1.dat"
 const MAX_TIER := 5
-const RANKS := ["C", "B", "A", "S"]
-const RANK_MINIMUMS := [0, 50, 70, 85]
-const MAX_POINTS := 50
-const FULL_TIME := 15 * 60
-const TIME_LIMIT := 45 * 60
-const DAMAGE_LIMIT := 700
+const RANKS := ["D", "C", "B", "A", "S"]
+# Each limit is the inclusive target to move up from the corresponding rank.
+const DAMAGE_TARGETS := [500, 350, 200, 100]
+const TIME_TARGETS := [35 * 60, 25 * 60, 20 * 60, 15 * 60]
 
 var path := SAVE
 # An older save to take the open tiers from, the first time there is no save here.
@@ -31,37 +29,18 @@ func _reset() -> void:
 static func blank() -> Dictionary:
 	return {"clears": 0, "best_time": 0.0, "best_rank": "", "lowest_damage_taken": 0}
 
-# Grade the same tenths of a point that the player sees. A clear is scored
-# identically whether or not it qualifies for a personal record.
-static func score_run(elapsed: float, damage_taken: int) -> Dictionary:
-	var time_fraction := inverse_lerp(float(TIME_LIMIT), float(FULL_TIME), elapsed)
-	var damage_fraction := 1.0 - float(damage_taken) / DAMAGE_LIMIT
-	var time_points := roundi(MAX_POINTS * 10 * clampf(time_fraction, 0.0, 1.0))
-	var damage_points := roundi(MAX_POINTS * 10 * clampf(damage_fraction, 0.0, 1.0))
-	var total := time_points + damage_points
+static func _grade(value: float, targets: Array) -> int:
 	var index := 0
-	while index + 1 < RANKS.size() and total >= RANK_MINIMUMS[index + 1] * 10:
+	while index < targets.size() and value <= targets[index]:
 		index += 1
-	var score := {"rank": RANKS[index], "total": total / 10.0,
-		"time_points": time_points / 10.0, "damage_points": damage_points / 10.0}
-	if index + 1 < RANKS.size():
-		score.next_rank = RANKS[index + 1]
-		score.needed = (RANK_MINIMUMS[index + 1] * 10 - total) / 10.0
-	return score
+	return index
 
-# Largest whole damage or tenth of a second that earns the requested points.
-# Use the scorer itself so rounding at rank boundaries stays identical.
-static func score_target(points: float, timed: bool) -> int:
-	var low := 0
-	var high := TIME_LIMIT * 10 if timed else DAMAGE_LIMIT
-	while low < high:
-		var mid := ceili((low + high) * 0.5)
-		var earned: float = score_run(mid / 10.0, 0).time_points if timed else score_run(0, mid).damage_points
-		if earned >= points:
-			low = mid
-		else:
-			high = mid - 1
-	return low
+static func score_run(elapsed: float, damage_taken: int) -> Dictionary:
+	var damage := _grade(damage_taken, DAMAGE_TARGETS)
+	var time := _grade(elapsed, TIME_TARGETS)
+	# Equal weight, with half grades rounded in the player's favor.
+	var overall := roundi((damage + time) * 0.5)
+	return {"rank": RANKS[overall], "damage_rank": RANKS[damage], "time_rank": RANKS[time]}
 
 func select_tier(tier: int) -> void:
 	selected_tier = clampi(tier, 0, highest_unlocked_tier)
