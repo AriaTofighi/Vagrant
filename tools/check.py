@@ -63,7 +63,7 @@ SIMULATIONS = {
 }
 # What "changed" runs for each file. The first match wins, and a file with no
 # match runs everything. A check's own script always runs that check. This is a
-# shortcut for working on something, so finish with a full run.
+# shortcut for local edits. See AGENTS.md for when to run the full suite.
 AREAS = [
     ("update/*", "update"),
     ("network/*", "coop online"),

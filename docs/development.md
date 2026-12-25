@@ -24,7 +24,7 @@ Studio saves the three offers, their levels, your pick and your review decisions
 | Iterating on gameplay | `python tools/check.py quick` | Eight jobs covering the opening, hover and dash, all four weapons, upgrade choices, a scripted clear of all three Spaces, scoring, death and reset. No network setup needed. |
 | Checking local edits | `python tools/check.py changed` | Checks affected by files edited since each job last passed. A fresh checkout or a change without a known mapping runs everything. |
 | Working on one feature | `python tools/check.py hunt hover` | Jobs matching either word. Use `pilot` for the AI training checks or `soak` for long combat tests. |
-| Before finishing | `python tools/check.py` | Every check, including the pilot, long fights, individual maps and enemies, menus, audio, updater and co-op. |
+| Broad changes, check runner changes or release validation | `python tools/check.py` | Every check, including the pilot, long fights, individual maps and enemies, menus, audio, updater and co-op. |
 
 Set `GODOT` to the Godot 4.8 executable outside the default Windows installation. Import the project once before running checks. Set `CHECK_WORKERS` to override the number of parallel jobs. Checks leave saved settings and records alone.
 
