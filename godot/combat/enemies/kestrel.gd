@@ -60,6 +60,8 @@ var _rng := RandomNumberGenerator.new()
 var _laser: MeshInstance3D
 var _laser_paint: StandardMaterial3D
 var _feelers: Array[Vector3] = []
+var _feeler_push := Vector3.ZERO
+var _feeler_cd := 0.0
 var _wing_l := -1
 var _wing_r := -1
 var _gimbal_bone := -1
@@ -107,6 +109,8 @@ func _reset_state() -> void:
 	_reposition_time = 0.0
 	_blocked = 0.0
 	_repick = 0.0
+	_feeler_push = Vector3.ZERO
+	_feeler_cd = float(entity_id % 6) / 120.0
 	_frozen_cued = false
 	_gimbal_rot = Quaternion.IDENTITY
 	_strafe = 1.0 if _rng.randf() < 0.5 else -1.0
@@ -347,16 +351,20 @@ func _fly(dt: float, goal: Vector3, speed: float) -> void:
 # Accelerate toward a velocity, bent away from nearby world geometry, then
 # move with fixed-step collision and keep the body inside the flight envelope.
 func _steer(dt: float, desired: Vector3, acceleration: float) -> void:
-	var space := get_world_3d().direct_space_state
-	var heading := Basis(Vector3.UP, _yaw)
-	var push := Vector3.ZERO
-	for feeler in _feelers:
-		var from := global_position
-		var hit := Kit.ray(space, from, from + heading * feeler * FEELER, 1)
-		if not hit.is_empty():
-			var closeness := 1.0 - from.distance_to(hit.position) / FEELER
-			push += (hit.normal as Vector3) * closeness * CRUISE * 1.4
-	velocity = velocity.move_toward(desired + push, (acceleration + push.length() * 2.0) * dt)
+	_feeler_cd -= dt
+	if _feeler_cd <= 0.0:
+		_feeler_cd = 0.05
+		var space := get_world_3d().direct_space_state
+		var heading := Basis(Vector3.UP, _yaw)
+		var push := Vector3.ZERO
+		for feeler in _feelers:
+			var from := global_position
+			var hit := Kit.ray(space, from, from + heading * feeler * FEELER, 1)
+			if not hit.is_empty():
+				var closeness := 1.0 - from.distance_to(hit.position) / FEELER
+				push += (hit.normal as Vector3) * closeness * CRUISE * 1.4
+		_feeler_push = push
+	velocity = velocity.move_toward(desired + _feeler_push, (acceleration + _feeler_push.length() * 2.0) * dt)
 	var collision := move_and_collide(velocity * dt)
 	if collision:
 		var normal := collision.get_normal()

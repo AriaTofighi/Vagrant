@@ -452,7 +452,7 @@ func _run_mechanism(dt: float) -> void:
 		_sleeve.position.z = _sleeve_rest + .046 * back
 		_rotor.rotation.z = lerpf(_rotor.rotation.z, _rotor_goal, smoothstep(.10, .44, _shot_age))
 
-func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void:
+func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, title_idle := false) -> void:
 	advance_recoil(dt)
 	flash.advance(dt)
 	position = body.position
@@ -460,7 +460,10 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 	var local_velocity := basis.inverse() * body.velocity
 	# Use the displacement after collisions and floor snapping for grounded steps.
 	var travel := local_velocity.slide(Vector3.UP)
-	if body.is_on_floor() and dt > 0.0:
+	if title_idle:
+		# The title stops stepping the body once it lands. Its last delta can persist.
+		travel = Vector3.ZERO
+	elif body.is_on_floor() and dt > 0.0:
 		travel = (basis.inverse() * body.get_position_delta()).slide(Vector3.UP) / dt
 	if dt == 0:
 		_prints = [Footprint.new(), Footprint.new()]
@@ -557,6 +560,10 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 	var carry_weight := free_run * (1.0 - raised_weight)
 	var breath := sin(_time * 2.9) * (1.0 - _run) * (1.0 - _hang)
 	var weight := cos(stride) * gait
+	if title_idle:
+		# Rest on one leg, then ease across to the other without moving either boot.
+		breath = sin(_time * 1.65)
+		weight = smoothstep(-.55, .55, sin(_time * .58 + .35 * sin(_time * .87))) * 2.0 - 1.0
 	var swing := -sin(stride + 0.32) * gait
 	var shoulder_drive := -sin(stride + 0.08) * shoulder_weight
 	var compression := (0.5 + 0.5 * cos(2.0 * stride - 0.23)) * gait

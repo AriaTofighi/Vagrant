@@ -191,7 +191,7 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 	velocity.y -= GRAVITY * dt
 	if state == State.LUNGE and airborne_lunge:
 		velocity = lunge_dir * lunge_speed
-	move_and_slide()
+	move_scaled()
 	_keep_inside()
 	match state:
 		State.LEAP:

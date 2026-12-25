@@ -219,7 +219,7 @@ func _walk(dt: float, speed: float, fx: Effects) -> void:
 	velocity.x = facing.x * speed
 	velocity.z = facing.z * speed
 	velocity.y -= GRAVITY * dt
-	move_and_slide()
+	move_scaled()
 	var kept := inside_arena(position, 1.6)
 	if kept.x != position.x or kept.z != position.z:
 		position = kept

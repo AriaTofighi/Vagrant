@@ -197,6 +197,7 @@ var _listening := false
 
 func build(arena) -> void:
 	super(arena)
+	slots.append(Vector3(0, 0.02, -16))
 	arena.add_child(trail)
 	crates([Vector3(0, 2.1, 76), Vector3(72, 16, -23), Vector3(-46, 10.5, -74), Vector3(-74, 10.5, -25)])
 	# Its light is white, which nobody would find here.
@@ -207,6 +208,13 @@ func _arrange() -> void:
 	_machines = []
 	_since = 0.0
 	trail.hide()
+
+func release() -> void:
+	if hazards and _listening and hazards.struck.is_connected(_went_off):
+		hazards.struck.disconnect(_went_off)
+	_listening = false
+	_machines = []
+	_fx = null
 
 func enter_stage(number: int, agent: bool) -> void:
 	super(number, agent)

@@ -339,11 +339,12 @@ func damage(amount: int) -> bool:
 	if not open_to_harm():
 		return false
 	struck_by = claimant
+	var way := _way
 	if puppet:
-		claimed.emit("hit", float(amount), _way)
 		_way = Vector3.ZERO
 		if agent:
 			# Too important to guess at. The host says how much it hurt.
+			claimed.emit("hit", float(amount), way)
 			return false
 	awake = true
 	dormant = false
@@ -351,9 +352,13 @@ func damage(amount: int) -> bool:
 		amount = mini(amount, maxi(1, hp - maximum / 2))
 	var before := hp
 	hp = maxi(0, hp - amount)
+	if puppet:
+		claimed.emit("hit", float(amount), way)
 	if hp < before:
 		health_lost.emit(before - hp)
 	_damage_log.append(Vector2(elapsed, amount))
+	while not _damage_log.is_empty() and elapsed - _damage_log[0].x > 5.0:
+		_damage_log.pop_front()
 	if hp > 0:
 		if agent and not enraged and hp * 2 <= maximum:
 			enraged = true
@@ -641,10 +646,16 @@ func _advance(dt: float, players: Array[Walker], fx: Effects, peaceful: bool) ->
 	if slow_left <= 0.0:
 		think(dt, victim, fx)
 		return
-	# Movement covers a full step inside think(), so take back the rest of it.
-	var from := position
 	think(dt * (1.0 - slowed), victim, fx)
-	position = from.lerp(position, 1.0 - slowed)
+
+func move_scaled() -> bool:
+	if slow_left <= 0.0:
+		return move_and_slide()
+	var factor := maxf(0.01, 1.0 - slowed)
+	velocity *= factor
+	var collided := move_and_slide()
+	velocity /= factor
+	return collided
 
 func stand_down() -> void:
 	velocity = Vector3.ZERO

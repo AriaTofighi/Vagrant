@@ -224,6 +224,8 @@ func _ready() -> void:
 	home.chosen.connect(func() -> void: fx.audio.play("equip", -17, &"Weapons", 1.1))
 	stage = TitleStage.new(self)
 	add_child(stage)
+	home.turn_area.gui_input.connect(stage.turn_input)
+	home.hidden.connect(stage.stop_turn)
 	curtain.color = Color("05080f")
 	curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.add_child(curtain)
@@ -252,6 +254,7 @@ func show_home() -> void:
 		_recording_status.text = ""
 	coop.leave()
 	menu.hide()
+	sheet.hide()
 	get_tree().paused = false
 	at_home = true
 	hud.hide()
@@ -387,6 +390,8 @@ func _release_arena() -> void:
 		wave_spawner.queue_free()
 		wave_spawner = null
 	if arena != null:
+		if arena.districts:
+			arena.districts.release()
 		remove_child(arena)
 		arena.queue_free()
 		arena = null
@@ -416,8 +421,9 @@ func _open_arena() -> void:
 	rules.hazards = hazards
 	rules.damage_scale = minf(1.0, active_difficulty.damage_scale)
 	rules.guest = hunt.guest
-	if not rules.harmed.is_connected(hurt):
-		rules.harmed.connect(hurt.bind("SPACE", true))
+	var on_harm := hurt.bind("SPACE", true)
+	if not rules.harmed.is_connected(on_harm):
+		rules.harmed.connect(on_harm)
 
 # Swap the map under a run that carries on.
 func load_space(index: int) -> void:
@@ -427,6 +433,8 @@ func load_space(index: int) -> void:
 	clear_enemies()
 	# It may be aimed at a wall that goes with the arena.
 	weapon.focus = null
+	if arena.districts:
+		arena.districts.release()
 	remove_child(arena)
 	arena.queue_free()
 	_build_arena(index)
@@ -634,6 +642,7 @@ func open_settings() -> void:
 	# Nobody can pause a run for everyone else.
 	get_tree().paused = not coop.active
 	screen.hide()
+	sheet.hide()
 	if at_home:
 		home.hide()
 	hud.hide()

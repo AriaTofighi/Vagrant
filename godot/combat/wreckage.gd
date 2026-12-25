@@ -17,7 +17,10 @@ signal broke(grade: Grade, at: Vector3)
 signal sparked(at: Vector3, count: int)
 
 class Piece:
-	var part: MeshInstance3D
+	var position := Vector3.ZERO
+	var rotation := Vector3.ZERO
+	var color := Kit.STEEL
+	var hot := false
 	var velocity := Vector3.ZERO
 	var spin := Vector3.ZERO
 	var size := Vector3.ONE
@@ -44,17 +47,39 @@ var _husks: Array[Husk] = []
 var _cursor := 0
 var _char := StandardMaterial3D.new()
 var _rng := RandomNumberGenerator.new()
+var _piece_mesh: MultiMesh
+var _hot_mesh: MultiMesh
+var _dirty := false
 
 func _ready() -> void:
 	_char.albedo_color = Color(Kit.INK, .62)
 	_char.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_char.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE
+	var piece_mat := StandardMaterial3D.new()
+	piece_mat.vertex_color_use_as_albedo = true
+	piece_mat.roughness = 0.68
+	_piece_mesh = _make_multimesh(box, piece_mat, true)
+	_hot_mesh = _make_multimesh(box, Kit.material(Kit.GOLD, 2.0), false)
 	for i in PIECES:
-		var piece := Piece.new()
-		piece.part = Kit.box(self, Vector3.ZERO, Vector3.ONE, Kit.STEEL)
-		piece.part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		piece.part.hide()
-		_pieces.append(piece)
+		_pieces.append(Piece.new())
+
+func _make_multimesh(mesh: Mesh, material: Material, use_colors: bool) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = use_colors
+	mm.mesh = mesh
+	mm.instance_count = PIECES
+	mm.visible_instance_count = 0
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = mm
+	node.material_override = material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.custom_aabb = AABB(Vector3.ONE * -300.0, Vector3.ONE * 600.0)
+	node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(node)
+	return mm
 
 # push is the direction and strength of the killing hit.
 func wreck(shell: Node3D, height: float, push: Vector3, grade: Grade) -> void:
@@ -99,11 +124,11 @@ func _scatter(at: Vector3, height: float, push: Vector3, grade: Grade, report :=
 		piece.ground = ground
 		piece.life = _rng.randf_range(.8, 1.5)
 		piece.wait = HANG if hang and grade == Grade.LIGHT and report else 0.0
-		var hot := i % 4 == 0
-		piece.part.material_override = Kit.material(Kit.GOLD if hot else (Kit.INK if i % 2 else Kit.STEEL), 2.0 if hot else 0.0)
-		piece.part.position = at + spread * height * .22
-		piece.part.scale = piece.size
-		piece.part.show()
+		piece.hot = i % 4 == 0
+		piece.color = Kit.GOLD.srgb_to_linear() if piece.hot else (Kit.INK.srgb_to_linear() if i % 2 else Kit.STEEL.srgb_to_linear())
+		piece.position = at + spread * height * .22
+		piece.rotation = Vector3.ZERO
+	_dirty = true
 	sparked.emit(at, 12 if grade == Grade.LIGHT else 34)
 	if report:
 		broke.emit(grade, at)
@@ -117,15 +142,13 @@ func tick(dt: float) -> void:
 			continue
 		piece.life -= dt
 		piece.velocity.y -= GRAVITY * dt
-		var at := piece.part.position + piece.velocity * dt
+		var at := piece.position + piece.velocity * dt
 		if at.y < piece.ground + piece.size.y * .5 and piece.velocity.y < 0.0:
 			at.y = piece.ground + piece.size.y * .5
 			piece.velocity = Vector3(piece.velocity.x * .5, -piece.velocity.y * .32, piece.velocity.z * .5)
 			piece.spin *= .45
-		piece.part.rotation += piece.spin * dt
-		piece.part.position = at
-		piece.part.scale = piece.size * smoothstep(0.0, .3, piece.life)
-		piece.part.visible = piece.life > 0.0
+		piece.rotation += piece.spin * dt
+		piece.position = at
 	for i in range(_husks.size() - 1, -1, -1):
 		var husk := _husks[i]
 		if husk.wait > 0.0:
@@ -146,6 +169,7 @@ func tick(dt: float) -> void:
 			_scatter(husk.center, husk.height, husk.push * .6, husk.grade)
 			husk.body.queue_free()
 			_husks.remove_at(i)
+	_dirty = true
 
 # Shudder and sink while small charges go off, faster towards the end.
 func _burn(husk: Husk, dt: float) -> void:
@@ -165,7 +189,32 @@ func active_count() -> int:
 func clear() -> void:
 	for piece in _pieces:
 		piece.life = 0.0
-		piece.part.hide()
 	for husk in _husks:
 		husk.body.queue_free()
 	_husks.clear()
+	_dirty = false
+	_sync_visuals()
+
+func _process(_dt: float) -> void:
+	if _dirty:
+		_dirty = false
+		_sync_visuals()
+
+func _sync_visuals() -> void:
+	if _piece_mesh == null or _hot_mesh == null:
+		return
+	var piece_count := 0
+	var hot_count := 0
+	for piece in _pieces:
+		if piece.life <= 0.0 or piece.wait > 0.0:
+			continue
+		var xform := Transform3D(Basis.from_euler(piece.rotation).scaled_local(piece.size * smoothstep(0.0, .3, piece.life)), piece.position)
+		if piece.hot:
+			_hot_mesh.set_instance_transform(hot_count, xform)
+			hot_count += 1
+		else:
+			_piece_mesh.set_instance_transform(piece_count, xform)
+			_piece_mesh.set_instance_color(piece_count, piece.color)
+			piece_count += 1
+	_piece_mesh.visible_instance_count = piece_count
+	_hot_mesh.visible_instance_count = hot_count

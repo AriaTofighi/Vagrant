@@ -70,7 +70,7 @@ func tick(dt: float, players: Array[Walker], fx: Effects, peaceful: bool) -> voi
 func damage(amount: int) -> bool:
 	if puppet or phases == 1:
 		return super(amount)
-	if turning > 0.0:
+	if not open_to_harm() or turning > 0.0:
 		return false
 	@warning_ignore("integer_division")
 	var least := maximum * (phases - phase) / phases

@@ -589,8 +589,11 @@ func load_shot(tune: Setup) -> Shot:
 
 # A shot fired from somewhere else at a point, by a copy of the player.
 func shot_from(eye: Vector3, at: Vector3, tune: Setup, space: PhysicsDirectSpaceState3D) -> Shot:
-	var up := Vector3.RIGHT if absf(eye.direction_to(at).y) > .99 else Vector3.UP
-	var view := Transform3D(Basis.looking_at(eye.direction_to(at), up), eye)
+	var dir := eye.direction_to(at)
+	if dir.length_squared() < 0.0001:
+		dir = Vector3.FORWARD
+	var up := Vector3.RIGHT if absf(dir.y) > .99 else Vector3.UP
+	var view := Transform3D(Basis.looking_at(dir, up), eye)
 	var shot := load_shot(tune)
 	shot.source = Source.Kind.CLONE
 	if kind == Kind.BOW:

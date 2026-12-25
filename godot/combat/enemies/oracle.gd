@@ -332,10 +332,11 @@ func _gaze(victim: Walker) -> void:
 	var from := Vector3(position.x, _level, position.z)
 	var now := (victim.position - from).slide(Vector3.UP)
 	var then := (_guess(victim, warning) - from).slide(Vector3.UP)
+	var base := then.normalized() if then.length_squared() >= 0.0001 else facing
 	var turn := now.signed_angle_to(then, Vector3.UP) if now.length() > 1.0 and then.length() > 1.0 else 0.0
 	var way := signf(turn) if absf(turn) > 0.02 else (1.0 if _rng.randf() < 0.5 else -1.0)
 	for i in GAZE_WALLS:
-		var out := then.normalized().rotated(Vector3.UP, way * GAZE_TURN * i)
+		var out := base.rotated(Vector3.UP, way * GAZE_TURN * i)
 		hazards.spawn_fence(from + out * 3.0, from + out * GAZE_REACH, warning + GAZE_GAP * i, GAZE_LAST, scaled_damage(GAZE_DAMAGE))
 
 # --- Looks ---------------------------------------------------------------

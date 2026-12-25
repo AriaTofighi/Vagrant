@@ -286,6 +286,8 @@ func _close_run() -> void:
 		_drop_friend(id)
 	_busy.clear()
 	game.director.extra = 0
+	if is_instance_valid(game.model):
+		game.model.rotation.x = 0.0
 	_forget_space()
 
 func _forget_space() -> void:
@@ -720,11 +722,16 @@ func _replay(event: Array) -> void:
 			_marks.erase(event[1])
 			_doubts.erase(event[1])
 			if enemy:
-				enemy.struck_by = 0 if event[2] == multiplayer.get_unique_id() else event[2]
+				var killer: int = 0 if event[2] == multiplayer.get_unique_id() else event[2]
+				enemy.struck_by = killer
 				if enemy.hp > 0:
 					enemy.puppet = false
 					enemy._last_push = event[3]
-					enemy.present_hit(false, enemy.slay(), game.fx)
+					enemy.claimant = killer
+					var lethal := enemy.slay()
+					enemy.claimant = 0
+					enemy.struck_by = killer
+					enemy.present_hit(false, lethal, game.fx)
 					if enemy.struck_by == 0:
 						game.run._destroyed(enemy, 0)
 				hunt.lose(enemy)

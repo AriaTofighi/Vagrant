@@ -96,8 +96,17 @@ var _blasts: Array[Blast] = []
 var _ribbon := ImmediateMesh.new()
 var _ribbon_paint := StandardMaterial3D.new()
 var _drawn := false
+var _camera_position := Vector3.ZERO
 # Darts on their way to each target, counted once per step.
 var _chasing: Dictionary[Target, int] = {}
+var _dart_core_mesh: CylinderMesh
+var _dart_sheath_mesh: CylinderMesh
+var _orb_core_mesh: SphereMesh
+var _orb_halo_mesh: SphereMesh
+var _blast_outer_mesh: SphereMesh
+var _blast_core_mesh: SphereMesh
+var _blast_ring_mesh: TorusMesh
+var _plasma_mat: ShaderMaterial
 
 func _ready() -> void:
 	add_child(bullets)
@@ -108,11 +117,26 @@ func _ready() -> void:
 	_ribbon_paint.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_ribbon_paint.vertex_color_use_as_albedo = true
 	var trails := _visual(_ribbon, _ribbon_paint)
-	# The mesh is rebuilt in world space every step.
+	# The mesh is rebuilt in world space every frame.
 	trails.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(trails)
+	_dart_core_mesh = _spindle(false)
+	_dart_sheath_mesh = _spindle(true)
+	_orb_core_mesh = _ball(.15, 16)
+	_orb_halo_mesh = _ball(.34)
+	_blast_outer_mesh = _ball(1.0, 40)
+	_blast_core_mesh = _ball(1.0, 24)
+	_blast_ring_mesh = TorusMesh.new()
+	_blast_ring_mesh.inner_radius = .95
+	_blast_ring_mesh.outer_radius = 1.0
+	_blast_ring_mesh.rings = 48
+	_blast_ring_mesh.ring_segments = 6
+	_plasma_mat = _plasma()
 	for i in 4:
 		_blasts.append(_make_blast())
+
+func _process(_dt: float) -> void:
+	_draw_trails(_camera_position)
 
 func _visual(mesh: Mesh, paint: Material) -> MeshInstance3D:
 	var part := MeshInstance3D.new()
@@ -135,16 +159,19 @@ func _plasma() -> ShaderMaterial:
 	paint.shader = Plasma
 	return paint
 
+func _spindle(sheath: bool) -> CylinderMesh:
+	var spindle := CylinderMesh.new()
+	spindle.top_radius = .002
+	spindle.bottom_radius = .048 if sheath else .026
+	spindle.height = .46 if sheath else .62
+	spindle.radial_segments = 6
+	return spindle
+
 func _make_dart() -> Node3D:
 	# A white-hot needle inside a cyan sheath, nose along local -Z.
 	var dart := Node3D.new()
 	for sheath: bool in [false, true]:
-		var spindle := CylinderMesh.new()
-		spindle.top_radius = .002
-		spindle.bottom_radius = .048 if sheath else .026
-		spindle.height = .46 if sheath else .62
-		spindle.radial_segments = 6
-		var part := _visual(spindle, Kit.material(DART_TINT if sheath else Color("e8fdff"), 2.4 if sheath else 3.4))
+		var part := _visual(_dart_sheath_mesh if sheath else _dart_core_mesh, Kit.material(DART_TINT if sheath else Color("e8fdff"), 2.4 if sheath else 3.4))
 		part.rotation.x = -PI * .5
 		part.position.z = .05 if sheath else 0.0
 		dart.add_child(part)
@@ -153,8 +180,8 @@ func _make_dart() -> Node3D:
 
 func _make_orb() -> Node3D:
 	var orb := Node3D.new()
-	orb.add_child(_visual(_ball(.15, 16), Kit.material(Color("f0e8ff"), 3.6)))
-	orb.add_child(_visual(_ball(.34), _plasma()))
+	orb.add_child(_visual(_orb_core_mesh, Kit.material(Color("f0e8ff"), 3.6)))
+	orb.add_child(_visual(_orb_halo_mesh, _plasma_mat))
 	var light := OmniLight3D.new()
 	light.light_color = ORB_TINT
 	light.light_energy = 2.6
@@ -166,17 +193,12 @@ func _make_orb() -> Node3D:
 
 func _make_blast() -> Blast:
 	var blast := Blast.new()
-	blast.part = _visual(_ball(1.0, 40), _plasma())
-	blast.core = _visual(_ball(1.0, 24), _plasma())
-	var hoop := TorusMesh.new()
-	hoop.inner_radius = .95
-	hoop.outer_radius = 1.0
-	hoop.rings = 48
-	hoop.ring_segments = 6
+	blast.part = _visual(_blast_outer_mesh, _plasma_mat)
+	blast.core = _visual(_blast_core_mesh, _plasma_mat)
 	blast.paint = Kit.material(Color("c9b0ff"), 2.8).duplicate() as StandardMaterial3D
 	blast.paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	blast.paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	blast.ring = _visual(hoop, blast.paint)
+	blast.ring = _visual(_blast_ring_mesh, blast.paint)
 	blast.light = OmniLight3D.new()
 	blast.light.light_color = Color("b18cff")
 	blast.light.omni_range = 13.0
@@ -296,8 +318,8 @@ static func center(target: Target) -> Vector3:
 	return target.global_position + Vector3.UP * (Plate.HEIGHT if target is Plate else 1.2)
 
 # Walls are never sought, and a sleeping Agent has to be aimed at.
-static func _alive(target: Target) -> bool:
-	return is_instance_valid(target) and target.is_inside_tree() and target.hp > 0 and target.collision_layer != 0
+static func _alive(target) -> bool:
+	return is_instance_valid(target) and target is Target and target.is_inside_tree() and target.hp > 0 and target.collision_layer != 0
 
 static func _seekable(target: Target) -> bool:
 	return _alive(target) and (target is Enemy or target is Plate)
@@ -347,6 +369,7 @@ func _steer(item: Round, dt: float) -> void:
 # --- Fixed step ----------------------------------------------------------
 
 func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
+	_camera_position = camera_position
 	bullets.tick(dt)
 	var space := get_world_3d().direct_space_state
 	var finished: Array[Round] = []
@@ -417,7 +440,6 @@ func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
 		elif finished[i].shot.payload != Vector2.ZERO:
 			landed.emit(_settled(finished[i], _impact(finished[i], {})), finished[i].position)
 	_advance_blasts(dt)
-	_draw_trails(camera_position)
 
 func _ray_past(item: Round, from: Vector3, to: Vector3, space: PhysicsDirectSpaceState3D) -> Dictionary:
 	var query := PhysicsRayQueryParameters3D.create(from, to, Weapon.MASK, item.passed)
@@ -434,8 +456,8 @@ func _carry_on(item: Round, victim: Target) -> void:
 	next.pierced = item.pierced + 1
 	next.passed = item.passed.duplicate()
 	next.passed.append(victim.get_rid())
-	for part: CollisionObject3D in victim.find_children("*", "CollisionObject3D", true, false):
-		next.passed.append(part.get_rid())
+	if victim.core:
+		next.passed.append(victim.core.get_rid())
 	next.trail.assign([item.position])
 	_place(next)
 	next.part.reset_physics_interpolation()
@@ -629,7 +651,8 @@ func _draw_trails(camera_position: Vector3) -> void:
 		var last := item.trail.size() - 1
 		var tint := ORB_TINT if item.orb else (MISSILE_TINT if item.shot.missile or item.shot.payload != Vector2.ZERO else DART_TINT)
 		var width := .20 if item.orb else (.16 if item.shot.missile else .045)
-		var before: Array[Vector3] = []
+		var prev_l := Vector3.ZERO
+		var prev_r := Vector3.ZERO
 		var before_tint := tint
 		# A dart is thin and nearly straight, so half the points look the same.
 		var gap := 1 if item.orb or item.shot.missile else 2
@@ -640,23 +663,36 @@ func _draw_trails(camera_position: Vector3) -> void:
 			var age := float(i) / TRAIL
 			side *= width * (1.0 - age)
 			var shade := Color(tint, .8 * (1.0 - age) * (1.0 - age))
-			var edges: Array[Vector3] = [point - side, point + side]
+			var cur_l := point - side
+			var cur_r := point + side
 			if i > 0:
-				_quad(before, edges, before_tint, shade)
-			before = edges
+				_quad(prev_l, prev_r, cur_l, cur_r, before_tint, shade)
+			prev_l = cur_l
+			prev_r = cur_r
 			before_tint = shade
 	_ribbon.surface_end()
 
-func _quad(a: Array[Vector3], b: Array[Vector3], near: Color, far: Color) -> void:
-	for corner: Array in [[a[0], near], [a[1], near], [b[0], far], [a[1], near], [b[1], far], [b[0], far]]:
-		_ribbon.surface_set_color(corner[1])
-		_ribbon.surface_add_vertex(corner[0])
+func _quad(a0: Vector3, a1: Vector3, b0: Vector3, b1: Vector3, near: Color, far: Color) -> void:
+	_ribbon.surface_set_color(near)
+	_ribbon.surface_add_vertex(a0)
+	_ribbon.surface_set_color(near)
+	_ribbon.surface_add_vertex(a1)
+	_ribbon.surface_set_color(far)
+	_ribbon.surface_add_vertex(b0)
+	_ribbon.surface_set_color(near)
+	_ribbon.surface_add_vertex(a1)
+	_ribbon.surface_set_color(far)
+	_ribbon.surface_add_vertex(b1)
+	_ribbon.surface_set_color(far)
+	_ribbon.surface_add_vertex(b0)
 
 func forget(target: Target) -> void:
 	bullets.forget(target)
 	for item in rounds:
 		if item.aim == target:
 			item.aim = null
+		if item.host == target:
+			item.host = null
 
 func clear() -> void:
 	bullets.clear()

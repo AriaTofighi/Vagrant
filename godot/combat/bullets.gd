@@ -72,8 +72,15 @@ var stuck := StuckArrows.new()
 var _streak := ImmediateMesh.new()
 var _wake := ImmediateMesh.new()
 var _ball := SphereShape3D.new()
+var _ray_query := PhysicsRayQueryParameters3D.new()
+var _shape_query := PhysicsShapeQueryParameters3D.new()
 
 func _ready() -> void:
+	_ray_query.collision_mask = Weapon.MASK
+	_ray_query.collide_with_areas = true
+	_ray_query.hit_from_inside = true
+	_shape_query.shape = _ball
+	_shape_query.collision_mask = Weapon.MASK & ~(Weapon.COVER | 4)
 	# A narrow dark edge separates the bright streak from sunlit walls.
 	# Both surfaces share one mesh across all the rounds in flight.
 	_streak_layer(.64, Color(Kit.INK, .28), Color(Kit.INK, .25), Color(Kit.INK, .03), true)
@@ -269,36 +276,34 @@ func _fly(bullet: Bullet, distance: float, space: PhysicsDirectSpaceState3D) -> 
 				stuck.stick(bullet.position, bullet.heading, impact.victim)
 			return false
 		bullet.passed.append(impact.victim.get_rid())
-		for part: CollisionObject3D in impact.victim.find_children("*", "CollisionObject3D", true, false):
-			bullet.passed.append(part.get_rid())
+		if impact.victim.core:
+			bullet.passed.append(impact.victim.core.get_rid())
 		bullet.aim = null
 	return true
 
 func _ray(bullet: Bullet, to: Vector3, space: PhysicsDirectSpaceState3D) -> Dictionary:
-	var query := PhysicsRayQueryParameters3D.create(bullet.position, to, Weapon.MASK, bullet.passed)
-	query.collide_with_areas = true
-	query.hit_from_inside = true
-	return space.intersect_ray(query)
+	_ray_query.from = bullet.position
+	_ray_query.to = to
+	_ray_query.exclude = bullet.passed
+	return space.intersect_ray(_ray_query)
 
 func _contact(bullet: Bullet, to: Vector3, space: PhysicsDirectSpaceState3D) -> Dictionary:
 	var hit := _ray(bullet, to, space)
 	if Weapon.target_of(hit):
 		return hit
 	_ball.radius = HEAVY_CATCH if _heavy(bullet.volley.shot) else CATCH[bullet.kind]
-	var query := PhysicsShapeQueryParameters3D.new()
-	query.shape = _ball
-	query.collision_mask = Weapon.MASK & ~(Weapon.COVER | 4)
-	query.exclude = bullet.passed
-	query.transform.origin = bullet.position
-	query.motion = hit.get("position", to) - bullet.position
-	var reached := space.cast_motion(query)[1]
+	_shape_query.exclude = bullet.passed
+	_shape_query.transform.origin = bullet.position
+	_shape_query.motion = hit.get("position", to) - bullet.position
+	_shape_query.margin = 0.0
+	var reached := space.cast_motion(_shape_query)[1]
 	if reached >= 1.0:
 		return hit
-	var at := bullet.position + query.motion * reached
-	query.transform.origin = at
-	query.motion = Vector3.ZERO
-	query.margin = .03
-	var touch := space.get_rest_info(query)
+	var at := bullet.position + _shape_query.motion * reached
+	_shape_query.transform.origin = at
+	_shape_query.motion = Vector3.ZERO
+	_shape_query.margin = .03
+	var touch := space.get_rest_info(_shape_query)
 	if touch.is_empty():
 		return hit
 	var grazed := {"collider": instance_from_id(touch.collider_id), "position": touch.point, "normal": touch.normal}

@@ -135,6 +135,7 @@ func release() -> void:
 		part.release()
 	Build.restore(game.motion, game.weapon, game.player)
 	game.screen.close()
+	game.sheet.hide()
 	game.fx.audio.danger = 0.0
 	shock.queue_free()
 	scrap.queue_free()
@@ -352,6 +353,7 @@ func go_on(chosen: Contract) -> void:
 	offer.clear()
 	evolving = false
 	_offer_left = -1.0
+	_boss_down = false
 	state = State.FIGHTING
 	_next_space()
 	game.screen.close()
@@ -359,6 +361,7 @@ func go_on(chosen: Contract) -> void:
 
 func _next_space() -> void:
 	_between = false
+	_boss_down = false
 	space += 1
 	boss = null
 	_unhurt = true

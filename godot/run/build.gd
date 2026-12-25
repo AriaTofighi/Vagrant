@@ -35,7 +35,7 @@ const ARENA_PASSIVE_HOVER := 0.045
 # carry a fight.
 const AIR_DASH_REST := 1.1
 const TOUCHED: Array[String] = ["run_speed", "sprint_speed", "acceleration", "brake", "hover_kill_bonus", "hover_damage_rate",
-	"hover_move_rate", "hover_passive_rate", "ground_dash_cooldown", "air_dash_rest", "steering", "climb_time", "climb_speed",
+	"hover_move_rate", "hover_passive_rate", "ground_dash_cooldown", "air_dash_rest", "climb_time", "climb_speed",
 	"jump", "dash_duration"]
 
 var class_id := Classes.FIRST
@@ -271,7 +271,6 @@ func apply(motion: Motion, weapon: Weapon, player: Walker) -> void:
 	var dash_rest := stats.value("dash_rest")
 	motion.air_dash_rest = AIR_DASH_REST * dash_rest
 	motion.ground_dash_cooldown = base.ground_dash_cooldown * dash_rest
-	motion.steering = base.steering
 	motion.climb_time = base.climb_time * stats.value("climb")
 	motion.climb_speed = base.climb_speed
 	motion.dash_duration = base.dash_duration * (1.0 + (percent("fast_recovery", "distance_pct") if top("fast_recovery") else 0.0))

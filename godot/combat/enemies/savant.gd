@@ -242,7 +242,8 @@ func _link() -> bool:
 	if _due(LINK_GAP):
 		for walker in targets():
 			var at := floor_under(walker.position)
-			var away := (at - position).slide(Vector3.UP).normalized()
+			var flat := (at - position).slide(Vector3.UP)
+			var away := flat.normalized() if flat.length_squared() >= 0.0001 else facing
 			var way := away if _sent % 2 == 0 else away.cross(Vector3.UP)
 			hazards.spawn_fence(at - way * LINK_HALF, at + way * LINK_HALF, LINK_WARNING, LINK_LIVE, scaled_damage(LINK_DAMAGE))
 	return _sent >= 2 + _steps()

@@ -35,7 +35,8 @@ func post(walker: Walker, flying: bool) -> Vector3:
 		query.transform.origin = at + Vector3.UP * 3.8
 		if _arena.get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
 			return at + Vector3.UP * (air if flying else 0.02)
-	return slots[0] + Vector3.UP * (air if flying else 0.0)
+	var fallback := slots[0] if not slots.is_empty() else Vector3(0, 0.02, 0)
+	return fallback + Vector3.UP * (air if flying else 0.0)
 
 # The Space itself hurts a machine. Whoever set it off gets the credit.
 static func batter(machine, amount: int, way: Vector3, by: int, fx: Effects, stun: float) -> void:
@@ -65,6 +66,9 @@ func clock() -> float:
 	return 0.0
 
 func set_clock(_at: float) -> void:
+	pass
+
+func release() -> void:
 	pass
 
 # One upgrade crate for each visit, on a different climb each time.

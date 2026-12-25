@@ -24,6 +24,8 @@ const NARROW := 1.5
 # Turned a little from the doorway, so the shot has some of the face and rifle.
 const FACING := .42
 const LOW_READY := -.42
+const SPIN_DRAG := 2.6
+const MAX_SPIN := TAU * 10.0
 # Only the Wanderer sits on this layer, so the lights never touch the hall.
 const HERO_LAYER := 1 << 9
 
@@ -36,6 +38,10 @@ var _time := 0.0
 var _arrival := 0.0
 var _closeness := 0.0
 var _sway := Vector2.ZERO
+var _turn := 0.0
+var _spin := 0.0
+var _dragging := false
+var _last_motion := 0
 var _fill := OmniLight3D.new()
 var _rim := OmniLight3D.new()
 
@@ -75,6 +81,8 @@ func _build_picture() -> void:
 	add_child(picture)
 
 func enter() -> void:
+	stop_turn()
+	_turn = 0.0
 	_time = 0.0
 	_arrival = 0.0
 	_closeness = 0.0
@@ -94,7 +102,32 @@ func enter() -> void:
 	_frame()
 
 func leave() -> void:
+	stop_turn()
 	_show(false)
+
+func stop_turn() -> void:
+	_dragging = false
+	_spin = 0.0
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		stop_turn()
+
+func turn_input(event: InputEvent) -> void:
+	var now := Time.get_ticks_usec()
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_dragging = event.pressed
+		if _dragging or now - _last_motion > 80000:
+			_spin = 0.0
+		_last_motion = now
+	elif event is InputEventMouseMotion and _dragging:
+		# One turn per half screen height, independent of render scale.
+		var angle: float = TAU * 2.0 * event.relative.x / maxf(get_viewport().get_visible_rect().size.y, 1.0)
+		_turn = wrapf(_turn + angle, -PI, PI)
+		var elapsed := maxf((now - _last_motion) * .000001, .001)
+		_last_motion = now
+		var speed := clampf(angle / elapsed, -MAX_SPIN, MAX_SPIN)
+		_spin = lerpf(_spin, speed, 1.0 - exp(-elapsed * 45.0))
 
 # The hall and the practice course take turns, so only one is ever drawn.
 func _show(on: bool) -> void:
@@ -124,6 +157,12 @@ func settle() -> void:
 func advance(dt: float) -> void:
 	dt = minf(dt, .05)
 	_time += dt
+	if not _dragging and _spin != 0.0:
+		var decay := exp(-SPIN_DRAG * dt)
+		_turn = wrapf(_turn + _spin * (1.0 - decay) / SPIN_DRAG, -PI, PI)
+		_spin *= decay
+		if absf(_spin) < .02:
+			_spin = 0.0
 	_arrival = minf(1.0, _arrival + dt / 2.6)
 	_closeness = lerpf(_closeness, float(close_up), 1.0 - exp(-dt * 3.2))
 	var view := get_viewport().get_visible_rect()
@@ -138,12 +177,18 @@ func _pose(dt: float) -> void:
 	# Shift the rifle a little, as if settling its weight.
 	var drift := .022 * sin(_time * .47) + .012 * sin(_time * 1.13)
 	var aim := Basis(Vector3.UP, FACING + drift) * Basis(Vector3.RIGHT, LOW_READY + .5 * drift)
-	model.pose(game.player, FACING, aim, dt, false)
+	model.pose(game.player, FACING, aim, dt, false, true)
 	# Look at the doorway, away into the racks, then slowly back.
 	var glance := smoothstep(-.35, .35, sin(_time * .31))
 	model.helmet.rotation.x -= LOW_READY * .55 - .04
 	model.helmet.rotation.y += -.34 + .26 * glance
+	# Occasionally look down at the rifle.
+	var glance_down := smoothstep(.78, .98, sin(_time * .43 - 1.2))
+	model.helmet.rotation.x -= .24 * glance_down
+	model.helmet.rotation.y += .18 * glance_down
 	model.apply_pose()
+	# Turn the finished pose so the world-space foot solver never sees a step.
+	model.rotation.y = FACING + _turn
 
 func _frame() -> void:
 	var view := get_viewport().get_visible_rect().size

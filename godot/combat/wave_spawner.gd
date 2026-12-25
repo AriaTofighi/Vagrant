@@ -181,7 +181,8 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 			# Give the machine another full warning elsewhere instead of
 			# materializing it within striking distance.
 			if players.any(func(walker: Walker) -> bool: return walker.health > 0 and walker.global_position.distance_squared_to(slot.position) < 100.0):
-				_queue.push_front(slot.archetype)
+				if slot.mover == null:
+					_queue.push_front(slot.archetype)
 				_hide_slot(slot)
 				continue
 			_materialize(slot, fx)

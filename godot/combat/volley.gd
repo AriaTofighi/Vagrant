@@ -14,7 +14,8 @@ const PLAYER_LOW_FOOT := 0.45
 const PLAYER_HIGH_HEAD := 1.55
 
 class Bolt:
-	var part: MeshInstance3D
+	var visual_scale := 1.0
+	var wall_checked := false
 	var position: Vector3
 	var velocity: Vector3
 	var damage := 10
@@ -28,6 +29,10 @@ var bolts: Array[Bolt] = []
 var _cursor := 0
 var _orb_mesh: SphereMesh
 var _orb_paint: StandardMaterial3D
+var _mesh_node: MultiMeshInstance3D
+var _multi_mesh: MultiMesh
+var _ray_query := PhysicsRayQueryParameters3D.new()
+var _dirty := false
 
 func _ready() -> void:
 	_orb_mesh = SphereMesh.new()
@@ -46,16 +51,21 @@ func _ready() -> void:
 	rim.grow = true
 	rim.grow_amount = 0.025
 	_orb_paint.next_pass = rim
+	_ray_query.hit_from_inside = true
+	_multi_mesh = MultiMesh.new()
+	_multi_mesh.transform_format = MultiMesh.TRANSFORM_3D
+	_multi_mesh.mesh = _orb_mesh
+	_multi_mesh.instance_count = POOL_SIZE
+	_multi_mesh.visible_instance_count = 0
+	_mesh_node = MultiMeshInstance3D.new()
+	_mesh_node.multimesh = _multi_mesh
+	_mesh_node.material_override = _orb_paint
+	_mesh_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_mesh_node.custom_aabb = AABB(Vector3.ONE * -300.0, Vector3.ONE * 600.0)
+	_mesh_node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(_mesh_node)
 	for i in range(POOL_SIZE):
-		var bolt := Bolt.new()
-		var mesh := MeshInstance3D.new()
-		mesh.mesh = _orb_mesh
-		mesh.material_override = _orb_paint
-		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mesh.hide()
-		add_child(mesh)
-		bolt.part = mesh
-		bolts.append(bolt)
+		bolts.append(Bolt.new())
 
 func _claim() -> Bolt:
 	for i in range(bolts.size()):
@@ -75,10 +85,21 @@ func fire_bolt(origin: Vector3, velocity: Vector3, damage := 10, radius := 0.42,
 	bolt.radius = radius
 	bolt.max_ttl = maxf(ttl, 0.05)
 	bolt.ttl = bolt.max_ttl
-	bolt.part.position = origin
-	var visual_scale := clampf(radius / 0.42, 0.6, 1.8)
-	bolt.part.scale = Vector3.ONE * visual_scale
-	bolt.part.show()
+	bolt.visual_scale = clampf(radius / 0.42, 0.6, 1.8)
+	if is_inside_tree():
+		if bolt.velocity.length_squared() > 0.0001:
+			_ray_query.from = origin
+			_ray_query.to = origin + bolt.velocity * bolt.max_ttl
+			_ray_query.collision_mask = 1
+			_ray_query.collide_with_areas = false
+			_ray_query.hit_from_inside = true
+			var hit := get_world_3d().direct_space_state.intersect_ray(_ray_query)
+			if not hit.is_empty():
+				bolt.ttl = minf(bolt.ttl, origin.distance_to(hit.position) / bolt.velocity.length())
+		bolt.wall_checked = true
+	else:
+		bolt.wall_checked = false
+	_dirty = true
 	fired.emit(origin, bolt.velocity, damage, radius, ttl)
 
 func launch_fan(origin: Vector3, forward: Vector3, count: int, spread_rad: float, speed: float, damage := 12) -> void:
@@ -120,12 +141,20 @@ func tick(dt: float, players: Array[Walker] = []) -> void:
 		var from := bolt.position
 		var to := from + bolt.velocity * dt
 		bolt.ttl -= dt
-		var hit_world := Kit.ray(space, from, to, 1 if not players.is_empty() else (1 | 8))
-		if not hit_world.is_empty():
-			if players.is_empty() and hit_world.collider is Walker:
-				incoming.emit(hit_world.collider, bolt.damage)
-			bolt.ttl = 0.0
-		elif not players.is_empty():
+		var hit_world := false
+		if players.is_empty() or not bolt.wall_checked:
+			_ray_query.from = from
+			_ray_query.to = to
+			_ray_query.collision_mask = 1 if not players.is_empty() else (1 | 8)
+			_ray_query.collide_with_areas = false
+			_ray_query.hit_from_inside = true
+			var hit := space.intersect_ray(_ray_query)
+			if not hit.is_empty():
+				hit_world = true
+				if players.is_empty() and hit.collider is Walker:
+					incoming.emit(hit.collider, bolt.damage)
+				bolt.ttl = 0.0
+		if not hit_world and not players.is_empty() and bolt.ttl > 0.0:
 			for walker in players:
 				if not is_instance_valid(walker) or walker.health <= 0:
 					continue
@@ -149,8 +178,7 @@ func tick(dt: float, players: Array[Walker] = []) -> void:
 						and walker.velocity.slide(bolt.velocity.normalized()).length_squared() >= 4.0:
 					dodged.emit(walker)
 		bolt.position = to
-		bolt.part.position = bolt.position
-		bolt.part.visible = bolt.ttl > 0.0
+	_dirty = true
 
 # A landing pulse clears this player's copy of nearby enemy bolts.
 func clear_near(at: Vector3, radius: float) -> bool:
@@ -158,11 +186,28 @@ func clear_near(at: Vector3, radius: float) -> bool:
 	for bolt in bolts:
 		if bolt.ttl > 0.0 and bolt.position.distance_squared_to(at) <= radius * radius:
 			bolt.ttl = 0.0
-			bolt.part.hide()
 			cleared = true
+	if cleared:
+		_dirty = true
 	return cleared
 
 func clear() -> void:
 	for bolt in bolts:
 		bolt.ttl = 0.0
-		bolt.part.hide()
+	_dirty = false
+	_sync_visuals()
+
+func _process(_dt: float) -> void:
+	if _dirty:
+		_dirty = false
+		_sync_visuals()
+
+func _sync_visuals() -> void:
+	if _multi_mesh == null:
+		return
+	var count := 0
+	for bolt in bolts:
+		if bolt.ttl > 0.0:
+			_multi_mesh.set_instance_transform(count, Transform3D(Basis.from_scale(Vector3.ONE * bolt.visual_scale), bolt.position))
+			count += 1
+	_multi_mesh.visible_instance_count = count

@@ -44,6 +44,7 @@ void fragment() {
 	float near = 1. - smoothstep(.04, .22, blur);
 	float far = 1. - smoothstep(.25, 1.2, blur);
 	vec3 light = vec3(0.);
+	vec3 world_normal = (INV_VIEW_MATRIX * vec4(NORMAL, 0.)).xyz;
 	float speck = grain(texel + number * 91.);
 	if (what != 5) paint *= 1. + .13 * (speck - .5) * near;
 	if (what == 1) {
@@ -52,7 +53,7 @@ void fragment() {
 		paint *= 1. - .42 * seam * far;
 		paint *= 1. + .10 * (grain(floor(p / 2.) + number * 37.) - .5) * far;
 	} else if (what == 2) {
-		if (abs(NORMAL.y) < 2.) {
+		if (abs(world_normal.y) < 0.2) {
 			vec2 unit = vec2(floor(p.x / 1.5), floor(p.y / .5));
 			vec2 at = vec2(mod(p.x, 1.5), mod(p.y, .5));
 			float gap = max(step(at.y, .13), step(at.x, .13));
@@ -94,7 +95,7 @@ void fragment() {
 	} else {
 		light += paint * kind.y;
 	}
-	float up = step(.6, (INV_VIEW_MATRIX * vec4(NORMAL, 0.)).y);
+	float up = step(.6, world_normal.y);
 	float shade = max(blob(player_feet, .85), .8 * blob(hunter_feet, 1.7)) * up;
 	ALBEDO = paint * (1. - .55 * shade);
 	EMISSION = light;

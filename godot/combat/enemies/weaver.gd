@@ -39,6 +39,8 @@ var _ring_node := Node3D.new()
 var _prongs: Array[MeshInstance3D] = []
 var _prong_mat: StandardMaterial3D
 var _feelers: Array[Vector3] = []
+var _feeler_push := Vector3.ZERO
+var _feeler_cd := 0.0
 
 func _build() -> void:
 	base_hp = 240
@@ -83,6 +85,8 @@ func _reset_state() -> void:
 	_spin = _rng.randf_range(0.0, TAU)
 	_orbit_dir = 1.0 if _rng.randf() < 0.5 else -1.0
 	_drift_timer = 0.0
+	_feeler_push = Vector3.ZERO
+	_feeler_cd = float(entity_id % 6) / 120.0
 	_prong_mat.emission_energy_multiplier = 1.6
 	rotation = Vector3.ZERO
 
@@ -231,15 +235,19 @@ func _fly(dt: float, target: Vector3, speed: float) -> void:
 	var desired := Vector3.ZERO
 	if dist > 0.05:
 		desired = offset / dist * minf(speed, dist * 1.8)
-	var space := get_world_3d().direct_space_state
-	var heading := Basis(Vector3.UP, rotation.y)
-	var push := Vector3.ZERO
-	for feeler in _feelers:
-		var hit := Kit.ray(space, global_position, global_position + heading * feeler * FEELER, 1)
-		if not hit.is_empty():
-			var closeness := 1.0 - global_position.distance_to(hit.position) / FEELER
-			push += (hit.normal as Vector3) * closeness * CRUISE_SPEED * 1.6
-	velocity = velocity.move_toward(desired + push, (ACCELERATION + push.length() * 2.0) * dt)
+	_feeler_cd -= dt
+	if _feeler_cd <= 0.0:
+		_feeler_cd = 0.05
+		var space := get_world_3d().direct_space_state
+		var heading := Basis(Vector3.UP, rotation.y)
+		var push := Vector3.ZERO
+		for feeler in _feelers:
+			var hit := Kit.ray(space, global_position, global_position + heading * feeler * FEELER, 1)
+			if not hit.is_empty():
+				var closeness := 1.0 - global_position.distance_to(hit.position) / FEELER
+				push += (hit.normal as Vector3) * closeness * CRUISE_SPEED * 1.6
+		_feeler_push = push
+	velocity = velocity.move_toward(desired + _feeler_push, (ACCELERATION + _feeler_push.length() * 2.0) * dt)
 	var col := move_and_collide(velocity * dt)
 	if col:
 		var n := col.get_normal()

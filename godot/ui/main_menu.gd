@@ -40,6 +40,7 @@ signal chosen
 var choosing_run: bool:
 	get: return _solo.visible or coop_page.visible
 var preferred_mode := 0
+var turn_area := Control.new()
 var _solo := VBoxContainer.new()
 var coop_page := CoopPage.new()
 var difficulty := OptionButton.new()
@@ -77,6 +78,11 @@ func _ready() -> void:
 	for state in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
 		theme.set_stylebox(state, "Button", StyleBoxEmpty.new())
 	_build_shade()
+	# Behind the menu buttons so they keep their normal mouse input.
+	add_child(turn_area)
+	turn_area.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	turn_area.set_anchor(SIDE_LEFT, SHADE_END, true)
+	turn_area.mouse_default_cursor_shape = Control.CURSOR_DRAG
 	_option(Pause.MODE_NAMES[MODE.ARENA], _show_solo)
 	_option("Co-op", _show_coop)
 	_option("Practice", func() -> void: practice_selected.emit(MODE.FREE))

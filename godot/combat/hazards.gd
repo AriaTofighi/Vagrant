@@ -135,6 +135,7 @@ var sweeps: Array[Sweep] = []
 var _serial := 0
 var _wall_mesh: ArrayMesh
 var _marker_mesh: ArrayMesh
+var _burn_meshes: Dictionary[Vector2i, ArrayMesh] = {}
 
 func _ready() -> void:
 	_wall_mesh = _ring_wall(1.0, RING_LOW, RING_HIGH)
@@ -221,7 +222,10 @@ func spawn_burn(origin: Vector3, inner_radius: float, outer_radius: float, ttl: 
 	burn.damage = damage
 	burn.height = height
 	burn.active = true
-	burn.part.mesh = _annulus(inner_radius, outer_radius, 0.06, true)
+	var key := Vector2i(roundi(inner_radius * 100.0), roundi(outer_radius * 100.0))
+	if not _burn_meshes.has(key):
+		_burn_meshes[key] = _annulus(inner_radius, outer_radius, 0.06, true)
+	burn.part.mesh = _burn_meshes[key]
 	burn.part.position = origin
 	burn.paint.albedo_color.a = 1.0
 	burn.part.show()

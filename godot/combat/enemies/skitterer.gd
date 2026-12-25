@@ -196,7 +196,7 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 		velocity.x = pounce_dir.x * _run_up
 		velocity.z = pounce_dir.z * _run_up
 	velocity.y -= GRAVITY * dt
-	move_and_slide()
+	move_scaled()
 
 	# Keep inside the arena bounds horizontally without clamping vertical slopes.
 	var kept := inside_arena(position, 0.85)

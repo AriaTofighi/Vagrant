@@ -63,7 +63,11 @@ func start_benchmark() -> void:
 	if run or not play.menu.visible:
 		return
 	play.menu.save()
+	var was_coop := play.coop.active
 	play.coop.leave()
+	if was_coop:
+		play.show_home()
+		play.open_settings()
 	play.apply_settings()
 	# Keep the whole paused session alive, but detach its rendering, physics
 	# and input while a fresh copy of the arena uses the same viewport.
