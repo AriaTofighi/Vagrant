@@ -33,6 +33,7 @@ var _overhead: Array[AABB] = []
 
 func _init() -> void:
 	title = "The White Room"
+	bright = true
 
 func _make_districts() -> Districts:
 	return Rules.new()

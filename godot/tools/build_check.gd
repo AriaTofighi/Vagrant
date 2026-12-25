@@ -27,6 +27,10 @@ func _initialize() -> void:
 	Engine.physics_ticks_per_second = 120
 	call_deferred("begin")
 
+# Every value is filled in, and whole numbers have no ".0" after them.
+func reads_well(text: String) -> bool:
+	return text != "" and not text.contains("{") and RegEx.create_from_string("\\.0(?!\\d)").search(text) == null
+
 func begin() -> void:
 	game = Practice.new()
 	game.automated = true
@@ -150,10 +154,11 @@ func test_data() -> void:
 		for tag: String in record.needs:
 			expect(Build.UPGRADES.keys().any(func(other: String) -> bool: return other == tag or other != id and Build.UPGRADES[other].tags.has(tag) and Build.UPGRADES[other].needs.is_empty()), "%s can get the %s it needs" % [id, tag])
 		for level in range(1, Build.top_level(id) + 1):
-			expect(not Build.detail(id, level).contains("{"), "the text of %s %d" % [id, level])
+			expect(reads_well(Build.detail(id, level)), "the text of %s %d" % [id, level])
 		for key: String in record.stats:
 			expect(record.stats[key].size() >= 1 and record.stats[key].size() <= Build.top_level(id), "%s has values of %s for its levels" % [id, key])
-		expect(not Build.preview(id, 0, "#fff", "#000").contains("{"), "the card of " + id)
+		for owned in Build.top_level(id):
+			expect(reads_well(Build.preview(id, owned, "#fff", "#000")), "the card of %s over %d" % [id, owned])
 	for family in Build.FAMILIES:
 		expect(families[family] >= 9, "enough of " + family)
 	var paths := {"Weapon": 0, "Exploit": 0, "Movement": 0, "Passive": 0}
@@ -162,7 +167,9 @@ func test_data() -> void:
 		expect(Glyphs.LIST.has(path), "a picture for " + path)
 		expect(Evolutions.DATA[path].tiers.size() == 3, "three tiers of " + path)
 		for tier in range(1, 4):
-			expect(Evolutions.title(path, tier) != "" and not Evolutions.detail(path, tier).contains("{"), "the text of %s %d" % [path, tier])
+			expect(Evolutions.title(path, tier) != "" and reads_well(Evolutions.detail(path, tier)), "the text of %s %d" % [path, tier])
+	for part: String in Build.Classes.PARTS:
+		expect(reads_well(Build.Classes.detail(part)), "the text of " + part)
 	expect(paths == {"Weapon": 4, "Exploit": 1, "Movement": 1, "Passive": 1}, "seven paths")
 	finished += 1
 

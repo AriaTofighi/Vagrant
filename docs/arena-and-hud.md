@@ -48,6 +48,7 @@ Use `VALUE` (44) for health and ammunition, `TITLE` (24) for names and events, a
 - Draw every bar with `meter`. Bars lean with the italic type and show recent losses as a trail.
 - Mark larger enemies in view, and smaller ones only while they attack. Off-screen arrows are for attacks, Agents and the last four enemies. Enemies marked by the Exploit show through walls.
 - Hide the HUD while the upgrade or results screen is open.
+- Set `bright` on a Space that is nearly white. Its text, bars and weapon icon then get a dark edge, and the colors keep their meaning.
 - Use `words` for corner displays and `viewport_text` for labels near the sight or a projected target. Both draw at the final pixel size and round the baseline. Measure with `label_width` before placing adjacent text. Scaling text after it is drawn blurs it.
 - Keep aim and hit feedback in viewport coordinates. Calculate the shotgun spread from the camera and weapon, and keep gauges below that radius.
 - Use shapes as well as color. Armor hits have capped tips.

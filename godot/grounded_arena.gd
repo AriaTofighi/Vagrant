@@ -16,6 +16,8 @@ var ground_spawn_points: Array[Vector3] = []
 var air_spawn_points: Array[Vector3] = []
 # The Space's name.
 var title := ""
+# Nearly white all over, so the HUD needs dark edges to stand out.
+var bright := false
 var districts: Districts
 var _rng := RandomNumberGenerator.new()
 var _projection_surfaces: Array[GeometryInstance3D] = []

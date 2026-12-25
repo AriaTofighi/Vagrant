@@ -396,6 +396,7 @@ func _release_arena() -> void:
 		arena.queue_free()
 		arena = null
 	hud.wave_spawner = null
+	hud.bright = false
 
 # The map of a Space, by its place in the run from zero.
 static func space_map(index: int) -> GDScript:
@@ -416,6 +417,7 @@ func _open_arena() -> void:
 	hunt.party = coop.party()
 	director.extra = coop.party() - 1
 	hunt.theme = arena.title
+	hud.bright = arena.bright
 	hunt.districts = arena.districts
 	var rules: Rules = arena.districts
 	rules.hazards = hazards
