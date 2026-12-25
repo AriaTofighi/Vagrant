@@ -2,12 +2,9 @@ extends CharacterBody3D
 
 const Motion = preload("res://tuning/motion.gd")
 const Command = preload("res://player/command.gd")
-const Setup = preload("res://tuning/setup.gd")
-const Grapple = preload("res://player/grapple.gd")
 const Kit = preload("res://art/kit.gd")
 const START := Vector3(0, 4.02, 8)
 const HEIGHT := 1.85
-const STRIKE_COVER := 0.15
 # Drop that earns a dive slide. A plain jump peaks at 2.6 m.
 const DIVE_DROP := 3.4
 const LOW_HEIGHT := 1.10
@@ -15,6 +12,8 @@ const LOW_SPEED := 6.0
 const MANTLE_REACH := 1.65
 const MIN_MANTLE_SPEED := 10.0
 const MAX_MANTLE_LIFT := 18.0
+# A second jump in the air, as a share of the first.
+const AIR_JUMP := 0.9
 const DASH_PITCH_START := deg_to_rad(6.0)
 const DASH_PITCH_FULL := deg_to_rad(45.0)
 enum Jump { NONE, GROUND, AIR, WALL }
@@ -25,15 +24,16 @@ var entity_id := 0
 var health := 100
 var max_health := 100
 var protection := 0.0
-# Temporary plating takes hits first. Exit Plan lasts until spent.
+# Temporary plating takes hits first. Health past full lasts until spent.
 var plating := 0
 var plating_left := 0.0
-var exit_shield := 0
+var overflow := 0
 var shield: int:
-	get: return plating + exit_shield
+	get: return plating + overflow
+# Seconds left of passing through machines and bolts.
+var phasing := 0.0
 # Seconds left of being spotted. Enemies aim better until it runs out.
 var spotted := 0.0
-var hook := Grapple.new()
 var sprinting := false
 var dash_started := false
 var dash_ready := true
@@ -41,6 +41,9 @@ var dash_ready := true
 var extra_dashes := 0
 var spare_dashes := 0
 var _dash_rest := 0.0
+# Jumps in the air that a build adds, and how many remain.
+var extra_jumps := 0
+var _jumps_left := 0
 var dash_time := 0.0
 var dash_direction := Vector3.ZERO
 var dash_climb := 0.0
@@ -90,8 +93,7 @@ var _last_wall := Plane()
 var kick_normal := Vector3.ZERO
 var wall_distance := 0.0
 var push_normal := Vector3.ZERO
-# Running up a wall, and the seconds of it left before a landing, a wall jump
-# or a new anchor.
+# Running up a wall, and the seconds of it left before a landing or a wall jump.
 var climbing := false
 var climb_left := 0.0
 var _jump_buffer := 0.0
@@ -100,7 +102,6 @@ var slide_gain := 0.0
 # Speed this step's slide added from a run. Not a trick, so it loads no rounds.
 var slide_boost := 0.0
 var slide_boost_rest := 0.0
-var pump_strength := 0.0
 var skim_gain := 0.0
 var _ground_time := 0.0
 var _mantle_ready := false
@@ -133,8 +134,8 @@ func take_damage(amount: int, protection_duration := 0.45) -> bool:
 	var blocked := mini(plating, amount)
 	plating -= blocked
 	amount -= blocked
-	blocked = mini(exit_shield, amount)
-	exit_shield -= blocked
+	blocked = mini(overflow, amount)
+	overflow -= blocked
 	health = maxi(0, health - (amount - blocked))
 	protection = protection_duration
 	return true
@@ -142,9 +143,8 @@ func take_damage(amount: int, protection_duration := 0.45) -> bool:
 func spot(seconds: float) -> void:
 	spotted = maxf(spotted, seconds)
 
-# Hauled somewhere by a chain. It breaks a swing, and a dash breaks it.
+# Hauled somewhere by a chain. A dash breaks it.
 func yank(pull: Vector3) -> void:
-	hook.detach(self)
 	velocity = pull
 
 func spend_dash(rest := 0.0) -> void:
@@ -154,7 +154,20 @@ func spend_dash(rest := 0.0) -> void:
 	else:
 		dash_ready = false
 
-# A wall kick or fresh anchor gives back one dash. Landing restores them all.
+# Take a share off the wait for the next dash.
+func hurry_dash(share: float) -> void:
+	_dash_rest *= share
+	ground_dash_cooldown *= share
+
+# Whether machines and bolts go through this player right now.
+func passing() -> bool:
+	return phasing > 0.0
+
+# How many dashes are ready, and how many there can be.
+func dashes() -> int:
+	return int(dash_ready) + spare_dashes
+
+# A wall kick gives back one dash. Landing restores them all.
 func restore_dash() -> void:
 	if dash_ready:
 		spare_dashes = mini(extra_dashes, spare_dashes + 1)
@@ -181,7 +194,6 @@ func reset() -> void:
 	slide_gain = 0.0
 	slide_boost = 0.0
 	slide_boost_rest = 0.0
-	pump_strength = 0.0
 	skim_gain = 0.0
 	mode = Mode.AIR
 	_mantle_ready = false
@@ -192,7 +204,9 @@ func reset() -> void:
 	dash_ready = true
 	spare_dashes = extra_dashes
 	plating = 0
-	exit_shield = 0
+	overflow = 0
+	phasing = 0.0
+	_jumps_left = extra_jumps
 	spotted = 0.0
 	plating_left = 0.0
 	dash_started = false
@@ -214,12 +228,9 @@ func reset() -> void:
 	_hover_delay = 0.0
 	_hover_spent = false
 	_jump_hover = false
-	hook.reset()
 	reset_physics_interpolation()
 
 func movement_label() -> String:
-	if pump_strength > 0.0:
-		return "Swing pump"
 	if climbing:
 		return "Wall climb"
 	if wall_distance > 0.0:
@@ -242,7 +253,7 @@ func dive_earned() -> bool:
 	return _air_dashed or _peak - position.y >= DIVE_DROP
 
 func tech_triggered() -> bool:
-	return skim_gain > 0.0 or hook.timed_release or slide_gain > 0.0 or hook.struck != null
+	return skim_gain > 0.0 or slide_gain > 0.0
 
 func add_hover_charge(amount: float) -> void:
 	if amount <= 0.0 or hover_charge >= 1.0:
@@ -254,17 +265,12 @@ func add_hover_charge(amount: float) -> void:
 func chest() -> Vector3:
 	return global_position + Vector3.UP * (0.72 if low else 1.32)
 
-func cable_mount() -> Vector3:
-	return global_position + Vector3.UP * (0.55 if low else 0.91)
-
 func set_low(value: bool) -> void:
 	if low == value:
 		return
-	var old_mount := cable_mount()
 	low = value
 	_capsule.height = LOW_HEIGHT if low else HEIGHT
 	_shape.position.y = _capsule.height * 0.5
-	hook.move_mount(old_mount, cable_mount())
 
 func can_stand() -> bool:
 	# Sweep the low capsule through the volume added by standing.
@@ -274,22 +280,19 @@ func clear_requests() -> void:
 	_jump_buffer = 0.0
 	_jump_hover = false
 	_mantle_hold = false
-	# A pause or lost focus clears the held input without a manual release.
-	if hook.deployed:
-		hook.detach(self)
 
 func _start_slide() -> void:
 	mode = Mode.SLIDE
 	slide_started = true
 	set_low(true)
 
-# Resolve posture before the driver captures the camera for the grapple query.
+# Resolve posture before the driver captures the camera for the aim query.
 func prepare_posture(cmd: Command, dt: float) -> void:
 	var grounded := is_on_floor()
 	slide_started = false
 	if mantling:
 		return
-	var auto_hop := cmd.auto_hop and cmd.jump_held and not _mantle_hold and not hook.active
+	var auto_hop := cmd.auto_hop and cmd.jump_held and not _mantle_hold
 	if not grounded:
 		# Diving changes gravity while the dash still sheds its added speed.
 		if cmd.slide_pressed or (diving and cmd.slide_held):
@@ -350,16 +353,6 @@ func ground_velocity(flat: Vector3, wish: Vector3, speed: float, motion: Motion,
 	var target := maxf(speed, flat.dot(wish) - motion.brake * dt)
 	return flat.move_toward(wish * target, motion.acceleration * dt)
 
-func _apply_dive(mount: Vector3, motion: Motion, dt: float) -> void:
-	var down := Vector3.DOWN
-	if hook.taut:
-		# On an overhead swing only the part along the arc does work. It
-		# speeds up the descent and brakes the climb if Dive stays held.
-		var inward := mount.direction_to(hook.point)
-		if inward.y > 0.0:
-			down = down.slide(inward)
-	velocity += down * motion.dive_acceleration * dt
-
 func _land_slide(approach: Vector3, wish: Vector3, motion: Motion, earned: bool) -> void:
 	_start_slide()
 	# Only convert descent into the surface. Skimming down a slope is not a drop.
@@ -376,7 +369,7 @@ func _land_slide(approach: Vector3, wish: Vector3, motion: Motion, earned: bool)
 	if not wish.is_zero_approx():
 		var steering := smoothstep(-1.0, 0.0, direction.dot(wish))
 		direction = _turn_heading(direction, wish, deg_to_rad(motion.dive_turn_degrees) * steering)
-	# Limit the added speed, never the momentum carried in from a swing.
+	# Limit the added speed, never the momentum carried in.
 	var room := maxf(0.0, motion.dash_speed - carried)
 	if not earned:
 		room = 0.0
@@ -393,33 +386,15 @@ func _boost_slide(flat: Vector3, motion: Motion) -> Vector3:
 	slide_boost_rest = motion.slide_boost_cooldown
 	return flat / speed * (speed + slide_boost)
 
+# A press just short of a floor is an early jump, so let it land.
+func _landing_soon() -> bool:
+	return velocity.y < 0.0 and test_move(global_transform, velocity * _jump_buffer + Vector3.DOWN * 0.2)
+
 func _dash_carry(flat: Vector3, direction: Vector3, motion: Motion) -> float:
 	# Keep the full speed forward, a fraction sideways and none on reversal.
 	var alignment := clampf(flat.normalized().dot(direction), -1.0, 1.0)
 	var fraction := lerpf(motion.dash_side_carry, 1.0, maxf(0.0, alignment))
 	return flat.length() * fraction * smoothstep(-1.0, 0.0, alignment)
-
-func _swing_dash(mount: Vector3, cmd: Command, motion: Motion, tune: Setup) -> void:
-	var axis := mount.direction_to(hook.point)
-	if axis.is_zero_approx():
-		axis = Vector3.UP
-	var tangent := velocity.slide(axis)
-	var push := cmd.wish().slide(axis)
-	# Neutral input or steering straight along the cable follows the arc.
-	if push.length_squared() < 0.01:
-		push = tangent
-	if push.length_squared() < 0.01:
-		push = Vector3.FORWARD.rotated(Vector3.UP, cmd.yaw).slide(axis)
-		if push.length_squared() < 0.01:
-			push = Vector3.UP.slide(axis)
-	dash_direction = push.normalized()
-	dash_climb = 0.0
-	dash_time = motion.dash_duration
-	_dash_excess = 0.0
-	# Leave the radial pull to the cable. Limit new speed without cutting
-	# momentum from a fast descent or a previous release.
-	var boosted := tangent + dash_direction * motion.swing_dash_impulse
-	velocity += boosted.limit_length(maxf(tune.swing_drag_threshold, tangent.length())) - tangent
 
 func _dash_climb_factor(direction: Vector3, cmd: Command) -> float:
 	if diving:
@@ -436,7 +411,7 @@ func _dash_climb_factor(direction: Vector3, cmd: Command) -> float:
 
 func _track_hops(grounded: bool, dt: float) -> void:
 	# A few late ticks at touchdown must not bypass the repeat-jump friction.
-	if dash_started or jump_number == Jump.WALL or hook.taut:
+	if dash_started or jump_number == Jump.WALL:
 		hop_count = 0
 	elif jump_number == Jump.GROUND:
 		hop_count = mini(4, hop_count + 1)
@@ -503,10 +478,10 @@ func wall_jump(normal: Vector3, wish: Vector3, motion: Motion) -> void:
 # rise first, so the climb only starts once that has slowed.
 func can_climb(face: Vector3, wish: Vector3, motion: Motion) -> bool:
 	return (climb_left > 0.0 and wish.dot(face) < -0.5 and velocity.y <= motion.climb_speed
-		and not low and not diving and not hook.deployed and dash_time <= 0.0)
+		and not low and not diving and dash_time <= 0.0)
 
 func update_wall_contact(motion: Motion, dt: float) -> void:
-	if is_on_floor() or low or mantling or hook.active or motion.wall_push <= 0.0:
+	if is_on_floor() or low or mantling or motion.wall_push <= 0.0:
 		return
 	# Match the next input tick, including the last frame of ground grace.
 	if _grace > dt or jump_number == Jump.WALL:
@@ -514,7 +489,7 @@ func update_wall_contact(motion: Motion, dt: float) -> void:
 	kick_normal = jump_wall_normal(dt)
 	if hovering:
 		return
-	if kick_normal.is_zero_approx() or diving or dash_time > 0.0 or hook.deployed:
+	if kick_normal.is_zero_approx() or diving or dash_time > 0.0:
 		return
 	if velocity.dot(kick_normal) > .5:
 		return
@@ -565,10 +540,6 @@ func try_mantle(normal: Vector3, approach: Vector3, wish := Vector3.ZERO) -> voi
 	_jump_buffer = 0.0
 	dash_time = 0.0
 	dash_climb = 0.0
-	# A valid climb takes over without a timed release bonus.
-	if hook.deployed:
-		velocity = approach
-		hook.detach(self)
 
 func advance_mantle(dt: float, slide_held: bool) -> void:
 	var remaining := _mantle_target - global_position
@@ -588,14 +559,14 @@ func advance_mantle(dt: float, slide_held: bool) -> void:
 		mode = Mode.AIR
 		apply_floor_snap()
 		# Leave the lip at climb speed or better. Only a real landing restores
-		# the dash and first pull. Holding Ctrl flows straight into a slide.
+		# the dash. Holding Ctrl flows straight into a slide.
 		velocity = _mantle_direction * speed
 		if is_on_floor():
 			land()
 			if slide_held:
 				_start_slide()
 
-func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
+func step(cmd: Command, motion: Motion, dt: float) -> void:
 	var braced := wall_distance > 0.0
 	var face := kick_normal
 	var was_hovering := hovering
@@ -611,11 +582,13 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	slide_gain = 0.0
 	slide_boost = 0.0
 	slide_boost_rest = maxf(0.0, slide_boost_rest - dt)
-	pump_strength = 0.0
 	skim_gain = 0.0
 	dash_started = false
 	jump_number = Jump.NONE
 	_dash_rest = maxf(0.0, _dash_rest - dt)
+	phasing = maxf(0.0, phasing - dt)
+	if grounded:
+		_jumps_left = extra_jumps
 	if grounded and _dash_rest <= 0.0:
 		dash_ready = true
 		spare_dashes = extra_dashes
@@ -629,29 +602,20 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 	_grace = motion.grace if grounded else maxf(0, _grace - dt)
 	_wall_grace = maxf(0.0, _wall_grace - dt)
 	_jump_buffer = motion.buffer if cmd.jump else maxf(0, _jump_buffer - dt)
-	var mount := cable_mount()
 	if grounded:
 		if mantling:
 			mode = Mode.GROUND
 		_mantle_ready = false
 	ground_dash_cooldown = maxf(0.0, ground_dash_cooldown - dt)
-	var was_attached := hook.active
 	var request_air_dash := cmd.dash_pressed and not grounded and not mantling and dash_ready
 	var request_ground_dash := (cmd.dash_pressed and grounded and not mantling
 		and ground_dash_cooldown <= 0.000001 and can_stand())
 	var request_dash := request_air_dash or request_ground_dash
-	if request_air_dash and hook.deployed:
-		_jump_buffer = 0.0
-	var swing_dash := request_air_dash and hook.active and not hook.reeling and cmd.hook and not cmd.hook_pressed
-	hook.update(self, mount, cmd, tune, dt, not mantling and (not request_air_dash or swing_dash))
-	# Keep the approach eligible if the player lets go just before contact.
-	if hook.active:
-		_mantle_ready = true
 	if not cmd.jump_held or cmd.jump:
 		_mantle_hold = false
 	var wish := cmd.wish()
 	var wall := Vector3.ZERO
-	if not grounded and not mantling and not low and not hook.active and _grace <= 0.0 and _jump_buffer > 0.0:
+	if not grounded and not mantling and not low and _grace <= 0.0 and _jump_buffer > 0.0:
 		wall = jump_wall_normal()
 		if _mantle_ready and not wall.is_zero_approx():
 			try_mantle(wall, velocity, wish)
@@ -666,8 +630,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		return
 	var takeoff := false
 	# Do not turn the hold that pulled us up into a hop off the ledge.
-	var can_hop := grounded and not hook.active
-	var auto_hop := cmd.auto_hop and can_hop and cmd.jump_held and not _mantle_hold
+	var auto_hop := cmd.auto_hop and grounded and cmd.jump_held and not _mantle_hold
 	if low:
 		_jump_buffer = 0.0
 	elif auto_hop or _jump_buffer > 0:
@@ -680,6 +643,12 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			jump_number = Jump.WALL
 			restore_dash()
 			climb_left = motion.climb_time
+			_jumps_left = extra_jumps
+			takeoff = true
+		elif _jumps_left > 0 and cmd.jump and not _landing_soon():
+			_jumps_left -= 1
+			jump_number = Jump.AIR
+			velocity.y = maxf(velocity.y, motion.jump * AIR_JUMP)
 			takeoff = true
 		elif motion.air_jump > 0.0 and dash_ready and cmd.jump:
 			# Preserve the original vertical jump on the scripted benchmark route.
@@ -696,7 +665,6 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			slide_started = false
 			set_low(false)
 		else:
-			hook.disarm()
 			spend_dash(motion.air_dash_rest)
 			_air_dashed = true
 			if not diving:
@@ -713,7 +681,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		_jump_buffer = 0.0
 	climbing = braced and not grounded and not takeoff and not dash_started and can_climb(face, wish, motion)
 	var airborne_now := not grounded or takeoff
-	var can_hover := airborne_now and not climbing and not mantling and not diving and not dash_started and dash_time <= 0.0 and not hook.active
+	var can_hover := airborne_now and not climbing and not mantling and not diving and not dash_started and dash_time <= 0.0
 	# A press just short of a floor or wall is an early jump, so let it land.
 	var jump_floats := _jump_hover and (was_hovering or _jump_buffer <= 0.0
 			or not test_move(global_transform, velocity * _jump_buffer + Vector3.DOWN * 0.2))
@@ -746,25 +714,20 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			flat = slide_velocity(flat, wish, motion, dt)
 		else:
 			flat = ground_velocity(flat, wish, speed, motion, dt)
-	elif not dash_started and jump_number != Jump.WALL and not hook.taut:
+	elif not dash_started and jump_number != Jump.WALL:
 		var incoming_speed := flat.length()
 		flat = steer(flat, wish, motion.steering * (motion.hover_steering_scale if hovering else 1.0), speed, dt)
-		if hop_count > 1 and not hook.active:
+		if hop_count > 1:
 			# The first jump carries the landing. Later jumps bleed excess speed
 			# over the whole flight, with the same curve for taps and auto-hop.
 			var limit := motion.sprint_speed + motion.hop_bonus_limit
 			var excess_speed := maxf(0.0, incoming_speed - limit)
 			var rate := motion.hop_friction * (hop_count - 1)
 			flat = flat.limit_length(limit + excess_speed * exp(-rate * dt))
-	if dash_started and swing_dash:
-		_swing_dash(mount, cmd, motion, tune)
-		flat = velocity.slide(Vector3.UP)
-	elif dash_started:
+	if dash_started:
 		dash_direction = wish.normalized()
 		if dash_direction.is_zero_approx():
 			dash_direction = Vector3.FORWARD.rotated(Vector3.UP, cmd.yaw)
-			if was_attached and flat.length() > 0.1:
-				dash_direction = flat.normalized()
 		if dash_grounded:
 			# Stay flat along the deck so the floor snap holds on slopes.
 			dash_climb = 0.0
@@ -802,24 +765,20 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 			else:
 				velocity.y -= gravity * motion.hover_gravity_scale * dt
 		else:
-			if braced and not diving and not hook.deployed and velocity.y < 0.0:
+			if braced and not diving and velocity.y < 0.0:
 				velocity.y = maxf(velocity.y - gravity * dt, minf(velocity.y, -motion.wall_slide_speed))
 			else:
 				velocity.y -= gravity * dt
 			if diving:
-				_apply_dive(mount, motion, dt)
+				velocity.y -= motion.dive_acceleration * dt
 	elif velocity.y < 0:
 		velocity.y = 0.0
-	var excess := velocity.length() - tune.swing_drag_threshold
+	var excess := velocity.length() - motion.drag_threshold
 	if excess > 0:
 		velocity -= velocity.normalized() * excess * 2.5 * dt
-	var exit_velocity := hook.constrain(self, mount, cmd, tune, dt)
 	var approach := velocity
 	var downward := -approach.y
 	move_and_slide()
-	# Never restore catch momentum lost to a wall or landing.
-	if approach != exit_velocity and get_slide_collision_count() == 0 and not is_on_floor():
-		velocity = exit_velocity
 	if grounded and not is_on_floor():
 		if not hovering:
 			mode = Mode.AIR
@@ -831,21 +790,7 @@ func step(cmd: Command, motion: Motion, tune: Setup, dt: float) -> void:
 		mode = Mode.GROUND
 	if _mantle_ready and not low and (climbing or cmd.jump_held or _jump_buffer > 0.0) and is_on_wall_only():
 		try_mantle(get_wall_normal(), approach)
-	hook.correct(self, cable_mount())
-	if diving and hook.taut and not is_on_floor():
-		# Use the actual descent along the cable arc, excluding radial motion.
-		var axis := cable_mount().direction_to(hook.point)
-		if not axis.is_zero_approx():
-			pump_strength = smoothstep(0.0, 18.0, -velocity.slide(axis).y)
-	if hook.struck:
-		restore_dash()
-		# Enough to bounce clear of the machine itself, and no more.
-		protection = maxf(protection, STRIKE_COVER)
-	if not is_on_floor() and hook.take_dash_charge():
-		restore_dash()
-		climb_left = motion.climb_time
-		_last_wall = Plane()
-	if hook.active or mantling:
+	if mantling:
 		_wall_grace = 0.0
 	elif not is_on_floor() and is_on_wall() and usable_wall(get_wall_normal()):
 		_wall_normal = get_wall_normal()
@@ -889,7 +834,6 @@ func land() -> void:
 	_last_wall = Plane()
 	_wall_grace = 0.0
 	_mantle_ready = false
-	hook.land()
 	if _dash_rest <= 0.0:
 		dash_ready = true
 		spare_dashes = extra_dashes

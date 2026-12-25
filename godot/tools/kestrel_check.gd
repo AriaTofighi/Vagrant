@@ -11,7 +11,7 @@ const Hazards = preload("res://combat/hazards.gd")
 const EncounterDirector = preload("res://combat/director.gd")
 const DifficultyProfile = preload("res://tuning/difficulty.gd")
 const DT := 1.0 / 120.0
-const SPAWN := Vector3(0, 16.0, -108)
+const SPAWN := Vector3(0, 16.0, -13)
 
 var game: Practice
 var hazards: Hazards
@@ -32,9 +32,7 @@ func begin() -> void:
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.set_process_input(false)
-	var offset := game.course.combat_offset
-	bounds = AABB(offset + Vector3(-Course.ARENA_WIDTH / 2, 0, Course.ARENA_FRONT - Course.ARENA_DEPTH),
-		Vector3(Course.ARENA_WIDTH, 32, Course.ARENA_DEPTH))
+	bounds = game.course.combat_arena_bounds()
 	hazards = Hazards.new()
 	game.add_child(hazards)
 	await physics_frame
@@ -65,7 +63,7 @@ func _spawn(tier: int, at := SPAWN) -> void:
 	kestrel = Kestrel.new()
 	kestrel.entity_id = 7
 	game.add_child(kestrel)
-	kestrel.spawn(game.course.combat_offset + at, profile, director, hazards, bounds, game.course.chase_obstacles)
+	kestrel.spawn(Course.FIGHT + at, profile, director, hazards, bounds, game.course.chase_obstacles)
 	director.enemies = [kestrel]
 	kestrel.incoming.connect(func(_victim: Walker, amount: int) -> void: hits.append(amount))
 
@@ -90,7 +88,7 @@ func _until(condition: Callable, limit: int) -> bool:
 
 func _flight() -> void:
 	await _spawn(0)
-	var center := game.course.combat_offset + Vector3(0, 0, -95)
+	var center := Course.FIGHT + Vector3(0, 0, 0)
 	var deck := bounds.position.y
 	var low := INF
 	var high := -INF
@@ -130,14 +128,14 @@ func _flight() -> void:
 
 func _stationary() -> void:
 	await _spawn(0)
-	_place(game.course.combat_offset + Vector3(4, 0, -95))
+	_place(Course.FIGHT + Vector3(4, 0, 0))
 	var fired := await _until(func() -> bool: return kestrel.shots > 0, 10 * 120)
 	print("  stationary shots ", kestrel.shots, " hits ", hits)
 	check("Tier 0 stationary player in the open is hit for 30", fired and hits == [30])
 
 func _late_dash() -> void:
 	await _spawn(0)
-	var spot := game.course.combat_offset + Vector3(4, 0, -95)
+	var spot := Course.FIGHT + Vector3(4, 0, 0)
 	_place(spot)
 	var frozen := await _until(func() -> bool:
 		return kestrel.state == Kestrel.State.LOCK and kestrel.lock_left <= Kestrel.FREEZE, 10 * 120)
@@ -194,7 +192,7 @@ func _cover() -> void:
 
 func _double_shot() -> void:
 	await _spawn(4)
-	_place(game.course.combat_offset + Vector3(4, 0, -95))
+	_place(Course.FIGHT + Vector3(4, 0, 0))
 	var fired := await _until(func() -> bool: return kestrel.shots >= 2, 10 * 120)
 	var profile := DifficultyProfile.for_tier(4)
 	var expected: Array[int] = [roundi(30 * profile.damage_scale), roundi(22 * profile.damage_scale)]
@@ -204,7 +202,7 @@ func _double_shot() -> void:
 # Use the dash on the first beam, then step off the second line from rest.
 func _sidestep_follow_up() -> void:
 	await _spawn(5)
-	var spot := game.course.combat_offset + Vector3(4, 0, -95)
+	var spot := Course.FIGHT + Vector3(4, 0, 0)
 	_place(spot)
 	var first := await _until(func() -> bool:
 		return kestrel.state == Kestrel.State.LOCK and kestrel.lock_left <= Kestrel.FREEZE, 10 * 120)

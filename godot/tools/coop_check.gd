@@ -11,10 +11,15 @@ const Feed = preload("res://network/feed.gd")
 const Command = preload("res://player/command.gd")
 const ORDERS: Array[String] = ["session", "fight", "copies0", "copies1", "copies2", "rescue", "world", "spaces", "finale", "leaving"]
 const HEALTHY := 100000
+const Source = preload("res://combat/source.gd")
+const Levels = preload("res://run/levels.gd")
+const PilotBuild = preload("res://tools/pilot_build.gd")
 
 var failures := 0
 var worlds: Array[Practice] = []
-# Take the first card whenever one is offered.
+# Left partway through, and still to be freed.
+var gone: Array[Practice] = []
+# Take something whenever a choice is offered.
 var choosing := true
 
 func _initialize() -> void:
@@ -78,9 +83,10 @@ func close() -> void:
 	for i in range(worlds.size() - 1, -1, -1):
 		worlds[i].coop.leave()
 	await wait(0.1)
-	for world in worlds:
+	for world in worlds + gone:
 		world.get_parent().get_parent().queue_free()
 	worlds.clear()
+	gone.clear()
 	choosing = true
 	await wait(0.1)
 
@@ -88,8 +94,33 @@ func step() -> void:
 	if choosing:
 		for world in worlds:
 			if world.run and world.run.state == world.run.State.CHOOSING:
-				world._choice = 1
+				world._choice = pick(world)
 	await physics_frame
+
+# The first card or contract, or the first evolution there is room for.
+func pick(world: Practice) -> int:
+	if world.run.evolving and world.run.contracts.is_empty():
+		return PilotBuild.Build.Evolutions.SLOTS.find(PilotBuild.next(world.run.build, [])) + 1
+	return 1
+
+func deciding(world: Practice) -> bool:
+	return world.run.state == world.run.State.CHOOSING
+
+# Take everything one player is owed, while the others think. Contracts are left
+# for the vote.
+func decide(world: Practice) -> void:
+	for i in 60:
+		if not deciding(world) or world.screen._waiting or not world.run.contracts.is_empty():
+			return
+		world._choice = pick(world)
+		await wait(0.05)
+
+# Clear a wave, so that everyone has levels to spend.
+func clear_wave() -> void:
+	var host := worlds[0].wave_spawner
+	await until(func() -> bool: return host.beat == host.Beat.WAVE, 8.0)
+	host.skip_beat(worlds[0].fx)
+	await until(func() -> bool: return worlds.all(deciding), 4.0)
 
 func wait(seconds: float) -> void:
 	for i in ceili(seconds * 120):
@@ -132,32 +163,19 @@ func copy_of(world: Practice, id: int) -> Enemy:
 # --- Orders --------------------------------------------------------------
 
 func _session() -> void:
-	await open(3, false)
-	choosing = false
-	worlds[0].coop.launch(77)
-	await wait(0.3)
-	var offers := []
+	await open(3)
+	# The last to load may not have taken its first step yet.
+	await wait(0.05)
 	for world in worlds:
-		expect(world.coop.active and world.run.state == world.run.State.CHOOSING, "everyone starts with a choice")
+		expect(world.coop.active and world.run.offer.is_empty(), "nobody has a choice to start with")
 		expect(world.players.size() == 3, "everyone sees everyone")
 		expect(world.run_seed == 77, "it is the same hunt")
-		offers.append(world.run.offer.duplicate())
-	expect(offers[0] != offers[1] or offers[1] != offers[2], "offers differ between players")
-	worlds[1]._choice = 1
-	await wait(0.3)
-	expect(not worlds[1].run.halted() and worlds[1].coop.held, "whoever chose first waits")
-	var before: float = worlds[1].wave_spawner.preparation_left
-	await wait(0.2)
-	expect(worlds[1].wave_spawner.preparation_left == before, "and the world waits with them")
-	worlds[0]._choice = 1
-	worlds[2]._choice = 1
-	await wait(0.3)
-	expect(playing(), "the last choice starts the fight")
 	var spots := {}
 	for world in worlds:
 		spots[world.player.position.snapped(Vector3.ONE * 0.5)] = true
 		expect(world.player.is_on_floor(), "everyone starts on the ground")
 	expect(spots.size() == 3, "side by side")
+	await _choices()
 	# A paused menu is only that player's business.
 	worlds[1].open_settings()
 	await wait(0.2)
@@ -185,6 +203,49 @@ func _session() -> void:
 	expect(worlds[0].coop.slots.size() == 3, "and the group stays as it was")
 	home.queue_free()
 	await wait(0.1)
+
+# Levels are shared. What each player does with them is their own business.
+func _choices() -> void:
+	await into_the_fight()
+	choosing = false
+	await clear_wave()
+	var offers := []
+	for world in worlds:
+		expect(deciding(world), "a cleared wave gives everyone a choice")
+		expect(world.run.experience.total == worlds[0].wave_spawner.earned, "everyone has the same experience")
+		expect(world.run.experience.level == worlds[0].run.experience.level and world.run.experience.level > 1, "and the same level")
+		offers.append(world.run.offer.duplicate())
+	expect(offers[0] != offers[1] or offers[1] != offers[2], "offers differ between players")
+	var builds := worlds.map(func(world: Practice) -> int: return world.run.build.pieces())
+	await decide(worlds[1])
+	await wait(0.2)
+	expect(not worlds[1].run.halted() and worlds[1].coop.held, "whoever chose first waits")
+	expect(worlds[1].run.build.pieces() > builds[1] and worlds[0].run.build.pieces() == builds[0]
+			and worlds[2].run.build.pieces() == builds[2], "and their upgrades are theirs alone")
+	var before: Vector3 = worlds[1].player.position
+	var clock: float = worlds[1].run.elapsed
+	await wait(0.2)
+	expect(worlds[1].run.elapsed == clock and worlds[1].player.position == before, "and the world waits with them")
+	await decide(worlds[0])
+	await decide(worlds[2])
+	await until(playing, 2.0)
+	expect(playing(), "the last choice goes on with the fight")
+	# One point each, at the level that gives the first.
+	var first := 1
+	while Levels.points(first) == 0:
+		first += 1
+	worlds[0].wave_spawner.earned = maxi(worlds[0].wave_spawner.earned, Levels.needed(first))
+	await until(func() -> bool: return worlds.all(func(world: Practice) -> bool: return world.run.experience.level >= first), 2.0)
+	for i in worlds.size():
+		var run := worlds[i].run
+		var due := Levels.points(run.experience.level) - run.build.spent()
+		expect(run.experience.level == worlds[0].run.experience.level and due > 0, "everyone gets the point")
+		var slot := PilotBuild.Build.Evolutions.SLOTS[i]
+		for point in due:
+			expect(run.evolve(slot), "and can spend it")
+		expect(run.points() == 0 and not run.evolve(slot) and run.build.tier(slot) == due, "but only once")
+	expect(worlds[0].run.build.tiers != worlds[1].run.build.tiers and worlds[1].run.build.tiers != worlds[2].run.build.tiers, "each on a path of their own")
+	choosing = true
 
 func _fight() -> void:
 	await open(2)
@@ -216,7 +277,7 @@ func _fight() -> void:
 		if not here or not there or here.hp <= 0 or there.hp <= 0:
 			continue
 		checked += 1
-		expect(here.archetype == there.archetype and here.maximum == there.maximum and here.cargo == there.cargo, "%s is the same machine" % here.archetype)
+		expect(here.archetype == there.archetype and here.maximum == there.maximum, "%s is the same machine" % here.archetype)
 		if here.archetype == "SKITTERER":
 			expect(here.maximum == 57, "two players add 25% health to a first-Space Tier 0 Skitterer")
 		expect(here.position.distance_to(there.position) < 3.0, "%s stands in the same place (%.1f m off)" % [here.archetype, here.position.distance_to(there.position)])
@@ -228,26 +289,33 @@ func _fight() -> void:
 	var key := 0
 	for id: int in host.coop._feeds:
 		var there := copy_of(guest, id)
-		if there and there.hp > 0 and not there.agent:
+		# Machines sent after an idle player are worth nothing.
+		if there and there.hp > 0 and not there.agent and host.coop._machine(id).worth > 0:
 			mine = there
 			key = id
 	expect(mine != null, "there is something to shoot")
 	var kills := [host.run.kills, guest.run.kills]
 	var real := host.coop._machine(key)
-	guest.run._deal(mine, mine.maximum * 0.4, Vector3.FORWARD, 0, false)
+	var worth := real.worth
+	var total: int = host.wave_spawner.earned
+	expect(worth > 0, "a machine from a wave is worth something")
+	guest.run._deal(mine, mine.maximum * 0.4, Vector3.FORWARD, Source.Kind.SHOCK)
 	await wait(0.2)
 	expect(real.hp < real.maximum and real.hp > 0, "a hit reaches the host")
 	expect(absi(mine.hp - real.hp) <= 1, "and both agree on what is left")
-	guest.run._deal(mine, mine.maximum, Vector3.FORWARD, 0, false)
+	expect(host.wave_spawner.earned == total, "a hit alone pays nothing")
+	guest.run._deal(mine, mine.maximum, Vector3.FORWARD, Source.Kind.SHOCK)
 	expect(not mine.visible, "a kill shows at once")
 	await wait(0.3)
 	expect(host.run.kills == kills[0] and guest.run.kills == kills[1] + 1, "and pays only whoever made it")
 	expect(copy_of(guest, key) == null and not guest.coop._doubts.has(key), "then it is gone")
+	await _shared_kills(total + worth)
+	await _shared_effects()
 	# An Agent takes the hit on the host.
 	await bring_agent()
 	var agent: Enemy = guest.wave_spawner.agents[0]
 	var full: int = agent.hp
-	guest.run._deal(agent, 100, Vector3.FORWARD, 0, false)
+	guest.run._deal(agent, 100, Vector3.FORWARD, Source.Kind.SHOCK)
 	await wait(0.3)
 	expect(agent.hp <= full - 100, "an Agent takes damage")
 	# Attacks cross over, and only hurt the player they meet at home.
@@ -267,6 +335,57 @@ func _fight() -> void:
 	await wait(0.15)
 	expect(guest.player.health < 100, "a machine can hit a guest")
 	expect(host.players.has(friend), "the friend is still there")
+
+# The team is paid for a machine once, whoever shot it and however often.
+func _shared_kills(total: int) -> void:
+	var host := worlds[0]
+	var guest := worlds[1]
+	var same := func() -> bool:
+		return guest.wave_spawner.earned == host.wave_spawner.earned and guest.run.experience.total == host.run.experience.total
+	expect(host.wave_spawner.earned == total, "a guest's kill pays the team once")
+	await until(same, 1.0)
+	expect(same.call() and host.run.experience.total == total, "and both have it")
+	# Both finish the same machine before either hears about the other.
+	for id: int in host.coop._feeds:
+		var here := host.coop._machine(id)
+		var there := copy_of(guest, id)
+		if not here or not there or here.hp <= 0 or there.hp <= 0 or here.agent or here.arriving > 0.0 or here.worth == 0:
+			continue
+		var worth := here.worth
+		guest.run._deal(there, there.maximum * 2, Vector3.FORWARD, Source.Kind.SHOCK)
+		host.run._deal(here, here.maximum * 2, Vector3.FORWARD, Source.Kind.SHOCK)
+		await wait(0.4)
+		expect(worth > 0 and host.wave_spawner.earned == total + worth, "two killers are paid once between them")
+		await until(same, 1.0)
+		expect(same.call() and guest.run.experience.level == host.run.experience.level, "and stay on the same level")
+		return
+	expect(false, "there is a second machine to share")
+
+# Pulses and copies are shown to the others. Whoever made them deals the damage.
+func _shared_effects() -> void:
+	var host := worlds[0]
+	var guest := worlds[1]
+	var near: Enemy
+	for id: int in host.coop._feeds:
+		var here := host.coop._machine(id)
+		if here and here.hp > 0 and here.arriving <= 0.0:
+			near = here
+	expect(near != null, "there is a machine to stand in the pulse")
+	if not near:
+		return
+	var health := near.hp
+	host.run.shock.clear()
+	guest.coop.show_pulse(host.run.center(near), 11.0)
+	guest.coop.show_copy(1.0)
+	var images: Dictionary = host.coop._images
+	await until(func() -> bool: return host.run.shock._waves.any(func(wave) -> bool: return wave.life > 0.0) and not images.is_empty(), 0.5)
+	expect(host.run.shock._waves.any(func(wave) -> bool: return wave.life > 0.0), "a guest's pulse shows on the host")
+	expect(images.size() == 1 and images.values()[0].visible, "and so does a copy")
+	expect(host.run.exploit.waves.is_empty() and host.run.dash.copies.is_empty(), "as a picture, with nothing behind it")
+	await wait(0.4)
+	expect(near.hp == health and near.slow_left <= 0.0, "so it does nothing to a machine")
+	await until(func() -> bool: return not images.values()[0].visible, 2.0)
+	expect(not images.values()[0].visible, "and the copy fades")
 
 # Every machine moves the same way in both games, part for part.
 func _copies0() -> void:
@@ -375,29 +494,15 @@ func _world() -> void:
 	await into_the_fight()
 	var host := worlds[0]
 	var guest := worlds[1]
-	var here: Array = host.wave_spawner.districts.barriers
-	var there: Array = guest.wave_spawner.districts.barriers
-	there[0].damage(100)
-	await wait(0.2)
-	expect(here[0].hp == there[0].hp and here[0].standing(), "a guest can crack a wall")
-	there[0].damage(there[0].hp)
-	here[1].damage(here[1].hp)
-	await wait(0.2)
-	expect(not here[0].standing() and not there[0].standing(), "and break it for everyone")
-	expect(not there[1].standing(), "and so can the host")
 	var large: Enemy = host._spawn_wave_enemy("WARDEN", Vector3(20, 0.1, -20))
 	host.wave_spawner.live_enemies.append(large)
 	await wait(0.3)
 	var twin := copy_of(guest, large.entity_id)
 	expect(twin != null, "both see the Warden")
 	if twin:
-		twin.crack()
+		twin.slow(0.3, 2.0)
 		await wait(0.2)
-		expect(large.cracked > 0.0, "a guest's strike cracks it for the host")
-		large.cracked = 0.0
-		large.crack()
-		await wait(0.2)
-		expect(twin.cracked > 0.0, "and the other way round")
+		expect(large.slow_left > 0.0, "a machine a guest slows is slow for the host")
 	# A crate opened by one player pays both.
 	choosing = false
 	var crates: Array = host.wave_spawner.districts.caches
@@ -414,7 +519,8 @@ func _world() -> void:
 		break
 	await wait(0.8)
 	for world in worlds:
-		expect(world.run.state == world.run.State.CHOOSING, "and everyone gets the upgrade")
+		expect(world.run.experience.favours.has("Rare"), "and everyone's next upgrade is better")
+		expect(not world.run.halted(), "without stopping the fight")
 	choosing = true
 	await until(playing, 3.0)
 	for i in crates.size():
@@ -437,18 +543,19 @@ func _spaces() -> void:
 	await bring_agent()
 	var solo := roundi(Catalog.hunt_hp(worlds[0].wave_spawner.agents[0].archetype))
 	expect(worlds[0].wave_spawner.agents[0].maximum == roundi(solo * worlds[0].wave_spawner.AGENT_HEALTH[0] * 1.6), "Agents are tougher for two")
-	await _climb(1, 3)
+	await _climb(1, 2)
 
-# The second half of a run, from the end of Space 3.
+# The end of a run, from the end of the Space before the last.
 func _finale() -> void:
 	await open(2)
 	await into_the_fight()
+	var last: int = worlds[0].run.last_space
 	for world in worlds:
-		world.run.space = 3
+		world.run.space = last - 1
 	await bring_agent()
 	worlds[0].wave_spawner.agents[0].slay()
-	await until(func() -> bool: return worlds.all(func(world: Practice) -> bool: return world.run.space == 4), 12.0)
-	await _climb(4, 5)
+	await until(func() -> bool: return worlds.all(func(world: Practice) -> bool: return world.run.space == last), 12.0)
+	await _climb(last, last)
 
 func _climb(from: int, to: int) -> void:
 	for space in range(from, to + 1):
@@ -461,9 +568,9 @@ func _climb(from: int, to: int) -> void:
 		expect(worlds[0].arena.get_script() == worlds[1].arena.get_script(), "in the same place")
 		expect(worlds[0].wave_spawner.agents.map(func(agent: Enemy) -> String: return agent.archetype)
 			== worlds[1].wave_spawner.agents.map(func(agent: Enemy) -> String: return agent.archetype), "with the same Agents")
-		expect(absf(worlds[0].wave_spawner.districts.clock() - worlds[1].wave_spawner.districts.clock()) < 0.3, "and the walls agree")
-		if space == 5:
-			await _landlord()
+		expect(absf(worlds[0].wave_spawner.districts.clock() - worlds[1].wave_spawner.districts.clock()) < 0.3, "and the rule of the Space agrees")
+		if space == worlds[0].run.last_space:
+			await _phases()
 		print("   Space %d   %.1f KB/s to each guest" % [space, worlds[0].coop.sent / 1024.0 / maxf(0.1, worlds[0].coop.sending)])
 		worlds[0].coop.sent = 0
 		worlds[0].coop.sending = 0.0
@@ -475,44 +582,66 @@ func _climb(from: int, to: int) -> void:
 				if target.hp > 0:
 					target.slay()
 			await wait(0.6)
-		if space < 5:
+		if space < worlds[0].run.last_space:
 			expect(worlds[0].run.space == space + 1, "Space %d leads to the next" % space)
 		for world in worlds:
 			expect(world.run.build.pieces() > space - from, "everyone has upgrades")
-	if to < 5:
+	if to < worlds[0].run.last_space:
 		return
 	await until(func() -> bool: return worlds.all(func(world: Practice) -> bool: return world.run.finished()), 6.0)
 	for world in worlds:
 		expect(world.run.state == world.run.State.WON, "both see the end")
 		expect(not world.run.record.has("stats"), "and it is not saved as a record")
 
-func _landlord() -> void:
+# The last player leaves.
+func depart() -> void:
+	var world: Practice = worlds.pop_back()
+	world.coop.leave()
+	gone.append(world)
+
+func _phases() -> void:
 	var boss: Enemy = worlds[0].wave_spawner.agents[0]
 	var copy: Enemy = worlds[1].wave_spawner.agents[0]
 	for quarter in [2, 3, 4]:
-		worlds[1].run._deal(copy, boss.maximum, Vector3.FORWARD, 0, false)
+		worlds[1].run._deal(copy, boss.maximum, Vector3.FORWARD, Source.Kind.SHOCK)
 		await wait(0.4)
-		expect(boss.phase == quarter and copy.phase == quarter, "a guest can take the Landlord to quarter %d" % quarter)
+		expect(boss.phase == quarter and copy.phase == quarter, "a guest can take the last Agent to phase %d" % quarter)
 		expect(copy.hp == boss.hp, "with the same health left")
 		await until(func() -> bool: return not boss.warded, 25.0)
 		await wait(0.3)
 		expect(not copy.warded, "and both see it open")
-	for world in worlds:
-		expect(world.wave_spawner.districts._phase == 4 and world.wave_spawner.districts.watching(), "and the rules change for everyone")
-		expect(world.arena.walls.running, "and the walls move")
 
 func _leaving() -> void:
-	await open(3, false)
+	await open(4)
+	await into_the_fight()
 	choosing = false
-	worlds[0].coop.launch(5)
-	await wait(0.3)
+	# During the upgrades.
+	await clear_wave()
+	for i in 3:
+		await decide(worlds[i])
+	await wait(0.2)
+	expect(worlds[0].coop.held, "three of four have chosen")
+	depart()
+	await until(playing, 3.0)
+	expect(playing() and worlds.all(func(world: Practice) -> bool: return world.players.size() == 3), "a guest who leaves holds nobody up")
+	# During the contracts.
+	choosing = true
+	await bring_agent()
+	choosing = false
+	worlds[0].wave_spawner.agents[0].slay()
+	await until(func() -> bool: return worlds.all(deciding), 6.0)
+	for world in worlds:
+		await decide(world)
+	await until(func() -> bool: return worlds.all(func(world: Practice) -> bool: return not world.run.contracts.is_empty()), 3.0)
+	expect(worlds.all(func(world: Practice) -> bool: return not world.run.contracts.is_empty()), "the group votes on a contract")
 	worlds[0]._choice = 1
 	worlds[1]._choice = 1
-	await wait(0.2)
-	expect(worlds[0].coop.held, "two of three have chosen")
-	worlds[2].coop.leave()
-	await until(func() -> bool: return not worlds[0].coop.held, 3.0)
-	expect(not worlds[0].coop.held and worlds[0].players.size() == 2 and worlds[1].players.size() == 2, "a guest who leaves holds nobody up")
+	await wait(0.3)
+	expect(worlds[0].run.space == 1, "two of three have voted")
+	depart()
+	await until(func() -> bool: return worlds.all(func(world: Practice) -> bool: return world.run.space == 2), 3.0)
+	await until(playing, 3.0)
+	expect(playing() and worlds.all(func(world: Practice) -> bool: return world.run.space == 2 and world.players.size() == 2), "and the vote goes on without whoever left")
 	var reasons: Array[String] = []
 	worlds[1].coop.closed.connect(func(reason: String) -> void: reasons.append(reason))
 	worlds[0].coop.leave()

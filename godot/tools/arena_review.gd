@@ -4,12 +4,13 @@ const Practice = preload("res://practice.gd")
 const Command = preload("res://player/command.gd")
 const Benchmark = preload("res://tools/benchmark.gd")
 const VIEWS := [
-	["runway", Vector3(0,4.01,8), 0.0, -1.0],
-	["approach", Vector3(-3,.01,-43), -8.0, 5.0],
-	["second-landing", Vector3(-2,-1.99,-97), -10.0, 5.0],
-	["overlook", Practice.Course.ARENA_SHIFT + Vector3(27,11.22,-89), 149.0, -15.0],
-	["arena", Practice.Course.ARENA_SHIFT + Vector3(9,.01,-70), 24.0, -4.0],
-	["edge", Practice.Course.ARENA_SHIFT + Vector3(-25,.01,-78), 76.0, -8.0],
+	["spawn", Vector3(0,4.01,8), 0.0, -4.0],
+	["range", Vector3(12,4.01,17), -90.0, -3.0],
+	["west", Vector3(-48,4.01,0), 0.0, -4.0],
+	["tower", Vector3(-12,13.51,-102), -90.0, -10.0],
+	["overlook", Vector3(-6,13.51,-93), 180.0, -14.0],
+	["pool", Vector3(0,.01,-22), 0.0, 2.0],
+	["east", Vector3(48,4.01,-96), 180.0, 0.0],
 ]
 var run: Benchmark
 var game: Practice
@@ -18,16 +19,14 @@ var mode: String
 var quality: int
 var requested_laps := 0
 var frame := 0
-var drain_start := 0
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.size() < 3 or not args[0] in ["views", "motion", "rope", "reel", "profile"]:
-		printerr("Use -- views|motion|rope|profile folder quality [laps]")
+	if args.size() < 3 or not args[0] in ["views", "motion", "profile"]:
+		printerr("Use -- views|motion|profile folder quality [laps]")
 		quit(1)
 		return
-	# Keep old capture commands working.
-	mode = "rope" if args[0] == "reel" else args[0]
+	mode = args[0]
 	folder = args[1]
 	quality = int(args[2])
 	if args.size() > 3:
@@ -68,12 +67,8 @@ func _physics_process(delta: float) -> bool:
 		game.step_local(Command.new(),delta)
 	elif mode == "profile":
 		run.step(delta)
-	elif frame >= 30 and (mode != "rope" or run.tick < 320):
-		var at := run.tick
+	elif frame >= 30:
 		run.step(delta)
-		if mode == "rope" and at in [211,246,272,287,301,305]:
-			var hook := game.player.hook
-			print("ROPE tick=", at, " active=", hook.active, " length=", hook.length, " taut=", hook.taut)
 	return false
 
 func capture() -> void:
@@ -91,15 +86,6 @@ func capture() -> void:
 			place_view(i+1)
 	elif frame > 30:
 		var i := frame - 31
-		if mode == "rope":
-			if i in [68,73,76]:
-				save_view("rope-%03d" % i)
-			# The audio mixer runs in real time, even with fixed video ticks.
-			if i == 80:
-				drain_start = Time.get_ticks_usec()
-			if i > 80 and Time.get_ticks_usec() - drain_start > 800000:
-				quit()
-			return
 		if i in [50,66,73,82,103,140,165]:
 			save_view("move-%03d" % i)
 		if i <= 179:
@@ -111,7 +97,7 @@ func capture() -> void:
 
 func save_view(id: String) -> void:
 	var picture := root.get_texture().get_image()
-	print("CAPTURE ",id," ",picture.get_size()," player=",game.player.position, " velocity=",game.player.velocity.length(), " hook=",game.player.hook.active)
+	print("CAPTURE ",id," ",picture.get_size()," player=",game.player.position, " velocity=",game.player.velocity.length())
 	picture.save_png(folder.path_join(id+".png"))
 	picture.resize(1000,563,Image.INTERPOLATE_LANCZOS)
 	picture.save_jpg(folder.path_join(id+".jpg"),.94)

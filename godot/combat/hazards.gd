@@ -9,8 +9,10 @@ const Effects = preload("res://combat/effects.gd")
 signal incoming(victim: Walker, amount: int)
 # One of KINDS, with everything its spawn function was given.
 signal spawned(kind: String, values: Array)
+# A strike has just gone off. Whoever set it can hurt machines with it too.
+signal struck(at: Vector3, radius: float, height: float, tag: int)
 
-const KINDS: Array[String] = ["shockwave", "burn", "beam", "mortar", "fence"]
+const KINDS: Array[String] = ["shockwave", "burn", "beam", "mortar", "fence", "strike", "sweep"]
 
 const SEGMENTS := 24
 const PLAYER_RADIUS := 0.4
@@ -87,6 +89,38 @@ class Fence:
 	var rails: Array[MeshInstance3D] = []
 	var posts: Array[MeshInstance3D] = []
 
+# A marked spot that fills up, then goes off as a column of light.
+class Strike:
+	var at: Vector3
+	var radius := 4.0
+	var warning := 1.0
+	var height := 6.0
+	var damage := 0
+	var tag := 0
+	var age := 0.0
+	var active := false
+	var serial := 0
+	var edge: MeshInstance3D
+	var fill: MeshInstance3D
+	var column: MeshInstance3D
+
+# A bar of light that crosses the floor. Its low edge and thickness say whether to
+# jump it or go under.
+class Sweep:
+	var from: Vector3
+	var to: Vector3
+	var travel: Vector3
+	var warning := 1.0
+	var ttl := 1.0
+	var age := 0.0
+	var damage := 0
+	var active := false
+	var serial := 0
+	var bar: MeshInstance3D
+	var hit_ids: Dictionary[int, bool] = {}
+
+const STRIKE_FLASH := 0.22
+const SWEEP_THICK := 0.5
 const FENCE_HEIGHT := 3.2
 const FENCE_WIDTH := 0.35
 
@@ -96,6 +130,8 @@ var burns: Array[FloorBurn] = []
 var beams: Array[Beam] = []
 var mortars: Array[Mortar] = []
 var fences: Array[Fence] = []
+var strikes: Array[Strike] = []
+var sweeps: Array[Sweep] = []
 var _serial := 0
 var _wall_mesh: ArrayMesh
 var _marker_mesh: ArrayMesh
@@ -125,6 +161,30 @@ func _ready() -> void:
 		for post in 2:
 			fence.posts.append(Kit.rod(self, Kit.GOLD, 1.4))
 		fences.append(fence)
+	var disc := CylinderMesh.new()
+	disc.top_radius = 1.0
+	disc.bottom_radius = 1.0
+	disc.height = 0.04
+	disc.radial_segments = SEGMENTS
+	disc.rings = 0
+	var tube := CylinderMesh.new()
+	tube.top_radius = 1.0
+	tube.bottom_radius = 1.0
+	tube.height = 1.0
+	tube.radial_segments = 12
+	tube.rings = 0
+	var faint := _glow()
+	faint.albedo_color.a = 0.32
+	for i in range(28):
+		var strike := Strike.new()
+		strike.edge = _instance(_marker_mesh, Kit.material(Kit.CORAL, 2.6))
+		strike.fill = _instance(disc, faint)
+		strike.column = _instance(tube, Kit.material(Kit.CORAL, 3.0))
+		strikes.append(strike)
+	for i in range(12):
+		var sweep := Sweep.new()
+		sweep.bar = Kit.rod(self, Kit.CORAL, 3.0)
+		sweeps.append(sweep)
 	for i in range(24):
 		var shell := Mortar.new()
 		shell.shell = Kit.box(self, Vector3.ZERO, Vector3(0.42, 0.42, 0.42), Kit.CORAL, 2.5)
@@ -212,7 +272,44 @@ func spawn_fence(from: Vector3, to: Vector3, warning: float, ttl: float, damage:
 	_draw_fence(fence)
 	spawned.emit("fence", [from, to, warning, ttl, damage])
 
+# tag comes back with struck, to tell one owner's strikes from another's.
+func spawn_strike(at: Vector3, radius: float, warning: float, height: float, damage: int, tag := 0) -> void:
+	var strike: Strike = _claim(strikes)
+	strike.at = at
+	strike.radius = radius
+	strike.warning = maxf(warning, 1.0 / 120.0)
+	strike.height = height
+	strike.damage = damage
+	strike.tag = tag
+	strike.age = 0.0
+	strike.active = true
+	strike.column.hide()
+	_draw_strike(strike)
+	spawned.emit("strike", [at, radius, warning, height, damage, tag])
+
+# from and to are the ends of the bar at its middle height. It waits out its
+# warning in place, then moves at travel for ttl seconds.
+func spawn_sweep(from: Vector3, to: Vector3, travel: Vector3, warning: float, ttl: float, damage: int) -> void:
+	var sweep: Sweep = _claim(sweeps)
+	sweep.from = from
+	sweep.to = to
+	sweep.travel = travel
+	sweep.warning = warning
+	sweep.ttl = ttl
+	sweep.age = 0.0
+	sweep.damage = damage
+	sweep.hit_ids.clear()
+	sweep.active = true
+	_draw_sweep(sweep)
+	spawned.emit("sweep", [from, to, travel, warning, ttl, damage])
+
 func tick(dt: float, players: Array[Walker]) -> void:
+	for strike in strikes:
+		if strike.active:
+			_tick_strike(strike, dt, players)
+	for sweep in sweeps:
+		if sweep.active:
+			_tick_sweep(sweep, dt, players)
 	for fence in fences:
 		if fence.active:
 			_tick_fence(fence, dt, players)
@@ -245,6 +342,11 @@ func clear() -> void:
 		_end_beam(beam)
 	for fence in fences:
 		_end_fence(fence)
+	for strike in strikes:
+		_end_strike(strike)
+	for sweep in sweeps:
+		sweep.active = false
+		sweep.bar.hide()
 	for shell in mortars:
 		shell.active = false
 		shell.shell.hide()
@@ -262,7 +364,82 @@ func active_count() -> int:
 		count += int(fence.active)
 	for shell in mortars:
 		count += int(shell.active)
+	for strike in strikes:
+		count += int(strike.active)
+	for sweep in sweeps:
+		count += int(sweep.active)
 	return count
+
+func _tick_strike(strike: Strike, dt: float, players: Array[Walker]) -> void:
+	var before := strike.age
+	strike.age += dt
+	if strike.age >= strike.warning + STRIKE_FLASH:
+		_end_strike(strike)
+		return
+	_draw_strike(strike)
+	if before >= strike.warning or strike.age < strike.warning:
+		return
+	for player in players:
+		if player == null or player.health <= 0:
+			continue
+		var off := player.position - strike.at
+		if off.slide(Vector3.UP).length() <= strike.radius + PLAYER_RADIUS * 0.5 and off.y > -PLAYER_HEIGHT and off.y < strike.height:
+			incoming.emit(player, strike.damage)
+	if fx:
+		fx.audio.spatial("blast", strike.at, -9.0, &"Enemies", 1.25)
+		fx.burst(strike.at + Vector3.UP * 0.2, Vector3.UP, Kit.CORAL, 12)
+	struck.emit(strike.at, strike.radius, strike.height, strike.tag)
+
+func _draw_strike(strike: Strike) -> void:
+	var t := clampf(strike.age / strike.warning, 0.0, 1.0)
+	var live := strike.age >= strike.warning
+	var wide := Vector3(strike.radius, 1.0, strike.radius)
+	strike.edge.transform = Transform3D(Basis.from_scale(wide), strike.at + Vector3.UP * 0.08)
+	strike.edge.show()
+	strike.fill.transform = Transform3D(Basis.from_scale(Vector3(wide.x * maxf(t, 0.02), 1.0, wide.z * maxf(t, 0.02))), strike.at + Vector3.UP * 0.06)
+	strike.fill.visible = not live
+	strike.column.visible = live
+	if live:
+		var left := 1.0 - (strike.age - strike.warning) / STRIKE_FLASH
+		var slim := strike.radius * maxf(left, 0.02)
+		strike.column.transform = Transform3D(Basis.from_scale(Vector3(slim, strike.height, slim)), strike.at + Vector3.UP * strike.height * 0.5)
+
+func _end_strike(strike: Strike) -> void:
+	strike.active = false
+	strike.edge.hide()
+	strike.fill.hide()
+	strike.column.hide()
+
+func _tick_sweep(sweep: Sweep, dt: float, players: Array[Walker]) -> void:
+	sweep.age += dt
+	if sweep.age >= sweep.warning + sweep.ttl:
+		sweep.active = false
+		sweep.bar.hide()
+		return
+	_draw_sweep(sweep)
+	if sweep.age < sweep.warning:
+		return
+	var moved := sweep.travel * (sweep.age - sweep.warning)
+	# Allow for a full step of travel, so a fast bar cannot skip anyone.
+	var reach := SWEEP_THICK * 0.5 + PLAYER_RADIUS + sweep.travel.length() * dt * 0.5
+	for player in players:
+		if player == null or player.health <= 0 or sweep.hit_ids.has(player.get_instance_id()):
+			continue
+		var from := sweep.from + moved
+		var to := sweep.to + moved
+		var at := player.position
+		var near := Geometry2D.get_closest_point_to_segment(Vector2(at.x, at.z), Vector2(from.x, from.z), Vector2(to.x, to.z))
+		var low := from.y - SWEEP_THICK * 0.5
+		var tall := 1.10 if player.low else PLAYER_HEIGHT
+		if near.distance_to(Vector2(at.x, at.z)) <= reach and at.y < low + SWEEP_THICK and at.y + tall > low:
+			sweep.hit_ids[player.get_instance_id()] = true
+			incoming.emit(player, sweep.damage)
+
+func _draw_sweep(sweep: Sweep) -> void:
+	var live := sweep.age >= sweep.warning
+	var moved := sweep.travel * maxf(0.0, sweep.age - sweep.warning)
+	Kit.span(sweep.bar, sweep.from + moved, sweep.to + moved, SWEEP_THICK if live else 0.08)
+	sweep.bar.visible = live or fmod(sweep.age, 0.2) < 0.13
 
 func _tick_shockwave(wave: Shockwave, dt: float, players: Array[Walker]) -> void:
 	wave.radius += wave.speed * dt

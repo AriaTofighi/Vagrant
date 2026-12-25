@@ -55,7 +55,7 @@ func _build() -> void:
 	_back_core = Kit.hull(core, Vector3(0, 2.05, 0.95), Vector3(1.30, 1.25, 0.55))
 	_crown_core = Kit.hull(core, Vector3(0, 3.30, 0.20), Vector3(1.35, 0.50, 1.20))
 
-	_rig = EnemyRig.new(EnemyRig.model(archetype, EnemyRig.WARDEN), shell)
+	_rig = EnemyRig.new(EnemyRig.WARDEN, shell)
 	if _rig.armor:
 		_flash_parts.append(_rig.armor)
 	if _rig.core:

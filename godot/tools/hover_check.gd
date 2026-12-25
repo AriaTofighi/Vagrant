@@ -21,7 +21,7 @@ func begin() -> void:
 	game.set_physics_process(false)
 	game.set_process_input(false)
 	# The hover kill check shoots one light enemy, standing by outside combat.
-	game.add_enemy(Practice.Catalog.create("SKITTERER"), game.course.combat_offset + Vector3(0, .02, -58),
+	game.add_enemy(Practice.Catalog.create("SKITTERER"), Practice.Course.FIGHT + Vector3(0, .02, 30),
 		game.course.combat_arena_bounds(), game.course.chase_obstacles)
 	# Isolated test geometry: flat lane, blocking wall, and high drop platform.
 	var arena := StaticBody3D.new()
@@ -69,8 +69,10 @@ func _physics_process(_dt: float) -> bool:
 		test_toggle()
 		test_jump_hover()
 		# Prepare real-tick combat check so Jolt broadphase updates between shots.
-		place_player(Vector3(0, 7.0, -64.0))
+		place_player(Vector3(0, 17.0, 16.0))
 		game.player.hover_charge = 0.40
+		# Two shots to the core, so one hit comes before the kill.
+		game.enemies[0].hp = 100
 		combat_tick = 0
 		first_hit_gain = false
 		kill_seen = false

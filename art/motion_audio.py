@@ -99,24 +99,14 @@ def boots():
 
 
 def traversal():
-    c = Cue(.66)
-    c.strike(.002, 555, .63)
-    c.thump(.006, 118, .92)
-    c.layer(.008, .068, .49, (530, 3350))
-    c.layer(.015, .082, .34, lambda t: np.sin(tau*(590*t+2500*t*t)), .012)
-    for i in range(15):
-        c.layer(.021 + .014*i - .00033*i*i, .003, .23-i*.012, (1630, 7300))
-    c.render("hook")
-    for name, pitch, length in [("anchor", 386, .145), ("release", 713, .025), ("tight", 192, .066)]:
+    for name, pitch, length in [("anchor", 386, .145), ("release", 713, .025)]:
         c = Cue(.86)
         c.strike(0, pitch, .82, length)
-        c.strike(.021 if name == "tight" else .043, pitch*1.7, .43, length*.6)
+        c.strike(.043, pitch*1.7, .43, length*.6)
         c.thump(.004, 95, .79)
         if name == "release":
             c.layer(.037, .085, .47, (580, 2940), .021)
             c.layer(.041, .077, .34, lambda t: np.sin(tau*(1460*t-1900*t*t)))
-        if name == "tight":
-            c.layer(.003, .08, .73, lambda t: np.sin(tau*(143*t-1.6*np.exp(-t*105))))
         c.render(name)
     c = Cue(.78)
     c.thump(.002, 69, 1.28)
@@ -184,7 +174,7 @@ def threats():
 def loops():
     for name, seconds, low, high in [
         ("wind", 4, 48, 260), ("air", 4, 420, 2360), ("ambient", 10, 91, 520),
-        ("slide", 3, 182, 1370), ("strain", 3, 255, 847), ("machine", 6, 64, 175)
+        ("slide", 3, 182, 1370), ("machine", 6, 64, 175)
     ]:
         n = seconds*RATE
         t = np.arange(n)/RATE
@@ -210,16 +200,13 @@ def loops():
             cloth = noise(680, 2700)
             sole = noise(65, 220)
             x = (.36*x + .14*cloth + .61*sole) * (1 + .07*pulse(3) + .04*pulse(11))
-        elif name == "strain":
-            x += np.sin(tau*168*t+2*pulse(7))*.76 + pulse(1012)*(.42+.18*pulse(9))
         else:
             x *= 1+.12*pulse(27)+.06*pulse(53)
         save(name, x)
 
 
 def movement_rewards():
-    # The release latch already has a sharp attack. Let two harmonics ring
-    # out above its falling whistle, with a small delay between the notes.
+    # Two notes ring out, one just after the other, when a wave is cleared.
     c = Cue(.52)
     for start, pitch, gain in [(.012, 784, .63), (.068, 1176, .78)]:
         c.layer(start, .089, gain, lambda t: np.sin(tau * pitch * t), .003)

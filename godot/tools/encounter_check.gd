@@ -55,7 +55,7 @@ func expect(ok: bool, label: String) -> void:
 
 # Open deck between the Strider and Warden spawns, within slam range.
 func deck_spot() -> Vector3:
-	return game.course.combat_offset + Vector3(0, .02, -90)
+	return Course.FIGHT + Vector3(0, .02, 5)
 
 func place(at: Vector3) -> void:
 	game.player.position = at
@@ -78,7 +78,7 @@ func run() -> void:
 	game.rebuild_encounter()
 	expect(game.enemies.size() == 3, "default preset is the Full Triad")
 	expect(game.hazards.fx == game.fx, "hazards use the practice effects")
-	expect(game.hazards.incoming.is_connected(game.hurt), "hazard hits reach hurt()")
+	expect(game.hazards.incoming.is_connected(game._hazard_hurt), "hazard hits reach the player")
 	var bounds: AABB = game.course.combat_arena_bounds()
 	expect(bounds.size == Vector3(Course.ARENA_WIDTH, 32, Course.ARENA_DEPTH), "combat_arena_bounds size")
 	for preset: int in EXPECTED:

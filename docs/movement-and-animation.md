@@ -57,29 +57,31 @@ The walker checks the next jump window after movement. A nearby wall can permit 
 
 The [wall pose](../godot/player/wall_pose.gd) raises the near arm above the shoulder. The hips turn toward the wall and the knees bend together. Both boots press into the surface at the toes, with a 5 cm height difference. On a climb the boots take turns and the hand pulls in time with them. The pose keeps the same lead side if the camera turns. Separate checks at the glove and second boot detect short ledges and corners. The hand returns to the weapon for aiming or reloading. Both legs extend on a wall jump, which applies immediately.
 
-For review, approach both sides of the climb wall and a diagonal face. Turn the camera during descent, fire, climb, jump off and grapple. Check the boot against the dust trail. Check that a passing grapple does not slow down.
+For review, approach both sides of the climb wall and a diagonal face. Turn the camera during descent, fire, climb and jump off. Check the boot against the dust trail.
+
+## Speed and momentum
+
+**Check where speed or control disappears before increasing a limit.** A player can lose a turn even when the speed display stays high. Record the direction of travel as well as the speed.
+
+`Walker.steer` applies the steering input first. It then limits horizontal speed to the greater of the movement target and the speed already carried. This leaves room to turn at high speed. Pulling back still brakes. Keep repeated jump friction separate from this limit.
+
+When a climb or wall jump carries the player past a lip they could reach, check the top surface and both parts of the mantle before a wall jump and on every step of a climb. Input can identify the lip after a collision removes inward speed. Carry only the actual horizontal velocity, and keep climbing if the mantle is blocked.
 
 ## Advanced movement poses
 
-Use the [Practice controls](../README.md#advanced-movement) and compare the pose with the move name above the health bar. F3 keeps the latest result. The movement code determines success. The rig can start to prepare for a vault while the player is still climbing.
+Use the [Practice controls](../README.md#advanced-movement) and compare the pose with the move name above the health bar. F3 keeps the latest result.
 
 | Move | What to look for | Where to adjust it |
 | --- | --- | --- |
-| Roll cancel | The body unfolds from the current roll angle onto the left hip. The left shin folds under the body as the right heel kicks forward. | [DashPose](../godot/player/dash_pose.gd) releases the roll over 0.11 s. [SlidePose](../godot/player/slide_pose.gd) controls the hip, palm and boots. |
-| Vault hop | The left hand pushes off, both knees tuck up and the left boot reaches down first. | [Wanderer](../godot/player/wanderer.gd) starts the tuck during a buffered climb and unfolds the legs after takeoff. |
-| Vault slide | The right heel clears the edge first. The hips drop behind it as the left hand sweeps back to brace the slide. | [Wanderer](../godot/player/wanderer.gd) starts the leg swing. [SlidePose](../godot/player/slide_pose.gd) continues it into the slide. |
-| Swing | The trunk hangs in line with the cable under load. The legs trail as a second, looser link, stretch at the bottom and tuck when the weight comes off. Chest and hips turn into the direction of travel, and the body carries its momentum for a moment after release. | [SwingPose](../godot/player/swing_pose.gd) works out the pull from the player's real acceleration. `hang_from_cable` in [Wanderer](../godot/player/wanderer.gd) moves the body with it. Aiming limits the lean. |
-
-Compare early and late roll cancels. For each vault, compare a press during the climb with a press just after landing. A late input skips the preparation at the edge.
 
 ## Compare future changes
 
-Change one setting at a time. Use the same camera, terrain and input for each comparison. The [record and replay instructions](../README.md#traversal--combat) describe how to repeat an input sequence. Review the run at normal speed first. Slow it down to locate a problem.
+Change one setting at a time. Use the same camera, terrain and input for each comparison. Review the run at normal speed first. Slow it down to locate a problem.
 
 - Alternate W, W+A and W+D. Compare heel height, push-off, shoulder swing and the time each foot stays on the ground.
 - Hold a diagonal. Tap fire, hold fire, hover and release. Check the first shot, the return to carry and a queued shotgun shot near cover.
 - While aiming, move from a forward diagonal through a sidestep into a backward diagonal. Repeat on the other side. Watch for a sudden knee or head turn.
-- Brake on a ramp, reverse, jump, land and roll. Check for sliding soles, locked knees and a leftover turn when the player stops.
+- Brake on a ramp, reverse, jump, land and dash. Check for sliding soles, locked knees and a leftover turn when the player stops.
 
 When a change feels better, record the commit, the symptom, the setting that changed and the conditions used for comparison here.
 

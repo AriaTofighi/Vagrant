@@ -1,34 +1,31 @@
 extends RefCounted
 
-# One way into the next Space. Both contracts lead to the same map with a
-# different Agent at the end of it. The first pays two pieces of salvage. The
-# harder one brings a bigger crowd and pays with a rarer upgrade.
+# One way into the next Space. Both contracts lead to the same map and the same
+# Agent. The first says which kind of upgrade comes after it. The harder one brings
+# a bigger crowd and a tougher Agent, and pays with a rarer upgrade.
 const Build = preload("res://run/build.gd")
-const EARLY: Array[String] = ["CONSTABLE", "RUNNER", "WITNESS", "INFORMANT", "TURNKEY", "MAGISTRATE"]
-const LATE: Array[String] = ["BAILIFF", "SURVEYOR", "LOCKSMITH"]
-# Who a first run can meet in Loitering.
-const FIRST: Array[String] = ["CONSTABLE", "WITNESS", "TURNKEY"]
+const Levels = preload("res://run/levels.gd")
+const Directory = preload("res://spaces/directory.gd")
 const HARD_HEALTH := 1.25
 const HARD_CROWD := 2
 
+# The name of the Space, and who waits at the end of it.
+var place := ""
 var agent := ""
-# What the Agent drops.
-var salvage: Array[String] = []
+# The kind of upgrade that the two choices after the Agent's own lean towards.
+var focus := ""
 var hard := false
 
-# Two contracts with different Agents, neither of them met before in this run.
-# The harder one is second.
-static func draw(rng: RandomNumberGenerator, pool: Array[String], space := 2, met: Array[String] = []) -> Array:
-	var open := (EARLY + LATE if space > 2 else EARLY).filter(func(id: String) -> bool: return not met.has(id))
+# The two ways into a Space, by its number in the run. The harder one is second.
+static func draw(rng: RandomNumberGenerator, space := 2) -> Array:
 	var first := new()
 	var second := new()
-	first.agent = open.pop_at(rng.randi_range(0, open.size() - 1))
-	second.agent = open.pop_at(rng.randi_range(0, open.size() - 1))
+	for each in [first, second]:
+		each.place = Levels.route()[space - 1]
+		each.agent = agent_of(space)
 	second.hard = true
-	first.salvage = Build.draw(pool, 2, rng)
+	first.focus = Build.FAMILIES[rng.randi_range(0, Build.FAMILIES.size() - 1)]
 	return [first, second]
 
-# The Agent of Loitering, where nobody signs for anything.
-static func opening(rng: RandomNumberGenerator, anyone: bool) -> String:
-	var open := EARLY + LATE if anyone else FIRST
-	return open[rng.randi_range(0, open.size() - 1)]
+static func agent_of(space: int) -> String:
+	return Directory.SPACES[Levels.route()[space - 1]].agent

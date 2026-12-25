@@ -1,8 +1,8 @@
-"""Build the Locator and the Blaster with Blender 5.2.
+"""Build the Blaster with Blender 5.2. Code draws the Bow, in godot/art/bow.gd.
 
 blender --background --python art/build_arsenal.py -- [--preview]
 
-Each gun is its own GLB so the suit never needs a rebuild. Both share the
+It is its own GLB so the suit never needs a rebuild. It shares the
 carbine's shoulder mount, trigger grip and support-hand position, in mm.
 """
 from math import cos, pi, sin, tau
@@ -42,96 +42,6 @@ def hoop(d, radius, thick, deep, mat, n=72, height=AXIS):
     section = [(d+c,radius-thick), (d+deep-c,radius-thick), (d+deep,radius-thick+c), (d+deep,radius-c),
                (d+deep-c,radius), (d+c,radius), (d,radius-c), (d,radius-thick+c)]
     tube(section, mat, height, n, hollow=True)
-
-
-def locator():
-    group('Locator')
-    # Open ceramic stock. One bent strut carries the butt plate.
-    side([(0,-72),(5,36),(17,44),(15,-76)], 42, rubber, 2)
-    for i in range(6):
-        slab(9, 17, -62+i*16, -56+i*16, 44, steel, .8)
-    side([(16,2),(18,44),(58,56),(150,51),(190,30),(186,2),(120,14),(58,8)], 50, ivory, 4)
-    side([(44,42),(62,59),(142,54),(152,44)], 34, black, 1.5)
-    sweep([(16,-62),(54,-54),(140,-20),(192,-12)], 8, alloy)
-    # The ceramic shell floats over a dark lower frame.
-    side([(176,-10),(478,-10),(456,-46),(394,-64),(282,-62),(268,-34),(190,-36)], 62, steel, 2)
-    side([(170,-6),(180,38),(216,60),(424,60),(486,38),(502,4),(456,-14),(188,-16)], 78, ivory, 5)
-    side([(300,58),(336,66),(446,56),(470,40),(330,40)], 58, black, 2)
-    grip()
-    for s in (-1, 1):
-        side([(208,-2),(228,40),(300,40),(280,-2)], 4, black, 1, s*39)
-        side([(292,-2),(312,40),(420,40),(456,20),(442,-4)], 4, black, 1, s*39)
-        # Chevrons point down range and light up with the lock.
-        for i in range(4):
-            d = 318+i*29
-            side([(d,2),(d+9,2),(d+20,19),(d+9,36),(d,36),(d+11,19)], 3, cyan, .5, s*41.5)
-        for i in range(3):
-            slab(226+i*16, 234+i*16, 6, 32, 3, edge, .6, s*41)
-        slab(300, 388, -52, -22, 4, black, 1, s*32)
-        slab(190, 198, -28, -18, 3, cyan, .4, s*32)
-        for d, h, x in [(188,18,39), (470,18,38), (276,-26,31), (420,-30,31)]:
-            pin(d, h, x, 4.5)
-        # Swept receiver fins give the outline its forward lean.
-        side([(182,50),(212,58),(170,96),(150,98)], 5, alloy, 1.2, s*23)
-        side([(166,87),(176,87),(170,96),(150,98)], 6, cyan, .6, s*23)
-    # Seeker eye. A recessed lens over the bore, not a telescopic sight.
-    side([(238,60),(246,88),(268,100),(372,100),(398,92),(398,62)], 48, steel, 3)
-    side([(262,98),(272,106),(352,106),(364,98)], 30, ivory, 2)
-    tube([(388,21),(404,22),(410,20),(410,15.5),(396,15.5)], black, 80, 32, hollow=True)
-    tube([(396,15.6),(400,14),(405,8),(406,1)], glass, 80, 32)
-    tube([(398,16.6),(401,16.6),(401,14.6),(398,14.6)], cyan, 80, 32, hollow=True)
-    tube([(404,6),(407.4,4),(408,.5)], cyan, 80, 20)
-    for s in (-1, 1):
-        for i in range(4):
-            slab(284+i*18, 292+i*18, 70, 90, 3, black, .6, s*24)
-    # Support-hand shroud, cut short to leave the ring turning in the open.
-    side([(440,-14),(452,-44),(566,-40),(596,-22),(604,6),(590,34),(462,40),(440,20)], 60, ivory, 5)
-    side([(452,-38),(462,-54),(556,-49),(574,-36)], 46, rubber, 2)
-    for s in (-1, 1):
-        for i in range(5):
-            side([(468+i*22,-30),(478+i*22,-30),(488+i*22,-4),(478+i*22,-4)], 4, black, .8, s*31)
-        slab(470, 578, 18, 25, 3, cyan, .6, s*31)
-    # Twin needle barrels run through the ring to a shared emitter.
-    tube([(596,31),(606,33),(620,33),(626,28)], steel)
-    for s in (-1, 1):
-        lathe((s*.0135,.014,-.60), (0,0,-1), [(0,.0105),(.296,.0085)], alloy, 24)
-        for i in range(6):
-            d = .125+i*.024
-            lathe((s*.0135,.014,-.60), (0,0,-1), [(d,.0095),(d+.002,.0125),(d+.007,.0125),(d+.009,.0095)], black, 24)
-        # Tines guide the rounds past the bore.
-        side([(842,24),(866,34),(968,24),(992,14),(968,10),(866,12)], 7, ivory, 1.5, s*27)
-        slab(884, 960, 17, 20, 2, cyan, .4, s*31)
-    slab(728, 860, 24, 33, 9, steel, 1.5)
-    slab(728, 860, -5, 4, 9, steel, 1.5)
-    tube([(842,30),(850,33),(886,33),(896,27),(896,23),(846,23)], steel, hollow=True)
-    hoop(858, 34.4, 3, 7, cyan)
-    for s in (-1, 1):
-        lathe((s*.0135,.014,-.894), (0,0,-1), [(-.03,.0118),(.018,.0118),(.022,.0105),(.022,.0068),(-.03,.0068)], black, 24, True)
-        lathe((s*.0135,.014,-.894), (0,0,-1), [(-.008,.0066),(-.006,.001)], cyan, 16)
-
-    # The ring spins up while the gun fires.
-    group('Gyro', (0,AXIS*.001,-.676))
-    hoop(661, 31, 5, 30, black)
-    hoop(664, 57, 8, 24, ivory, 96)
-    hoop(671, 57.8, 3, 10, cyan, 96)
-    for i in range(3):
-        a = tau*i/3 + pi/2
-        spoke(668, 684, 29, 51, a, 9, alloy)
-        spoke(657, 695, 48, 66, a, 20, steel)
-        spoke(667, 685, 64, 67.5, a, 9, cyan)
-    for i in range(12):
-        a = tau*(i+.5)/12
-        spoke(660, 665.5, 51, 55, a, 5, black)
-
-    group('Magazine')
-    side([(298,-40),(384,-38),(394,-118),(412,-196),(338,-216),(312,-136)], 44, steel, 2.5)
-    side([(330,-196),(412,-176),(420,-200),(337,-224)], 52, ivory, 2.5)
-    for s in (-1, 1):
-        side([(312,-68),(374,-66),(382,-120),(394,-170),(346,-184),(326,-134)], 3, black, .8, s*22)
-        for i in range(6):
-            h = -80-i*17
-            d = 322+max(0,i-1)*5.2
-            side([(d,h),(d+50-i*1.2,h+2),(d+51-i*1.2,h-5),(d+1,h-7)], 3, cyan, .5, s*23.6)
 
 
 BORE = 18
@@ -237,9 +147,8 @@ def blaster():
 
 
 use_gpu()
-locator()
 blaster()
-names = {'Locator': ('Gyro','Magazine'), 'Blaster': ('Rotor','Sleeve','Cell')}
+names = {'Blaster': ('Rotor','Sleeve','Cell')}
 guns = {}
 for root, children in names.items():
     frame = build_mesh(root)
@@ -261,4 +170,4 @@ for root, frame in guns.items():
 
 if '--preview' in sys.argv:
     from weapons import preview
-    preview(guns['Locator'], guns['Blaster'], here, 'arsenal.png')
+    preview(guns['Blaster'], None, here, 'arsenal.png')

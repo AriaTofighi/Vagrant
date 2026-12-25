@@ -6,14 +6,6 @@ const KESTREL = preload("res://art/kestrel.glb")
 const WARDEN = preload("res://art/warden.glb")
 const SKITTERER = preload("res://art/skitterer.glb")
 const WEAVER = preload("res://art/weaver.glb")
-# The Agents each have a body of their own.
-const AGENTS := {
-	"CONSTABLE": preload("res://art/constable.glb"), "BAILIFF": preload("res://art/bailiff.glb"), "RUNNER": preload("res://art/runner.glb"),
-	"WITNESS": preload("res://art/witness.glb"), "INFORMANT": preload("res://art/informant.glb"), "SURVEYOR": preload("res://art/surveyor.glb"),
-	"TURNKEY": preload("res://art/turnkey.glb"), "MAGISTRATE": preload("res://art/magistrate.glb"), "LOCKSMITH": preload("res://art/locksmith.glb"),
-	"LANDLORD": preload("res://art/landlord.glb"),
-}
-const HAND = preload("res://art/landlord_hand.glb")
 # How an Agent's body follows what it does. It sinks while it winds up, then
 # springs past its rest as the attack goes.
 const COIL := 0.11
@@ -73,9 +65,6 @@ func _init(scene: PackedScene, parent: Node3D) -> void:
 			edges.append(part)
 		elif part.name == "Core" or core == null:
 			core = part
-
-static func model(archetype: String, otherwise: PackedScene) -> PackedScene:
-	return AGENTS.get(archetype, otherwise)
 
 # Find the loose parts of an Agent.
 func wake() -> void:

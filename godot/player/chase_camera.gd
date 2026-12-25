@@ -33,7 +33,6 @@ var _shake_roll := 0.0
 var _skim_time := 0.0
 var _skim_side := 0.0
 var _speed_blend := 0.0
-var _last_velocity := Vector3.ZERO
 var aim := Basis.IDENTITY
 
 func _ready() -> void:
@@ -55,7 +54,6 @@ func reset(at: Vector3) -> void:
 	_skim_time = 0.0
 	_skim_side = 0.0
 	_speed_blend = 0.0
-	_last_velocity = Vector3.ZERO
 	_distance = 5.0
 	_shoulder_room = 1.0
 	eye = at + Vector3.UP * 1.65
@@ -131,24 +129,17 @@ func camera_arm(shoulder: float, distance: float) -> Vector3:
 
 func follow(body: Walker, tune: Setup, dt: float) -> void:
 	var velocity := body.velocity
-	var swinging := body.hook.taut
 	_recover_recoil(dt)
 	_settle_shake(tune, dt)
 	var turn := 0.0
-	if swinging and dt > 0.0 and velocity.length_squared() > 64.0:
-		var sideways := (velocity - _last_velocity).slide(velocity.normalized()).dot(aim.x)
-		turn = clampf(sideways / (dt * 70.0), -1.0, 1.0) * smoothstep(8.0, 26.0, velocity.length())
 	if body.skim_gain > 0.0:
 		_skim_side = body.push_normal.dot(aim.x)
 		_skim_time = .24
-	if swinging:
-		_skim_time = 0.0
 	var bank_rate := 8.0
 	if _skim_time > 0.0:
 		turn = _skim_side * smoothstep(0.0, .18, _skim_time)
 		_skim_time = maxf(0.0, _skim_time - dt)
 		bank_rate = 26.0
-	_last_velocity = velocity
 	_roll = lerpf(_roll, -turn * deg_to_rad(tune.bank), 1.0 - exp(-dt * bank_rate))
 	_speed_blend = lerpf(_speed_blend, smoothstep(13.0, 40.0, velocity.length()), 1.0 - exp(-dt * 7.0))
 	update_fov(tune)

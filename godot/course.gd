@@ -1,624 +1,362 @@
-extends Node3D
+extends "res://spaces/realm.gd"
 
-const Kit = preload("res://art/kit.gd")
-const Architecture = preload("res://art/architecture.gd")
-const Horizon = preload("res://art/horizon.gd")
-var architecture := Architecture.new()
-const Dawn = preload("res://art/dawn.gdshader")
-const DeckSurface = preload("res://art/deck.gdshader")
-const RESET_HEIGHT := -90.0
-const RETRY_HEIGHT := -25.0
-const DAWN_FOG := Color("ecc0ce")
-const ARENA_WIDTH := 76.0
-const ARENA_DEPTH := 86.0
-const ARENA_FRONT := -52.0
-const SPAWN_COVER := Vector3(0, 2.2, -68)
-const SPAWN_COVER_SIZE := Vector3(6, 4.4, 2)
-const RUNWAY_WIDTH := 28.0
-const FIRST_SOCKET := Vector3(0, 15, -28)
-# Keep the second crown beyond the 75 m grapple reach at the first
-# takeoff. Each subsequent crown is in reach on the preceding upswing.
-const ROUTE_SOCKETS: Array[Vector3] = [FIRST_SOCKET, Vector3(-5, 17, -82), Vector3(6, 21, -136)]
-const ARENA_SHIFT := Vector3(0, 0, -96)
-var benchmark_runway := false
-var combat_offset: Vector3:
-	get: return Vector3.ZERO if benchmark_runway else ARENA_SHIFT
-const FIRING_LINE := 16.0
-const RANGE_END := 62.0
-const RANGE_BACK := -12.0
-const DISTANCES: Array[int] = [40, 26, 16, 8]
-const RANGE_ENTRY := 1.0
-const BAY_WIDTH := 6.0
-const COMBAT_START := Vector3(5, 0, ARENA_FRONT + ARENA_SHIFT.z - 4)
-const HOVER_START := Vector3(19, 4, -12)
-const HOVER_END := Vector3(14, 0, -40)
-const RIGHT_PAD := Vector3(37, -4, -96)
-const RIGHT_EXIT := Vector3(30, -4, -126)
-const LEFT_PAD := Vector3(-36, 4, -82.5)
-const LEFT_EXIT := Vector3(-30, 4, -119)
+# Practice: a drained swimming pool under a flat evening sky, built from the same
+# low-poly pieces as the Spaces. Nothing hurts outside the pool.
+#   South   the deck, with the spawn, the weapon pads, three blocks to jump up
+#           and the firing range on the east side
+#   Middle  the pool. A slope leads down to its floor, where the squad stands
+#   Round   a walkway with one move after another, clockwise from the south-west:
+#           a jump, a dash, a low wall to slide under, a ledge to mantle, a wall to
+#           climb, a long gap to hover, two walls to kick between, a drop to dive
+#           off, and one more dash back to the deck
+# The gaps are shafts. Falling into one puts the player back in front of it.
 const DISPLAY = preload("res://art/fonts/ChakraPetch-Bold.ttf")
-const MAP_START := Vector2(-88,-236)
-const MAP_SIZE := Vector2(152,272)
-const TEXELS := 8
-var occlusion := Image.create(int(MAP_SIZE.x * TEXELS),int(MAP_SIZE.y * TEXELS),false,Image.FORMAT_R8)
-var paving := ShaderMaterial.new()
-var sky_material := ShaderMaterial.new()
-var danger := 0.0
-var sun := DirectionalLight3D.new()
-var atmosphere := Environment.new()
-# All sockets of one arch share a stable course ID, including direct ray hits.
-var swing_points: Dictionary[Vector3, int] = {}
-var _arch_id := 0
-var motes := GPUParticles3D.new()
 
+# --- Measurements --------------------------------------------------------
+
+# How high the deck and the walkway stand over the floor of the pool.
+const DECK := 4.0
+const LEDGE := 7.0
+const TOWER := 13.5
+const PIT := -16.0
+# A fall ends here. Nothing to stand on is this low.
+const RETRY_HEIGHT := -6.0
+
+# The walkway runs between the pool and the outer wall.
+const POOL_SIDE := 38.0
+const SIDE := 58.0
+const SOUTH := 34.0
+const NORTH := -112.0
+const POOL_NORTH := -92.0
+const DECK_EDGE := -6.0
+const WALL_TOP := 14.0
+
+# Where the squad fights, on the floor of the pool.
+const ARENA_WIDTH := 72.0
+const ARENA_DEPTH := 72.0
+const ARENA_FRONT := -16.0
+const FIGHT := Vector3(0, 0, ARENA_FRONT - ARENA_DEPTH * 0.5)
+
+const DISTANCES: Array[int] = [40, 26, 16, 8]
+const FIRING_LINE := 16.0
+const RANGE_ENTRY := 2.0
+const BAY_WIDTH := 6.0
+
+# The shafts, from one lip to the other. A jump clears the first at a run. The
+# rest take a jump and a dash, or a hover.
+const JUMP_GAP := Vector2(DECK_EDGE, -13.0)
+const DASH_GAP := Vector2(-29.0, -44.0)
+const HOVER_GAP := Vector2(2.0, 26.0)
+const LAST_GAP := Vector2(-20.0, DECK_EDGE)
+
+const DUCT := Vector2(-58.0, -62.0)
+const DUCT_CLEARANCE := 1.32
+const DIVE_TOP := Vector2(-46.0, -38.0)
+
+const CREAM := Color("cbbd9d")
+const PALE := Color("ddd3bb")
+const TEAL := Color("6d9b97")
+const WATER := Color("86aeaa")
+const DEEP := Color("2d555d")
+const SHAFT := Color("1b3238")
+const LAMP := Color("fff0c8")
+const HAZE := Color("d6c5a0")
+
+# Set for the benchmark, which keeps the squad fighting for the whole lap.
+var benchmark_runway := false
 var slide_sign: Label3D
 var hover_sign: Label3D
-var lane_plates: Array[Vector3] = []
+# Plates to shoot along the walkway, facing whoever comes round it.
+var lane_plates: Array[Transform3D] = []
+var _retro := true
 var _stations: Dictionary[AABB, Transform3D] = {}
-# Cover footprints, padded for the widest enemy's shoulders.
-var chase_obstacles: Array[AABB] = []
 
-func register_obstacle(at: Vector3, size: Vector3) -> void:
-	var extent := Vector3(size.x * .5 + 1.55, 1, size.z * .5 + 1.55)
-	chase_obstacles.append(AABB(at.slide(Vector3.UP) - extent, extent * 2.0))
+func _init() -> void:
+	title = "Practice"
 
-func _ready() -> void:
-	var sky := Sky.new()
-	sky_material.shader = Dawn
-	sky.sky_material = sky_material
-	atmosphere.background_mode = Environment.BG_SKY
-	atmosphere.sky = sky
-	atmosphere.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	atmosphere.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	atmosphere.ambient_light_color = Color("bec8ff")
-	atmosphere.ambient_light_sky_contribution = 0.58
-	atmosphere.ambient_light_energy = 1.04
-	atmosphere.tonemap_mode = Environment.TONE_MAPPER_ACES
-	atmosphere.tonemap_exposure = .97
-	atmosphere.tonemap_white = 5.0
-	atmosphere.adjustment_enabled = true
-	atmosphere.adjustment_contrast = 1.035
-	atmosphere.adjustment_saturation = 1.08
-	atmosphere.glow_enabled = true
-	atmosphere.glow_intensity = .34
-	atmosphere.glow_strength = .88
-	atmosphere.glow_hdr_threshold = 1.32
-	atmosphere.ssao_enabled = true
-	atmosphere.ssao_radius = .77
-	atmosphere.ssao_intensity = 1.17
-	atmosphere.ssao_power = 1.28
-	atmosphere.ssao_detail = .51
-	atmosphere.ssao_light_affect = .18
-	atmosphere.fog_enabled = true
-	atmosphere.fog_light_color = DAWN_FOG
-	atmosphere.fog_light_energy = .62
-	atmosphere.fog_density = .00285
-	atmosphere.fog_height = -9.0
-	atmosphere.fog_height_density = .035
-	atmosphere.fog_aerial_perspective = .44
-	atmosphere.fog_sky_affect = 0.0
-	var world := WorldEnvironment.new()
-	world.environment = atmosphere
-	add_child(world)
-	add_child(sun)
-	sun.rotation_degrees = Vector3(-13, -154.5, 0)
-	sun.light_color = Color("ffc582")
-	sun.light_energy = 2.66
-	sun.light_angular_distance = .56
-	sun.shadow_enabled = true
-	sun.shadow_bias = .104
-	sun.shadow_normal_bias = 1.25
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_split_1 = .09
-	sun.directional_shadow_split_2 = .23
-	sun.directional_shadow_split_3 = .51
-	sun.directional_shadow_blend_splits = true
-	sun.directional_shadow_max_distance = 96.0
-	# All deck origins are on the walking surface.
-	paving.shader = DeckSurface
-	occlusion.fill(Color.WHITE)
-	paving.set_shader_parameter("map_start",MAP_START)
-	paving.set_shader_parameter("map_size",MAP_SIZE)
-	if benchmark_runway:
-		# The fixed benchmark drives the original ramp on a timed input trace.
-		deck(Vector3(0, 4, 2), RUNWAY_WIDTH, 28)
-		deck(Vector3(0, 2, -20), RUNWAY_WIDTH, sqrt(272.0), -atan(0.25))
-		deck(Vector3(0, 0, -36), 32, 16)
-		slide_sign = slide_gate(Vector3(6, 4, -3.5), "SLIDE")
-		slide_gate(Vector3(-7.4, 0, -34), "SLIDE   /   JUMP")
-		cover(Vector3(-5, 4.7, -4), Vector3(6, 1.4, .75))
-	else:
-		launch_deck()
-	deck(combat_offset + Vector3(0, 0, ARENA_FRONT - ARENA_DEPTH / 2), ARENA_WIDTH, ARENA_DEPTH)
-	firing_range()
-	# Screen the ground enemies from the raised starting deck.
-	cover(combat_offset + SPAWN_COVER, SPAWN_COVER_SIZE)
-	climb_wall()
-	cover(combat_offset + Vector3(-17, 1.3, -92), Vector3(5, 2.6, 3))
-	if benchmark_runway:
-		arch(Vector3(0, 4, -47), 12.0, 2.4)
-		arch(Vector3(13, 2, -43), 6.0, 1.35)
-	else:
-		swing_route()
-	# The return kick carries the player left toward this crown.
-	arch(combat_offset + Vector3(-7, 5, -106), 14.0, 2.15)
-	arch(combat_offset + Vector3(15, 3, -126), 10.0, 1.8)
-	traversal_course()
-	if not benchmark_runway:
-		wall_lane()
-		slide_lane()
-		hover_lane()
-		return_routes()
-		arena_routes()
-		retry_stations()
-	for x: int in [-1, 1]:
-		cover(combat_offset + Vector3(x * 24, 1, -71), Vector3(4, 2, 5))
-		cover(combat_offset + Vector3(x * 17, 1.6, -119), Vector3(7, 3.2, 3))
-		for z: int in [-40, -62, -89, -116, -134]:
-			var edge := 14.5 if z == -40 else (27.0 if z == -89 else ARENA_WIDTH * .5 - 2)
-			var base := Vector3(x * edge, 0, z)
-			if z != -40:
-				base += combat_offset
-			elif not benchmark_runway:
-				base.x = x * 18
-				if x > 0:
-					base.z = -51 # Clear the hover approach.
-			solid(base + Vector3.UP * 5, Vector3(1.6, 10, 1.6))
-			solid(base + Vector3.UP * 10, Vector3(2.2, 2.4, 2.2))
-			architecture.pylon(self, base, x)
-			bake_footprint(base,Vector2(1.62,1.62))
-	architecture.finish(self)
-	occlusion.generate_mipmaps()
-	paving.set_shader_parameter("occlusion_map", ImageTexture.create_from_image(occlusion))
-	occlusion = null
-	var horizon := Horizon.new()
-	horizon.arena_offset = combat_offset
-	add_child(horizon)
-	for i in horizon.crossings.size():
-		var crossing := horizon.crossings[i]
-		# Offset both lines away from the towers for an unobstructed swing.
-		var outside := (crossing - Horizon.ORIGIN).slide(Vector3.UP).normalized()
-		var high := crossing + outside * 13.0
-		high.y += 27.0
-		floating_anchor(high, Kit.CYAN)
-		var low := crossing + outside * 19.0
-		# Alternate deep catches with a step back up to the high line.
-		low.y = -37.0 if i % 2 == 0 else -16.0
-		floating_anchor(low, Kit.GOLD)
-	drifting_dust()
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED or what == NOTIFICATION_ENTER_TREE:
+		show_picture(_retro)
 
-func launch_deck() -> void:
-	# Spawn at z = 8. The shoulders feed the two side routes.
-	deck(Vector3(0, 4, 7), RUNWAY_WIDTH, 18)
-	for side in [-1, 1]:
-		deck(Vector3(side * 11, 4, -7), 6, 10)
-		Kit.box(self, Vector3(side * 2.25, 4.02, 1), Vector3(.11, .025, 4.6), Kit.CYAN, 1.2)
-	Kit.box(self, Vector3(0, 4.02, -1.82), Vector3(16, .035, .34), Kit.GOLD, 1.5)
-	floor_label(Vector3(0, 4, .65), "26 M", .007)
-	chevrons(Vector3(-10, 4, -5), Vector3.LEFT, 2)
-	chevrons(Vector3(10, 4, -5), Vector3.RIGHT, 2)
-	floor_label(Vector3(11, 4, 8), "RANGE", .009, -PI / 2)
+# The title screen hides the course, and a canvas layer does not follow by itself.
+func show_picture(on: bool) -> void:
+	_retro = on
+	picture.visible = on and is_visible_in_tree()
 
-func swing_route() -> void:
-	# Each incoming edge is 12 m past its crown. The next launch edge
-	# leaves 28 m to the following crown. Keep the center free of props.
-	for i in ROUTE_SOCKETS.size():
-		var radius := 12.0 + i * 2.0
-		var thickness := 2.4
-		var rise := radius - thickness * .5 - .16
-		arch(ROUTE_SOCKETS[i] - Vector3.UP * rise, radius, thickness)
-	swing_landing(Vector3(0, 0, -47), 40, ROUTE_SOCKETS[1])
-	swing_landing(Vector3(-2, -2, -101), 34, ROUTE_SOCKETS[2])
-	landing_mark(Vector3(6, 0, ARENA_FRONT + combat_offset.z), 29)
+func _dress_space() -> void:
+	haze(HAZE, 0.0058)
+	atmosphere.ambient_light_color = Color("cfd6d2")
+	atmosphere.ambient_light_energy = 0.6
+	sun.rotation_degrees = Vector3(-44.0, -36.0, 0.0)
+	sun.light_color = Color("ffe6bd")
+	sun.light_energy = 1.05
 
-func swing_landing(at: Vector3, width: float, next: Vector3) -> void:
-	deck(at, width, 14)
-	landing_mark(at + Vector3.BACK * 7, width - 2)
-	launch_mark(at + Vector3.FORWARD * 7, width - 2, "28 M")
-	chevrons(at + Vector3.BACK * 2.8, next - at, 3)
+func _build_space() -> void:
+	_mass(Rect2(-SIDE - 2, NORTH - 2, SIDE * 2 + 4, SOUTH - NORTH + 4), PIT, SHAFT, PIT - 1.0)
+	_build_deck()
+	_build_range()
+	_build_pool()
+	_build_west()
+	_build_north()
+	_build_east()
+	_build_stations()
 
-func floor_label(at: Vector3, text: String, size := .008, yaw := 0.0) -> Label3D:
-	var stencil := sign_text(at + Vector3.UP * .04, text, size, yaw)
-	stencil.rotation.x = -PI / 2
-	stencil.modulate = Kit.GOLD
-	return stencil
+# --- Pieces --------------------------------------------------------------
 
-# Reuse the same markings at every decision. Cyan catches the eye at the
-# far lip. Gold points along the actual transfer, including lateral offsets.
-func landing_mark(at: Vector3, width: float) -> void:
-	Kit.box(self, at + Vector3(0, .02, -.22), Vector3(width - 1, .03, .32), Kit.CYAN, 1.2)
-	for side: int in [-1, 1]:
-		Kit.box(self, at + Vector3(side * (width * .5 - .66), .02, -1.24), Vector3(.32, .03, 1.72), Kit.CYAN, 1.2)
+# Solid ground over an area of x and z, from the bottom of the shafts up to a top.
+func _mass(area: Rect2, top: float, tint: Color, foot := PIT) -> void:
+	var middle := area.get_center()
+	block(Vector3(middle.x, foot, middle.y), Vector3(area.size.x, top - foot, area.size.y),
+		tint, Lowpoly.PANEL, 0.0, 0.0, false)
 
-func chevrons(at: Vector3, direction: Vector3, count := 2) -> void:
-	var heading := Basis.looking_at(direction.slide(Vector3.UP))
-	for row in count:
-		for side: int in [-1, 1]:
-			var offset := Vector3(side * .68, .025, -row * 2.0)
-			var stripe := Kit.box(self, at + heading * offset, Vector3(1.76, .03, .28), Kit.GOLD, .85)
-			stripe.basis = heading * Basis(Vector3.UP, -.68 * side)
+func _span(x0: float, x1: float, z0: float, z1: float) -> Rect2:
+	return Rect2(minf(x0, x1), minf(z0, z1), absf(x1 - x0), absf(z1 - z0))
 
-func dash_pad(at: Vector3, width: float, depth: float, next: Vector3) -> void:
-	deck(at, width, depth)
-	landing_mark(at + Vector3.BACK * depth * .5, width)
-	var lip := at + Vector3.FORWARD * depth * .5
-	chevrons(lip + Vector3.BACK * 8, next - lip)
-	launch_mark(lip, width, "17 M")
+# Paint on a floor, by the middle of its top surface.
+func _paint(at: Vector3, size: Vector2, tint: Color, yaw := 0.0, kind := Lowpoly.PLAIN, glow := 0.0) -> void:
+	art.box(Transform3D(Basis(Vector3.UP, yaw), at + Vector3.UP * 0.015), Vector3(size.x, 0.03, size.y), tint, kind, glow)
 
-func launch_mark(at: Vector3, width: float, text: String) -> void:
-	Kit.box(self, at + Vector3(0, .02, .2), Vector3(width - 1, .03, .32), Kit.GOLD, 1.3)
-	if not text.is_empty():
-		floor_label(at + Vector3.BACK * 2.7, text)
+# A band of dark tile along a lip that has a shaft past it.
+func _lip(from: Vector3, to: Vector3) -> void:
+	var along := to - from
+	_paint((from + to) * 0.5, Vector2(absf(along.x) + 0.7, absf(along.z) + 0.7), DEEP)
 
-func wall_lane() -> void:
-	# Six metres between faces. A kick carries the player across before
-	# the next descent. The open end leads straight to the hanging socket.
-	deck(Vector3(-36, 4, -27.5), 16, 31)
-	floor_label(Vector3(-36, 4, -8), "WALL KICKS")
-	for side: int in [-1, 1]:
-		var wall := solid(Vector3(-36 + side * 3.5, 10, -28), Vector3(1, 12, 22))
-		architecture.wall_panels(wall)
-		if side == -1:
-			for h: int in [3, 6, 9, 12]:
-				sign_text(wall.position + Vector3(.53, h - 6.65, 4), "%d M" % h, .007, PI / 2)
-	launch_mark(Vector3(-36, 4, -43), 12, "GRAPPLE")
-	floating_anchor(Vector3(-36, 23, -59), Kit.CYAN)
-	dash_pad(LEFT_PAD, 14, 15, LEFT_EXIT)
-	dash_pad(LEFT_EXIT, 14, 24, Vector3(-30, 0, ARENA_FRONT + ARENA_SHIFT.z))
-	# Carry the elevated mantle route over its last gap to the west flank.
-	launch_mark(Vector3(-57, 4, -121), 20, "SWING   27 M")
-	floating_anchor(Vector3(-44, 23, -135), Kit.GOLD)
+# Two painted bars that point the way round.
+func _arrow(at: Vector3, yaw: float) -> void:
+	var turn := Basis(Vector3.UP, yaw)
+	for side: float in [-1.0, 1.0]:
+		_paint(at + turn * Vector3(side * 0.62, 0, 0), Vector2(1.7, 0.34), DEEP, yaw - 0.72 * side)
 
-func slide_lane() -> void:
-	# Both lanes feed the same dash exercise.
-	var slope := -atan(8.0 / 32.0)
-	var length := Vector2(32, 8).length()
-	deck(Vector3(32, 0, -28), 14, length, slope)
-	for side: int in [-1, 1]:
-		var rail := Kit.box(self, Vector3(32 + side * 2.1, .025, -28), Vector3(.13, .025, length), Kit.CYAN, 1.2)
-		rail.rotation.x = slope
-	floor_label(Vector3(32, 4, -8), "SLIDE   32 M")
-	deck(Vector3(32, -4, -58), 14, 28)
-	slide_sign = slide_gate(Vector3(32, -4, -51), "SLIDE")
-	deck(Vector3(45, 4, -23), 12, 22)
-	floor_label(Vector3(45, 4, -8), "DIVE")
-	launch_mark(Vector3(45, 4, -34), 12, "8 M")
-	deck(Vector3(45, -4, -54), 12, 36)
-	landing_mark(Vector3(45, -4, -36), 12)
-	lane_plates = [Vector3(28, -4, -63), Vector3(32, -4, -68), Vector3(37, -4, -63),
-		Vector3(46, -4, -62), Vector3(35, -4, -100), Vector3(28, -4, -128)]
-	for x: int in [32, 45]:
-		var turn := Vector3(x, -4, -65)
-		chevrons(turn, RIGHT_PAD - turn)
-	launch_mark(Vector3(38, -4, -72), 25, "DASH   17 M")
-	dash_pad(RIGHT_PAD, 12, 14, RIGHT_EXIT)
-	deck(RIGHT_EXIT, 12, 12)
-	landing_mark(RIGHT_EXIT + Vector3.BACK * 6, 12)
-	deck(Vector3(30, -2, -140), 12, sqrt(272.0), atan(.25))
+func _word(at: Vector3, text: String, size := 0.009, yaw := 0.0) -> Label3D:
+	var label := _sign(at + Vector3.UP * 0.05, text, size, yaw)
+	label.rotation.x = -PI * 0.5
+	return label
 
-func hover_lane() -> void:
-	# The shared first landing is 28 m away and 4 m lower. Keep the
-	# firing line clear down the middle so either plate can be tracked.
-	hover_sign = floor_label(HOVER_START + Vector3.BACK * 4, "HOVER", .007)
-	launch_mark(HOVER_START, 9, "")
-	chevrons(HOVER_START + Vector3.BACK * 2.1, HOVER_END - HOVER_START, 1)
-	for at: Vector3 in [Vector3(14, 6, -25), Vector3(21, 7, -35)]:
-		lane_plates.append(at)
-		architecture.hover_mount(at)
-
-func return_routes() -> void:
-	# Gold sockets run outside the three central crowns. Follow either
-	# line in reverse from the arena, then turn in toward the launch deck.
-	for side: int in [-1, 1]:
-		floor_label(Vector3(side * 29, 0, -154), "RETURN", .009, PI)
-		floating_anchor(Vector3(side * 46, 24, -105), Kit.GOLD)
-		floating_anchor(Vector3(side * 26, 22, -17), Kit.GOLD)
-	floating_anchor(Vector3(-48, 26, -61), Kit.GOLD)
-	floating_anchor(Vector3(48, 23, -60), Kit.GOLD)
-	floating_anchor(Vector3(44, 22, -140), Kit.GOLD)
-
-func arena_routes() -> void:
-	# Side sockets give a lateral line past the squad.
-	for side: int in [-1, 1]:
-		floating_anchor(combat_offset + Vector3(side * 19, 16, -83), Kit.CYAN)
-		cover(combat_offset + Vector3(side * 16, 1.55, -103), Vector3(5, 3.1, 2.5))
-	floor_label(Vector3(0, 0, -153), "COMBAT", .011)
-
-# A retry belongs to a standing surface. Flying over a later station
-# cannot advance the retry point. The transform supplies the restart view.
-func station(center: Vector3, width: float, depth: float, start: Vector3, yaw := 0.0) -> void:
-	var size := Vector3(width, .5, depth)
-	_stations[AABB(center - size * .5, size)] = Transform3D(Basis(Vector3.UP, yaw), start + Vector3.UP * .02)
-
-func retry_stations() -> void:
-	station(Vector3(0, 4, 7), 28, 18, Vector3(0, 4, 8))
-	station(Vector3(0, 0, -47), 40, 14, Vector3(0, 0, -42), .14)
-	station(Vector3(-2, -2, -101), 34, 14, Vector3(-2, -2, -96), -.2)
-	station(Vector3(-17, 4, 9), 6, 14, Vector3(-15, 4, 9), PI / 2)
-	station(Vector3(-36, 4, -5), 16, 14, Vector3(-36, 4, -2))
-	station(Vector3(-30, 7, 9), 20, 14, Vector3(-24, 7, 9), PI / 2)
-	station(Vector3(-50, 10.3, 9), 20, 14, Vector3(-44, 10.3, 9), PI / 2)
-	station(Vector3(-72, 13.9, 9), 24, 14, Vector3(-73, 13.9, 12))
-	station(Vector3(-62, 8, -32), 18, 12, Vector3(-62, 8, -28), -.19)
-	station(Vector3(-69, 6, -64), 16, 14, Vector3(-69, 6, -59), .14)
-	station(Vector3(-57, 4, -105), 22, 32, Vector3(-57, 4, -94))
-	station(Vector3(-36, 4, -27.5), 16, 31, Vector3(-36, 4, -14))
-	station(LEFT_PAD, 14, 15, Vector3(-36, 4, -77), -.2)
-	station(LEFT_EXIT, 14, 24, Vector3(-30, 4, -111))
-	station(Vector3(19.5, 4, -5.5), 11, 13, Vector3(19, 4, -1), .14)
-	station(Vector3(32, 4, -5.5), 14, 13, Vector3(32, 4, -1))
-	station(Vector3(45, 4, -16.5), 12, 35, Vector3(45, 4, -6))
-	station(Vector3(38, -4, -64), 26, 16, Vector3(37, -4, -57))
-	station(RIGHT_PAD, 12, 14, Vector3(37, -4, -91), .23)
-	station(RIGHT_EXIT, 12, 12, Vector3(30, -4, -122))
-	station(combat_offset + Vector3(0, 0, -95), ARENA_WIDTH, ARENA_DEPTH, COMBAT_START)
-	for i in range(DISTANCES.size() + 1):
-		var line := lane_center(i)
-		station(Vector3(38, 4, line.z), 48, BAY_WIDTH, line, -PI / 2)
-
-func retry_at(feet: Vector3, previous: Transform3D) -> Transform3D:
-	for bounds in _stations:
-		if bounds.has_point(feet):
-			return _stations[bounds]
-	# Do not carry an arena checkpoint onto the outer island route.
-	if not near_course(feet):
-		return Transform3D.IDENTITY
-	return previous
-
-func near_course(at: Vector3) -> bool:
-	if at.x >= RUNWAY_WIDTH * .5 and at.z >= RANGE_ENTRY:
-		return at.x <= RANGE_END and at.z <= RANGE_ENTRY + BAY_WIDTH * (DISTANCES.size() + 1)
-	return at.x >= -84 and at.x <= 52 and at.z <= 16
-
-func update_sky(height: float, quick := false) -> void:
-	var warning := smoothstep(52.0, -RESET_HEIGHT - 6.0, -height)
-	if quick:
-		warning = smoothstep(13.0, -RETRY_HEIGHT, -height)
-	if warning == danger:
-		return
-	danger = warning
-	sky_material.set_shader_parameter("danger", danger)
-	atmosphere.fog_light_color = DAWN_FOG.lerp(Color("d63b49"), danger)
-
-func floating_anchor(at: Vector3, color: Color) -> void:
-	_arch_id += 1
-	var body := solid(at, Vector3(3, 2.4, 3))
-	body.rotation.y = PI / 4.0
-	Kit.box(body, Vector3.ZERO, Vector3(3, 2.4, 3), Kit.INK)
-	Kit.box(body, Vector3.ZERO, Vector3(3.04, .72, 3.04), color, 2.2)
-	Kit.box(body, Vector3.DOWN * 1.16, Vector3(2.35, .12, 2.35), color, 2.2)
-	var socket := at + Vector3.DOWN * 1.36
-	body.add_to_group("swing_arch")
-	body.set_meta("socket", socket)
-	body.set_meta("arch_id", _arch_id)
-	swing_points[socket] = _arch_id
-
-# Project each footprint once during assembly instead of evaluating every
-# pylon and cover block at each pixel. The falloff models lost sky light.
-func bake_footprint(at: Vector3, size: Vector2) -> void:
-	var half_extents := size * .5
-	var center := Vector2(at.x,at.z) - MAP_START
-	var area := half_extents + Vector2.ONE * 1.3
-	var start := Vector2i(((center-area)*TEXELS).floor()).max(Vector2i.ZERO)
-	var end := Vector2i(((center+area)*TEXELS).ceil()).min(occlusion.get_size())
-	for z in range(start.y,end.y):
-		for x in range(start.x,end.x):
-			var offset := Vector2(x+.5,z+.5) / TEXELS - center
-			var d := (offset.abs()-half_extents).max(Vector2.ZERO).length()
-			var ao := 1.0 - .61 * exp(-d * 3.7)
-			occlusion.set_pixel(x,z,Color(ao,ao,ao))
-
-func contacts(feet: Vector3, hunter: Vector3, left_sole: Vector3, right_sole: Vector3) -> void:
-	paving.set_shader_parameter("player_feet",feet)
-	paving.set_shader_parameter("hunter_feet",hunter)
-	paving.set_shader_parameter("left_sole", left_sole)
-	paving.set_shader_parameter("right_sole", right_sole)
-
-func slide_gate(base: Vector3, title: String) -> Label3D:
-	var clearance := 1.32
-	var size := Vector3(5.6, 0.76, 2.6)
-	register_obstacle(base, size)
-	var beam := solid(base + Vector3.UP * (clearance + size.y * 0.5), size)
-	architecture.slide_frame(base)
-	for side: int in [-1, 1]:
-		var at := base + Vector3(side * 2.55, clearance * 0.5, 0)
-		var post_size := Vector3(0.5, clearance, size.z)
-		solid(at, post_size)
-		bake_footprint(at, Vector2(post_size.x, post_size.z))
-		Kit.box(self, base + Vector3(side * 1.8, 0.012, 3.2), Vector3(0.08, 0.02, 3.5), Kit.GOLD, 0.8)
-	return sign_text(beam.position + Vector3(0, 0.04, 1.32), title, 0.0045, 0)
-
-func climb_wall() -> void:
-	# Low enough to climb and mantle from the deck, beside the squad.
-	cover(combat_offset + Vector3(11.25, 3, -86), Vector3(2.5, 6, 12))
-	for height: float in [1.0, 4.0]:
-		Kit.box(self, combat_offset + Vector3(9.98, height, -86), Vector3(.05, .11, 11.5), Kit.CYAN, 1.1)
-	sign_text(combat_offset + Vector3(9.96, 2.5, -86), "WALL CLIMB", .011, -PI / 2)
-	# The west flank mirrors it further back so both sides keep a way up
-	# when the Warden denies the floor. The fixed benchmark keeps its layout.
-	if benchmark_runway:
-		return
-	cover(combat_offset + Vector3(-11.25, 3, -102), Vector3(2.5, 6, 12))
-	for height: float in [1.0, 4.0]:
-		Kit.box(self, combat_offset + Vector3(-9.98, height, -102), Vector3(.05, .11, 11.5), Kit.CYAN, 1.1)
-	sign_text(combat_offset + Vector3(-9.96, 2.5, -102), "WALL CLIMB", .011, PI / 2)
-
-# The full combat deck footprint, from its cyan front edge to the back rim.
-func combat_arena_bounds() -> AABB:
-	var center := combat_offset + Vector3(0, 0, ARENA_FRONT - ARENA_DEPTH * 0.5)
-	var size := Vector3(ARENA_WIDTH, 32.0, ARENA_DEPTH)
-	return AABB(center - Vector3(size.x * 0.5, 0, size.z * 0.5), size)
-
-func cover(at: Vector3, size: Vector3) -> void:
-	register_obstacle(at, size)
-	bake_footprint(at,Vector2(size.x,size.z))
-	architecture.cover(solid(at, size), size)
-
-func solid(at: Vector3, size: Vector3) -> StaticBody3D:
-	var body := StaticBody3D.new()
-	add_child(body)
-	body.position = at
-	Kit.hull(body, Vector3.ZERO, size)
-	return body
-
-func lane_center(index: int) -> Vector3:
-	var z := -8.5 + 7.0 * index if benchmark_runway else RANGE_ENTRY + BAY_WIDTH * (index + .5)
-	return Vector3(FIRING_LINE, 4, z)
-
-func sign_text(at: Vector3, title: String, scale_px: float, yaw: float) -> Label3D:
+func _sign(at: Vector3, text: String, size: float, yaw: float, tint := DEEP) -> Label3D:
 	var label := Label3D.new()
-	label.text = title
+	label.text = text
 	label.font = DISPLAY
 	label.font_size = 96
-	label.pixel_size = scale_px
-	label.outline_size = 6
-	label.outline_modulate = Kit.INK
-	label.modulate = Kit.WHITE
+	label.pixel_size = size
+	label.outline_size = 0
+	label.modulate = tint
 	label.position = at
 	label.rotation.y = yaw
 	add_child(label)
 	return label
 
-func benchmark_sign(at: Vector3, title: String, detail: String) -> void:
-	var board := solid(at, Vector3(5.4, 2.4, .5))
-	Kit.box(board, Vector3.ZERO, Vector3(5.4, 2.4, .5), Kit.INK)
-	Kit.box(board, Vector3(0, .99, .26), Vector3(5, .065, .04), Kit.GOLD, 1.2)
-	sign_text(at + Vector3(0, .24, .27), title, .009, 0)
-	sign_text(at + Vector3(0, -.54, .27), detail, .0038, 0).modulate = Kit.CYAN
-	bake_footprint(at, Vector2(5.4, .5))
+# --- The deck ------------------------------------------------------------
 
-func firing_range() -> void:
-	# The approach and the range share a seam, never a firing lane.
-	var width := RANGE_END - RUNWAY_WIDTH * .5
-	var rows := DISTANCES.size() + (0 if benchmark_runway else 1)
-	var pitch := 7.0 if benchmark_runway else BAY_WIDTH
-	var depth := pitch * rows
-	var surface := deck(Vector3(RANGE_END - width * .5, 4, lane_center(0).z + (depth - pitch) * .5), width, depth)
-	surface.set_instance_shader_parameter("range_floor", true)
-	surface.set_instance_shader_parameter("bay_width", pitch)
-	if benchmark_runway:
-		benchmark_sign(Vector3(10.8, 5.2, -10.5), "RANGE  >>", "08    /    16    /    26    /    40 M")
-	else:
-		deck(Vector3(32.5, 4, -5.5), 37, 13)
-		var bay := lane_center(DISTANCES.size())
-		cover(bay + Vector3(5, .7, 0), Vector3(.75, 1.4, 5))
+func _build_deck() -> void:
+	_mass(_span(-SIDE, SIDE, DECK_EDGE, SOUTH), DECK, CREAM)
+	_paint(Vector3(0, DECK, DECK_EDGE + 0.35), Vector2(POOL_SIDE * 2.0, 0.7), DEEP)
+	_arrow(Vector3(-15, DECK, 0), PI * 0.5)
+	_arrow(Vector3(-17, DECK, 0), PI * 0.5)
+	# One jump taller each time.
+	for i in 3:
+		block(Vector3(-22 - 8.0 * i, DECK, 20), Vector3(5, 2.1 * (i + 1), 5), WATER, Lowpoly.PANEL)
+	# Benches, for nobody.
+	for x: float in [-6.0, 6.0]:
+		block(Vector3(x, DECK, 29), Vector3(7, 0.5, 1.4), DEEP)
+	for x: float in [-52.0, -40.0, -14.0, 12.0]:
+		_column(Vector3(x, DECK, 31.5))
+
+func _column(foot: Vector3) -> void:
+	pillar(foot, 0.9, WALL_TOP - foot.y, 6, PALE)
+	art.prism(Transform3D(Basis.IDENTITY, foot), 1.2, 1.2, 0.5, 6, DEEP)
+
+func lane_center(index: int) -> Vector3:
+	return Vector3(FIRING_LINE, DECK, RANGE_ENTRY + BAY_WIDTH * (index + 0.5))
+
+func _build_range() -> void:
+	var rows := DISTANCES.size() + 1
+	var back := SIDE - 1.0
+	_word(Vector3(11, DECK, 14), "RANGE", 0.009, -PI * 0.5)
+	# A low wall keeps the way back from the last gap out of the first lane.
+	block(Vector3((20 + SIDE) * 0.5, DECK, RANGE_ENTRY - 0.3), Vector3(SIDE - 20, 1.1, 0.6), DEEP)
 	for i in rows:
 		var line := lane_center(i)
-		var wall := solid(line + Vector3(44, 3, 0), Vector3(1.4, 6, pitch))
-		architecture.backstop(wall, pitch)
-		bake_footprint(wall.position, Vector2(1.4, pitch))
-		var title := "%02d M" % DISTANCES[i] if i < DISTANCES.size() else "COVER"
-		sign_text(wall.position + Vector3(-.76, 1.45, 0), title, .018, -PI / 2)
-		var stencil := sign_text(line + Vector3(1.15,.025,0), title, .011, -PI / 2)
-		stencil.rotation.x = -PI / 2
-		if i == DISTANCES.size():
-			continue
-		var track := line + Vector3.RIGHT * DISTANCES[i]
-		Kit.box(self, track, Vector3(.52,.045,5.7), Kit.INK)
-		for side: int in [-1, 1]:
-			Kit.box(self, track + Vector3(0,.026,side * 2.7), Vector3(.52,.018,.13), Kit.GOLD, 1.0)
+		_paint(line, Vector2(0.4, BAY_WIDTH - 0.6), DEEP)
+		_paint(Vector3((FIRING_LINE + back) * 0.5, DECK, line.z + BAY_WIDTH * 0.5), Vector2(back - FIRING_LINE, 0.16), TEAL)
+		block(Vector3(back + 0.5, DECK, line.z), Vector3(1.0, 6.0, BAY_WIDTH - 0.4), DEEP, Lowpoly.PANEL)
+		art.strip(Vector3(back - 0.06, DECK + 5.6, line.z - 2.4), Vector3(back - 0.06, DECK + 5.6, line.z + 2.4), 0.14, LAMP, Lowpoly.GLOW, 1.0)
+		var text := "%02d M" % DISTANCES[i] if i < DISTANCES.size() else "COVER"
+		_sign(Vector3(back - 0.05, DECK + 4.4, line.z), text, 0.018, -PI * 0.5, PALE)
+		_word(line + Vector3.LEFT * 1.3, text, 0.008, -PI * 0.5)
+		if i < DISTANCES.size():
+			_paint(line + Vector3.RIGHT * DISTANCES[i], Vector2(0.5, BAY_WIDTH - 0.6), DEEP)
+		else:
+			block(line + Vector3.RIGHT * 5.0, Vector3(0.75, 1.4, 5), TEAL)
 
-func traversal_course() -> void:
-	# Turn left at spawn. The lower lane also gives a way back past the steps.
-	deck(Vector3(-49, 4, -5), 70, 14)
-	deck(Vector3(-17, 4, 9), 6, 14)
-	if benchmark_runway:
-		benchmark_sign(Vector3(-10.8, 5.2, -10.5), "<<  MANTLE", "WALL    /    DASH    /    SWING")
-	else:
-		floor_label(Vector3(-15, 4, 9), "MANTLE", .009, PI / 2)
-	cover(Vector3(-29, 5.4, -4), Vector3(6, 2.8, 7))
-	cover(Vector3(-51, 5.65, -4), Vector3(6, 3.3, 7))
+# --- The pool ------------------------------------------------------------
 
-	# Each landing gives enough distance to approach the next face at dash speed.
-	mantle_step(-20, 4.0, 3.0, 20)
-	mantle_step(-40, 7.0, 3.3, 20)
-	mantle_step(-60, 10.3, 3.6, 24)
-	var turn := sign_text(Vector3(-72, 13.93, 7), "SWING  >>", .012, PI / 2)
-	turn.rotation.x = -PI / 2
+func _build_pool() -> void:
+	_mass(_span(-POOL_SIDE, POOL_SIDE, DECK_EDGE, POOL_NORTH), 0.0, WATER)
+	ramp(Vector3(0, DECK, DECK_EDGE), Vector3(0, 0, ARENA_FRONT), POOL_SIDE * 2.0, WATER)
+	# The fight starts at this line.
+	_paint(Vector3(0, 0, ARENA_FRONT), Vector2(POOL_SIDE * 2.0, 0.5), PALE)
+	for x: float in [-28.0, -14.0, 0.0, 14.0, 28.0]:
+		_paint(Vector3(x, 0, -52), Vector2(0.6, 64), DEEP)
+		_paint(Vector3(x, 0, -84), Vector2(3.0, 0.6), DEEP)
+	# Something to hide behind, and two walls to climb when the floor is not safe.
+	for side: float in [-1.0, 1.0]:
+		block(FIGHT + Vector3(side * 24, 0, 24), Vector3(4, 2, 5), CREAM, Lowpoly.PANEL)
+		block(FIGHT + Vector3(side * 17, 0, -24), Vector3(7, 3.2, 3), CREAM, Lowpoly.PANEL)
+		block(FIGHT + Vector3(side * 16, 0, -8), Vector3(5, 3.1, 2.5), CREAM, Lowpoly.PANEL)
+		block(FIGHT + Vector3(side * 11.25, 0, 1 + side * 8), Vector3(2.5, 6, 12), DEEP, Lowpoly.PANEL)
+		for z: float in [-30.0, 6.0]:
+			block(FIGHT + Vector3(side * 32, 0, z), Vector3(1.8, 9, 1.8), PALE)
+		for z: float in [-28.0, -72.0]:
+			_ladder(Vector3(side * (POOL_SIDE - 0.12), 0, z), side)
+	block(FIGHT + Vector3(-17, 0, 3), Vector3(5, 2.6, 3), CREAM, Lowpoly.PANEL)
 
-	# Stagger the sockets so the next arch is visible past the current one.
-	arch(Vector3(-73, 17, -16), 11, 1.8)
-	deck(Vector3(-62, 8, -32), 18, 12)
-	arch(Vector3(-58, 14, -46), 13, 2.2)
-	deck(Vector3(-69, 6, -64), 16, 14)
-	arch(Vector3(-72, 8, -78), 11, 1.8)
-	deck(Vector3(-57, 4, -105), 22, 32)
-	arch(Vector3(-57, 6, -111), 11, 1.8)
+# A pool ladder. Only paint: the walls of the pool are low enough to climb.
+func _ladder(foot: Vector3, side: float) -> void:
+	for across: float in [-0.5, 0.5]:
+		var rail := foot + Vector3.BACK * across
+		art.strip(rail + Vector3.UP * 0.4, rail + Vector3.UP * (DECK + 0.9), 0.1, PALE, Lowpoly.PLAIN, 0.0)
+		art.strip(rail + Vector3.UP * (DECK + 0.9), rail + Vector3(side * 1.1, DECK + 0.9, 0), 0.1, PALE, Lowpoly.PLAIN, 0.0)
+	for i in 5:
+		art.strip(foot + Vector3(0, 0.6 + 0.75 * i, -0.5), foot + Vector3(0, 0.6 + 0.75 * i, 0.5), 0.1, PALE, Lowpoly.PLAIN, 0.0)
 
-func mantle_step(face_x: float, base_y: float, rise: float, length: float) -> void:
-	var lip := Vector3(face_x, base_y + rise, 9)
-	deck(lip + Vector3.LEFT * length * .5, 14, length, 0.0, PI / 2)
-	# Close the recess below the two-metre deck so an early jump meets one flat wall.
-	var size := Vector3(.5, rise - 2.0, 14)
-	var skirt := solid(lip + Vector3(-.25, -2.0 - size.y * .5, 0), size)
-	Kit.box(skirt, Vector3.ZERO, size, Kit.INK)
-	# The end panels straddle the collision face. Mount the markings on the outside.
-	var panel_face := lip + Vector3.RIGHT * (Architecture.DECK_END_PANEL_DEPTH * .5)
-	Kit.box(self, panel_face + Vector3(0, -.18, 0), Vector3(.02, .1, 12.5), Kit.CYAN, 1.1)
-	sign_text(panel_face + Vector3(.02, -.96, 0), "%.1f M" % rise, .011, PI / 2)
-	var mark := Vector3(face_x + 9, base_y + .012, 9)
-	Kit.box(self, mark, Vector3(.17, .018, 5.4), Kit.GOLD, .6)
-	for side: int in [-1, 1]:
-		var arrow := Kit.box(self, mark + Vector3(-.75, 0, side * .4), Vector3(.14, .018, 1), Kit.GOLD, .6)
-		arrow.rotation.y = side * .62
+# --- The walkway ---------------------------------------------------------
 
-func deck(at: Vector3, width: float, depth: float, pitch := 0.0, yaw := 0.0) -> MeshInstance3D:
-	var body := StaticBody3D.new()
-	add_child(body)
-	body.position = at
-	body.rotation = Vector3(pitch, yaw, 0)
-	var surface := architecture.deck(body, width, depth, paving)
-	var base := Vector3(width - 1.2, 1.44, depth - 1.4)
-	Kit.hull(body, Vector3.DOWN * 2.72, base)
-	for side: int in [-1, 1]:
-		for i in range(int(width / 2)):
-			var fin := Vector3(-width * 0.5 + 1.3 + i * 2, -3.2, side * (depth * 0.5 - 1.2))
-			var bounds := Vector3(1.1, 2.8 + sin(i * 3.5), 1.3)
-			Kit.hull(body, fin, bounds)
-	return surface
+# A rail between a shaft and the pool, so neither can be entered by accident.
+func _guard(area: Rect2) -> void:
+	_mass(area, DECK + 1.2, DEEP)
 
-func arch(center: Vector3, radius: float, thickness: float) -> void:
-	_arch_id += 1
-	var step := PI / 13.0
-	for i in range(13):
-		var angle := (i - 6) * step
-		var at := center + Vector3.UP.rotated(Vector3.BACK, angle) * radius
-		var length := 2.0 * (radius + thickness * 0.5) * tan(step * 0.5)
-		var body := solid(at, Vector3(length, thickness, 3))
-		body.rotation.z = angle
-		body.add_to_group("swing_arch")
-		var socket := Vector3(0, -thickness * 0.5 - 0.16, 0)
-		body.set_meta("socket", body.to_global(socket))
-		body.set_meta("arch_id", _arch_id)
-		if abs(i - 6) <= 3:
-			swing_points[body.to_global(socket)] = _arch_id
-		architecture.arch_segment(body, Vector3(length, thickness, 3), i, socket)
+func _build_west() -> void:
+	var x := -(SIDE + POOL_SIDE) * 0.5
+	_lip(Vector3(-SIDE, DECK, JUMP_GAP.x + 0.35), Vector3(-POOL_SIDE, DECK, JUMP_GAP.x + 0.35))
+	_word(Vector3(x, DECK, JUMP_GAP.x + 3), "JUMP")
+	_mass(_span(-SIDE, -POOL_SIDE, JUMP_GAP.y, DASH_GAP.x), DECK, CREAM)
+	_lip(Vector3(-SIDE, DECK, DASH_GAP.x + 0.35), Vector3(-POOL_SIDE, DECK, DASH_GAP.x + 0.35))
+	_word(Vector3(x, DECK, DASH_GAP.x + 3), "JUMP + DASH")
+	for gap: Vector2 in [JUMP_GAP, DASH_GAP]:
+		_guard(_span(-POOL_SIDE - 0.6, -POOL_SIDE, gap.x, gap.y))
+	_mass(_span(-SIDE, -POOL_SIDE, DASH_GAP.y, NORTH), DECK, CREAM)
+	# A wall with only room underneath to slide.
+	block(Vector3(x, DECK + DUCT_CLEARANCE, (DUCT.x + DUCT.y) * 0.5), Vector3(SIDE - POOL_SIDE, 5.0, DUCT.x - DUCT.y),
+		TEAL, Lowpoly.PANEL, 0.0, 0.0, false)
+	art.box(Transform3D(Basis.IDENTITY, Vector3(x, DECK + DUCT_CLEARANCE + 0.15, DUCT.x + 0.02)), Vector3(SIDE - POOL_SIDE, 0.3, 0.1), LAMP, Lowpoly.GLOW, 0.8)
+	_paint(Vector3(x, DECK, (DUCT.x + DUCT.y) * 0.5), Vector2(SIDE - POOL_SIDE, DUCT.x - DUCT.y), DEEP)
+	slide_sign = _word(Vector3(x, DECK, DUCT.x + 3.5), "SLIDE")
+	_plate(Vector3(-53, DECK, -80), 0.0)
+	_plate(Vector3(-43, DECK, -86), 0.0)
+	_arrow(Vector3(x, DECK, -100), -PI * 0.5)
 
-func drifting_dust() -> void:
-	var field := ParticleProcessMaterial.new()
-	field.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	field.emission_box_extents = Vector3(39, 14, 82)
-	field.direction = Vector3(-1, -.45, .14)
-	field.spread = 19.0
-	field.initial_velocity_min = 1.5
-	field.initial_velocity_max = 3.3
-	field.gravity = Vector3(0,-.18,0)
-	field.scale_min = .45
-	field.scale_max = 1.4
-	var dust := QuadMesh.new()
-	dust.size = Vector2(.017,.035)
-	var surface := StandardMaterial3D.new()
-	surface.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	surface.albedo_color = Color(1.0, .91, .73, .62)
-	surface.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	surface.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dust.material = surface
-	motes.position = Vector3(8, 10, -53)
-	motes.process_material = field
-	motes.draw_pass_1 = dust
-	motes.amount = 1450
-	motes.lifetime = 7.0
-	motes.preprocess = 4.0
-	motes.visibility_aabb = AABB(Vector3(-69,-45,-100), Vector3(125,70,200))
-	motes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(motes)
+func _build_north() -> void:
+	var z := (NORTH + POOL_NORTH) * 0.5
+	var east := -PI * 0.5
+	# A ledge to pull up on, a wall to run up, and the drop on the far side.
+	_mass(_span(-POOL_SIDE, -30, NORTH, POOL_NORTH), DECK, CREAM)
+	_word(Vector3(-33, DECK, z), "MANTLE", 0.009, east)
+	_mass(_span(-30, -14, NORTH, POOL_NORTH), LEDGE, TEAL)
+	_word(Vector3(-17, LEDGE, z), "CLIMB", 0.009, east)
+	_mass(_span(-14, HOVER_GAP.x, NORTH, POOL_NORTH), TOWER, PALE)
+	for rise: float in [LEDGE - 0.12, TOWER - 0.12]:
+		var face := -30.0 if rise < LEDGE else -14.0
+		art.box(Transform3D(Basis.IDENTITY, Vector3(face, rise, z)), Vector3(0.1, 0.24, POOL_NORTH - NORTH), DEEP)
+	# Diving boards, out over the pool.
+	for board: Vector2 in [Vector2(-22, LEDGE), Vector2(-6, TOWER)]:
+		slab(Vector3(board.x, board.y + 0.02, POOL_NORTH + 1.5), Vector2(2.0, 7.0), DEEP, Lowpoly.PLAIN, 0.3)
+	_lip(Vector3(HOVER_GAP.x - 0.35, TOWER, NORTH), Vector3(HOVER_GAP.x - 0.35, TOWER, POOL_NORTH))
+	hover_sign = _word(Vector3(HOVER_GAP.x - 3.5, TOWER, z), "HOVER", 0.008, east)
+	_guard(_span(HOVER_GAP.x, HOVER_GAP.y, POOL_NORTH - 0.6, POOL_NORTH))
+	for at: Vector3 in [Vector3(12, 10, -97), Vector3(20, 7, -108)]:
+		_plate(at, east)
+		art.box(Transform3D(Basis.IDENTITY, Vector3(at.x, (PIT + at.y) * 0.5, at.z)), Vector3(0.4, at.y - PIT, 0.4), DEEP)
+	_mass(_span(HOVER_GAP.y, POOL_SIDE, NORTH, POOL_NORTH), DECK, CREAM)
+	_lip(Vector3(HOVER_GAP.y + 0.35, DECK, NORTH), Vector3(HOVER_GAP.y + 0.35, DECK, POOL_NORTH))
+
+func _build_east() -> void:
+	var x := (SIDE + POOL_SIDE) * 0.5
+	_mass(_span(POOL_SIDE, SIDE, NORTH, LAST_GAP.x), DECK, CREAM)
+	_arrow(Vector3(x, DECK, -98), PI)
+	_word(Vector3(x, DECK, -89), "WALL KICK", 0.008, PI)
+	# Six metres apart, with a line for every three metres up.
+	for side: float in [-1.0, 1.0]:
+		block(Vector3(x + side * 3.5, DECK, -75), Vector3(1, 12, 22), TEAL, Lowpoly.PANEL)
+		for rise: float in [3.0, 6.0, 9.0]:
+			art.box(Transform3D(Basis.IDENTITY, Vector3(x + side * 2.98, DECK + rise, -75)), Vector3(0.08, 0.14, 22), LAMP, Lowpoly.GLOW, 0.7)
+	# Up a slope, and off the end of it.
+	ramp(Vector3(x, DECK, -56), Vector3(x, DECK * 2.0, DIVE_TOP.x), SIDE - POOL_SIDE, TEAL)
+	_mass(_span(POOL_SIDE, SIDE, DIVE_TOP.x, DIVE_TOP.y), DECK * 2.0, TEAL, DECK)
+	_lip(Vector3(POOL_SIDE, DECK * 2.0, DIVE_TOP.y - 0.35), Vector3(SIDE, DECK * 2.0, DIVE_TOP.y - 0.35))
+	_word(Vector3(x, DECK * 2.0, DIVE_TOP.y - 3), "DIVE", 0.009, PI)
+	_plate(Vector3(54, DECK, -23), PI)
+	_lip(Vector3(POOL_SIDE, DECK, LAST_GAP.x - 0.35), Vector3(SIDE, DECK, LAST_GAP.x - 0.35))
+	_guard(_span(POOL_SIDE, POOL_SIDE + 0.6, LAST_GAP.x, LAST_GAP.y))
+
+func _plate(at: Vector3, yaw: float) -> void:
+	lane_plates.append(Transform3D(Basis(Vector3.UP, yaw), at))
+
+# --- Falling -------------------------------------------------------------
+
+# A fall goes back to the last of these the player stood on. Flying over one does
+# not count. The transform is where to start again, and which way to look.
+func _station(area: Rect2, height: float, start: Vector2, yaw: float) -> void:
+	_stations[AABB(Vector3(area.position.x, height - 0.25, area.position.y), Vector3(area.size.x, 0.5, area.size.y))] = \
+		Transform3D(Basis(Vector3.UP, yaw), Vector3(start.x, height + 0.02, start.y))
+
+func _build_stations() -> void:
+	var x := (SIDE + POOL_SIDE) * 0.5
+	var z := (NORTH + POOL_NORTH) * 0.5
+	var east := -PI * 0.5
+	_station(_span(-SIDE, -POOL_SIDE, DECK_EDGE, SOUTH), DECK, Vector2(-x, 4), 0.0)
+	_station(_span(-POOL_SIDE, SIDE, DECK_EDGE, SOUTH), DECK, Vector2(0, 8), 0.0)
+	_station(_span(-SIDE, -POOL_SIDE, JUMP_GAP.y, DASH_GAP.x), DECK, Vector2(-x, -15), 0.0)
+	_station(_span(-SIDE, -POOL_SIDE, DASH_GAP.y, DUCT.y), DECK, Vector2(-x, -47), 0.0)
+	_station(_span(-SIDE, -POOL_SIDE, DUCT.y, NORTH), DECK, Vector2(-x, -66), 0.0)
+	_station(_span(-POOL_SIDE, -30, NORTH, POOL_NORTH), DECK, Vector2(-37, z), east)
+	_station(_span(-30, -14, NORTH, POOL_NORTH), LEDGE, Vector2(-27, z), east)
+	_station(_span(-14, HOVER_GAP.x, NORTH, POOL_NORTH), TOWER, Vector2(-11, z), east)
+	_station(_span(HOVER_GAP.y, SIDE, NORTH, POOL_NORTH), DECK, Vector2(x, z), PI)
+	_station(_span(POOL_SIDE, SIDE, POOL_NORTH, DIVE_TOP.x), DECK, Vector2(x, -90), PI)
+	_station(_span(POOL_SIDE, SIDE, DIVE_TOP.x, DIVE_TOP.y), DECK * 2.0, Vector2(x, -45), PI)
+	_station(_span(POOL_SIDE, SIDE, DIVE_TOP.y, LAST_GAP.x), DECK, Vector2(x, -36), PI)
+	_station(_span(-POOL_SIDE, POOL_SIDE, ARENA_FRONT, POOL_NORTH), 0.0, Vector2(0, ARENA_FRONT - 3), 0.0)
+
+func retry_at(feet: Vector3, previous: Transform3D) -> Transform3D:
+	for bounds in _stations:
+		if bounds.has_point(feet):
+			return _stations[bounds]
+	return previous
+
+# --- Around it -----------------------------------------------------------
+
+func _build_wall() -> void:
+	var middle := (SOUTH + NORTH) * 0.5
+	var length := SOUTH - NORTH
+	for side: float in [-1.0, 1.0]:
+		_outer(Vector3(side * (SIDE + 1.0), 0, middle), Vector3(2, 0, length + 4))
+		_outer(Vector3(0, 0, middle + side * (length * 0.5 + 1.0)), Vector3(SIDE * 2.0, 0, 2))
+		# Tall panes with nothing but light behind them.
+		for z: float in [-104.0, -90.0, -76.0, -62.0, -48.0, -34.0, -20.0]:
+			art.box(Transform3D(Basis.IDENTITY, Vector3(side * SIDE, DECK + 6.0, z)), Vector3(0.12, 5.0, 3.6), LAMP, Lowpoly.GLOW, 0.85)
+
+# Tile to head height and paint over it. What nobody sees goes on up.
+func _outer(at: Vector3, size: Vector3) -> void:
+	for band: Array in [[PIT, DECK + 2.4, TEAL], [DECK + 2.4, DECK + 2.8, DEEP], [DECK + 2.8, WALL_TOP, CREAM]]:
+		var low: float = band[0]
+		var high: float = band[1]
+		art.box(Transform3D(Basis.IDENTITY, at + Vector3.UP * (low + high) * 0.5), size + Vector3.UP * (high - low), band[2], Lowpoly.PANEL)
+	solid(at + Vector3.UP * 30.0, size + Vector3.UP * 100.0).set_meta("perimeter", true)
+
+# Nothing drops in here by itself.
+func _build_spawn_points() -> void:
+	pass
+
+# Plain towers past the walls, half gone in the haze.
+func _build_outside() -> void:
+	for spot: Vector4 in [Vector4(-40, -190, 22, 60), Vector4(34, -230, 30, 96), Vector4(150, -120, 26, 48),
+			Vector4(-160, -60, 34, 74), Vector4(170, 20, 24, 84), Vector4(-130, 90, 28, 40)]:
+		art.box(Transform3D(Basis.IDENTITY, Vector3(spot.x, spot.w * 0.5, spot.y)), Vector3(spot.z, spot.w, spot.z * 0.6), DEEP)
+
+func _drifting_dust() -> void:
+	super()
+	motes.position.z = (SOUTH + NORTH) * 0.5
+	motes.amount = 900
+
+func combat_arena_bounds() -> AABB:
+	return AABB(FIGHT - Vector3(ARENA_WIDTH, 0, ARENA_DEPTH) * 0.5, Vector3(ARENA_WIDTH, 32.0, ARENA_DEPTH))

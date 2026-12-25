@@ -103,7 +103,7 @@ def inspect_run(path, timeline=False):
         footage = "incomplete MP4"
     print(f"{start['id']}  {start['code']}  Tier {start['tier']}  {start['weapon']}  "
           f"{end['reason']}{flag}  Space {end['space']}  {seconds:.1f}s play  {choices} choices  "
-          f"{counts['fire']} shots  {counts['air_dash']} air dashes  {counts['launch']} grapples  "
+          f"{counts['fire']} shots  {counts['air_dash']} air dashes  "
           f"{end['kills']} kills  {end['damage_taken']} damage taken  {footage}")
 
 

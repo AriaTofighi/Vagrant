@@ -6,7 +6,6 @@ const Practice = preload("res://practice.gd")
 const Pause = preload("res://ui/pause.gd")
 const Catalog = Practice.Catalog
 const Squads = Practice.Squads
-const Landlord = preload("res://run/landlord.gd")
 const Enemy = preload("res://combat/enemy.gd")
 const Command = preload("res://player/command.gd")
 const FOLDER := "res://combat/enemies/"
@@ -35,10 +34,10 @@ func begin() -> void:
 	await physics_frame
 	for id: String in Catalog.ENEMIES:
 		var enemy := Catalog.create(id)
-		var at := Vector3(0, 16 if enemy.flying else .02, -100)
-		game.add_enemy(enemy, game.course.combat_offset + at,
+		var at := Vector3(0, 16 if enemy.flying else .02, -5)
+		game.add_enemy(enemy, Practice.Course.FIGHT + at,
 			game.course.combat_arena_bounds(), game.course.chase_obstacles)
-		await watch(enemy, id + " in Free Practice", game.course.combat_offset + Vector3(0, .02, -80))
+		await watch(enemy, id + " in Free Practice", Practice.Course.FIGHT + Vector3(0, .02, 15))
 	game.menu.select_mode(Pause.PracticeMode.ARENA)
 	game.reset()
 	# Skip the upgrade choice and keep the waves out of the way.
@@ -64,19 +63,16 @@ func check_lists() -> void:
 		var entry: Dictionary = Catalog.ENEMIES[id]
 		listed.append(entry.script.resource_path)
 		check(Catalog.drop_time(id) > 0.0, id + " has a drop time")
-		check(Landlord.KILLED_BY.has(id), id + " has a Landlord line in KILLED_BY")
 		if Catalog.is_agent(id):
 			check(entry.has("title") and Catalog.hunt_hp(id) > 0, id + " has a name and hunt health")
 		for field: String in entry:
 			check(FIELDS.has(field), "%s: unknown field %s" % [id, field])
 	for file in ResourceLoader.list_directory(FOLDER):
-		if file.ends_with(".gd"):
+		if file.ends_with(".gd") and file != "boss.gd":
 			check(listed.count(FOLDER + file) == 1, file + " is listed once")
-	for from: int in Landlord.LATER:
-		for moment: String in Landlord.LATER[from]:
-			check(Landlord.LINES.has(moment), "the Landlord has an early line for " + moment)
-	for space in range(2, Practice.SPACES.size() + 1):
-		check(Landlord.LINES.has("enter%d" % space), "the Landlord greets Space %d" % space)
+	for place: String in Practice.Levels.route():
+		check(Practice.Directory.SPACES.has(place), place + " has a map")
+		check(Catalog.is_agent(Practice.Directory.SPACES[place].agent), place + " has an Agent")
 	for id: String in Practice.Hunt.LETTERS.values():
 		check(Catalog.ENEMIES.has(id), "unknown enemy %s in a wave" % id)
 	check(Squads.SQUADS.size() == Squads.Squad.size(), "every squad has a name in the enum")

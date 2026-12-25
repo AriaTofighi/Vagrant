@@ -2,7 +2,7 @@
 
 The AI pilot can learn how to fight, then learn again without one of its moves. If a pilot trained without a move does just as well, nobody needs that move. If it does much worse, the game leans on it.
 
-The first question is the one from the first full playthrough: **does the air dash still beat everything else?**
+**Start again after the change to three Spaces.** The only results so far are from version 0.3.0, with other Spaces, no levels and a grapple in every run. They no longer apply.
 
 ## Run it
 
@@ -26,55 +26,19 @@ The two should match about as often as the real game matches itself.
 
 ## What it does
 
-1. Three pilots start from the same hand-written style. One may do anything, one has no air dash, and one has no grapple strikes. The driver enforces the bans.
-2. Each generation tries 12 styles for each pilot in the same three fights, one in each of the first three Spaces. The next generation starts around the best four.
+1. Two pilots start from the same hand-written style. One may do anything and the other has no air dash. The driver enforces the ban.
+2. Each generation tries 12 styles for each pilot in the same three fights, one in each Space. The next generation starts around the best four.
 3. The final styles play new fights on seeds they never trained on. Every pilot gets the same seeds, so the comparison is between pilots rather than between lucky runs.
 
-A style is 10 numbers in [pilot_style.gd](../godot/tools/pilot_style.gd), such as the distance to keep, how often to dash or strike and how often to hover. Aim, reactions and mouse speed stay at one skill, **Experienced** unless you pass `--skill`, so nothing wins through inhuman aim.
+A style is 8 numbers in [pilot_style.gd](../godot/tools/pilot_style.gd), such as the distance to keep, how often to dash and how often to hover. Aim, reactions and mouse speed stay at one skill, **Experienced** unless you pass `--skill`, so nothing wins through inhuman aim.
 
-A fight lasts 60 seconds, or less if the Space is cleared or the pilot dies. Later Spaces start with five random upgrades for each Space before them. The score is **rounds cleared, minus one for each 100 damage taken**. Part of a round counts.
+A fight lasts 60 seconds, or less if the Space is cleared or the pilot dies. Later Spaces start at the level a run has by then, with random upgrades and evolutions to match. The score is **rounds cleared, minus one for each 100 damage taken**. Part of a round counts.
 
 ## Read the result
 
 A gap counts as **needed** when its whole 95% interval is above a tenth of the full pilot's score, and **spare** when all of it is below. Anything else is **unclear** and needs more `--fights`.
 
-- **Dash needed, strikes spare:** the dash still dominates.
-- **Strikes needed, dash spare:** the balance has flipped.
-- **Both needed:** compare the two gaps.
 - **Dash taken away** is the full pilot losing its dash without retraining. A large gap here that closes after training means the dash was a habit, not a need.
-
-## Next: are strikes the new dominant move?
-
-Machines can no longer be kicked, so strikes can now be banned on their own. Every pilot keeps its wall jumps. The first result may also have favored strikes because the pilot aims badly. Run the same trial at two skills, each in its own folder:
-
-```sh
-python3 tools/pilot_train.py train build/strikes-experienced
-python3 tools/pilot_train.py train build/strikes-expert --skill Expert
-```
-
-Then test each folder at Tier 3 and Tier 0. The score and the 10% margin stay as they are. Decide with the Expert result:
-
-- **Strikes needed at both skills:** strikes dominate, however well you aim.
-- **Needed at Experienced only:** strikes make up for poor aim.
-- **Spare at both:** earning each strike has already fixed it.
-
-## First result, version 0.3.0
-
-These describe the game before kicks off machines were removed, walls could be climbed and strikes had to be earned. Do not compare new scores with them.
-
-48 new fights for each pilot at each tier. Gaps are how far the full pilot scored ahead, with a 95% interval.
-
-| | Tier 0 | Tier 3 |
-| --- | ---: | ---: |
-| Full pilot's score | 2.50 | 2.55 |
-| Gap to no air dash | -0.02 (-0.28 to +0.25), spare | +0.07 (-0.22 to +0.34), unclear |
-| Gap to no strikes or kicks | +0.73 (+0.49 to +0.95), needed | +0.87 (+0.65 to +1.08), needed |
-
-**The air dash no longer dominates for this pilot.** Strikes and kicks are worth far more. At Tier 3 the dash could still be worth a little.
-
-- The pilot hits with under a third of its shots, and a strike always destroys a small machine. Strikes may be worth less to a player who aims better.
-- Strikes and kicks were banned together, so this does not say which one matters.
-- Training did not clearly beat the hand-written style (+0.15 and +0.22, both unclear). It was not a thorough search for exploits.
 
 ## Limits
 

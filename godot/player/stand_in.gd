@@ -16,6 +16,8 @@ var yaw := 0.0
 var aim := Basis.IDENTITY
 var kind := 0
 var firing := 0.0
+# They are pulling the string of a Bow.
+var drawing := false
 # How far a friend has got with picking them up.
 var rescue := 0.0
 var _goal := Vector3.ZERO
@@ -25,19 +27,22 @@ var _dashed := false
 var _jumped := Jump.NONE
 var _landed := 0.0
 
+# Every class so far phases through machines when it dashes.
+func passing() -> bool:
+	return dash_time > 0.0
+
 func down() -> bool:
 	return health <= 0
 
 # Everything the others need, once every few steps.
 static func describe(body: Walker, view: Basis, facing: float, gun: int, shooting: bool, marks: Array, saved: float) -> Array:
-	var bits := int(body.low) | int(body.sprinting) << 1 | int(body.dash_grounded) << 2 | int(shooting) << 3 | int(marks[0]) << 4 \
-		| int(body.hook.active) << 5 | int(body.hook.taut or body.hook.reeling) << 6 | int(body.hook.flying) << 7
+	var bits := int(body.low) | int(body.sprinting) << 1 | int(body.dash_grounded) << 2 | int(shooting) << 3 | int(marks[0]) << 4
 	return [body.position, body.velocity, facing, view.get_rotation_quaternion(), body.mode, bits, body.health, body.max_health,
-		body.dash_time, body.dash_direction, marks[1], marks[2], body.hover_charge, body.hook.tip if body.hook.deployed else Vector3.ZERO,
+		body.dash_time, body.dash_direction, marks[1], marks[2], body.hover_charge,
 		gun, body.spotted, saved]
 
 const SHAPE := [TYPE_VECTOR3, TYPE_VECTOR3, TYPE_FLOAT, TYPE_QUATERNION, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT,
-	TYPE_FLOAT, TYPE_VECTOR3, TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_VECTOR3, TYPE_INT, TYPE_FLOAT, TYPE_FLOAT]
+	TYPE_FLOAT, TYPE_VECTOR3, TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT, TYPE_FLOAT, TYPE_FLOAT]
 
 func receive(data: Array) -> void:
 	if data.size() != SHAPE.size():
@@ -56,7 +61,8 @@ func receive(data: Array) -> void:
 	low = bits & 1 != 0
 	sprinting = bits & 2 != 0
 	dash_grounded = bits & 4 != 0
-	if bits & 8:
+	drawing = bits & 8 != 0
+	if drawing:
 		firing = 0.25
 	_dashed = _dashed or bits & 16 != 0
 	health = data[6]
@@ -67,12 +73,9 @@ func receive(data: Array) -> void:
 		_jumped = clampi(data[10], 0, Jump.WALL) as Jump
 	_landed = maxf(_landed, data[11])
 	hover_charge = data[12]
-	hook._anchor = null
-	hook._tip = data[13]
-	hook.phase = hook.Phase.TAUT if bits & 64 else (hook.Phase.SLACK if bits & 32 else (hook.Phase.FLYING if bits & 128 else hook.Phase.ARMED))
-	kind = clampi(data[14], 0, 3)
-	spotted = data[15]
-	rescue = data[16]
+	kind = clampi(data[13], 0, 3)
+	spotted = data[14]
+	rescue = data[15]
 	if not _heard or position.distance_to(_goal) > LOST:
 		_heard = true
 		position = _goal

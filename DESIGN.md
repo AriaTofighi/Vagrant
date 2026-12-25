@@ -1,6 +1,8 @@
 # Vagrant: from scratch
 
-What Vagrant is, in Aria's own words. The quoted answers are copied exactly from the [form](https://claude.ai/artifact/7XAW3c2E1tQJ6NQtSr1xGX), which is private to Aria. Build from them, ask about the gaps and do not fill them in. The game does not match this page yet.
+What Vagrant is, in Aria's own words. The quoted answers are copied exactly from the [form](https://claude.ai/artifact/7XAW3c2E1tQJ6NQtSr1xGX), which is private to Aria. Build from them, ask about the gaps and do not fill them in.
+
+This page is the source of truth for what the game is. The answers say what it should be. [The game today](#the-game-today) says how that is built so far, and changes with the game. The [roadmap](ROADMAP.md) lists what is left to do.
 
 ## What stays
 
@@ -26,7 +28,7 @@ What Vagrant is, in Aria's own words. The quoted answers are copied exactly from
 
 > Kick off is kinda useless. I think adding ability to short climbing so you can get up walls and mantle a little bit easier could be good too. the places that act are harder to answer here, context matters more
 
-Decided after this answer, while testing: walls can be climbed and jumped off. Enemies cannot be jumped off.
+Decided after this answer, while testing: walls can be climbed and jumped off. Enemies cannot be jumped off. The grapple is gone, and so is grappling into enemies.
 
 ## 1. The feeling
 
@@ -87,6 +89,8 @@ Decided after this answer, while testing: walls can be climbed and jumped off. E
 **What do you do from start to finish, and how long does it take?**
 
 > You start off by spawning in the first Space. Enemies spawn in, you see them and eliminate them using your weapon. Enemies spawn in waves, and a new wave might spawn as you're finishing off the previous one. At the end of the waves, a boss Agent spawns in with a unique set of attacks. Once you defeat the boss, you get an upgrade choice and decide which Space you want to attempt next. After completing 2 spaces, you reach the final 3rd space, where you fight against the final boss, by which point you should have amassed a large number of upgrades that can synergize potentially together, or just let you achieve a specific power fantasy in the game.
+
+Decided after this answer: upgrades come from levels, not from the boss. You choose them when a wave ends. Four evolution points come at set levels on the way.
 
 **What makes the second run different from the first?**
 
@@ -243,6 +247,120 @@ Decided after this answer, while testing: walls can be climbed and jumped off. E
 **If you could only finish one part of it, which part?**
 
 > Weapon upgrades system that is extremely addicting and exciting, leaving you feel like your skill and choices actually led to meaningful power in the game.
+
+---
+
+## The game today
+
+Written while building, not by Aria. Names marked **working** and every number are open until a playtest settles them.
+
+### Practice
+
+One small map made from the same low-poly pieces as the Spaces: a **drained pool** (working) under a flat evening haze. The squad fights on the pool floor. A walkway runs around it with one move after another. A jump clears the first gap, and a jump and a dash clear the rest. Falling costs about a second. Nothing attacks outside the pool.
+
+### A run
+
+**Clear three waves, choosing upgrades after each → bring down the Agent → choose what you earned → pick a contract → enter the next Space.**
+
+Three Spaces, always in the same order. A run should take 20–30 minutes.
+
+| # | Space | Theme | Its rule | Agent |
+| --- | --- | --- | --- | --- |
+| 1 | **Server Central** | Hardware | Lasers sweep the floor in a pattern you can learn. Jump over them. | The Administrator |
+| 2 | **Memory Lane** | Information | Surges run through the buses that join the platforms. Get off before they arrive. | The Savant |
+| 3 | **The White Room** | Intelligence | It aims where you will be. Mislead it, then change direction. Its attacks hurt machines too. | The Oracle |
+
+The look is low-poly and almost liminal, like a game from the 90s: big plain shapes, few sides, fog and empty scale. Coral means danger and nothing else.
+
+### Settled
+
+- **Movement:** you always run. There is no walk and no zoom. Hover has its own key, which you can hold or toggle.
+- **No grapple.** On foot, climbs last long enough to reach a high ledge and air dashes come back quickly.
+- **Walls can be climbed and jumped off.** Machines cannot be kicked. This is an experiment to playtest.
+- **Class and weapon are separate.** Glitch is the only class so far. You carry one gun for the whole run: the Carbine, Shotgun, Bow or Blaster.
+- **Groups overlap** and come from several sides. Upgrades wait until a wave ends.
+- **Small machines matter.** They leave scrap that heals, and an Agent's guards have to fall before it can.
+- **Two kinds of growth.** Each level gives one of three upgrades, up to level 30. Levels 6, 12, 18 and 24 also give an evolution point, for four paths of three tiers. The [progression guide](docs/progression.md) holds the rules.
+- **Builds come together.** Upgrades you own come up more often. Until a build has four upgrades, each ordinary offer has a Weapon or Exploit card.
+- **Later is harder.** The first Space is short, with a weaker Agent and a smaller crowd. Later Spaces build from there.
+
+### Agents
+
+- **They make an entrance.** An Agent drops in after the third wave, and wears a crown wherever it appears.
+- **The first two call for help once.** At half health nothing hurts them until their guards fall. Then they are stunned and open. Below half health, each of their attacks has one more step.
+- **The Oracle has four phases.** Each adds an attack, and one hit never skips a phase.
+- **Their attacks and bodies are working designs.** Section 6 leaves both open.
+
+| Agent (working design) | Attack | How to answer it |
+| --- | --- | --- |
+| **The Administrator** | SWEEP: a low bar, then a high one | Jump, then slide |
+| | GRID: half the squares around you, then the other half | Step to a clear square, then back |
+| | FAN: three fans of bolts | Sidestep half a gap |
+| | SLAM: a ring along the floor, up close | Jump |
+| | LOCKDOWN: fences close around you, then the middle goes off | Sprint out or stand in a corner |
+| **The Savant** | REPLAY: strikes along the way you came | Keep moving and do not double back |
+| | ADDRESS: a chessboard of cells in two halves | Step across, then back |
+| | BROADCAST: a low line of bolts, then a high one | Jump, then stay low |
+| | LINK: fences between two points, through you | Step off the line |
+| | OVERLOAD: a blast below it, then a ring | Back off, then jump |
+| **The Oracle** | FORECAST: a chain of strikes where you will be | Keep changing direction |
+| | LAYERS: bolts at two heights | Jump the low, slide under the high |
+| | SWEEP: a low bar, then a high one from behind | Jump, then slide |
+| | OUTCOMES, from phase 2: marks on every way out but one | Go to the empty spot |
+| | GAZE, from phase 3: a wall of light runs ahead of you | Turn back |
+| | CONVERGE, in phase 4: OUTCOMES, then LAYERS | Both in turn |
+
+Below half health, the Administrator and the Savant add a step to each attack.
+
+### Contracts
+
+After each Agent, choose one of two contracts for the next Space. Both lead to the same place and the same Agent. The first leans your next choices towards one kind of upgrade. The hard one brings a tougher Agent and bigger groups, and pays an Epic or better upgrade. This gives each run a route without the cost of building extra levels.
+
+### Narration
+
+The voice belongs to the Oracle, as section 10 says. No lines are written yet. [narrator.gd](godot/run/narrator.gd) lists the moments that can have one, and shows any line added there. Until then the game stays silent and its setting is hidden.
+
+### Co-op
+
+Up to four players, one of them hosting. Offline play never needs a connection.
+
+- **Growth:** experience is shared and each player builds their own. The fight waits for everyone's choice, and contracts go to a vote.
+- **Revives:** no lives and no timer. Stand next to someone who is down. The run ends when nobody is standing.
+- **Difficulty:** more health on machines, a bigger crowd and more attacks at once. The attacks themselves stay the same.
+- **Dodging:** your own game decides whether you were hit, so a dodge on your screen counts.
+- **Records:** co-op earns unlocks. Records and Clearance Tiers stay solo.
+
+### Between runs
+
+Death ends the run. You keep new **options**, never permanent power. Feats unlock weapons and upgrades, and [unlocks.gd](godot/run/unlocks.gd) lists them. Clearing a run opens the next Clearance Tier. Every run has a seed that plays it again. Best times and ranks are saved.
+
+### Design rules
+
+1. **Movement is the best defence and the best offence.** If standing still or floating safely wins, fix that first.
+2. **Every attack can be read and dodged.** No attack requires one specific trick to survive.
+3. **Harder means smarter enemies.** Change timing, attacks and combinations before adding health.
+4. **Show, do not tell.** Rewards and Agents are visible up front. If a mechanic needs a sentence during a fight, change the mechanic.
+5. **No filler.** No exit hunts, stragglers, currencies or stationary cores to break.
+
+### Dropped
+
+- Loitering, Trespass, Breaking In, Resisting and Eviction, their nine Agents and the Landlord. Git history keeps them.
+- The ten-wave run. There is one way to play, so there is no run to choose.
+- Three Agents at once, picked in any order, with survivors learning new attacks. The best plan was to ignore everything else, and it took reading to follow.
+- The grapple, and the Traversal Trial that was built around it.
+- Surges, patrols, last stands, special grapple points and the Momentum meter. They made the loop harder to follow.
+- Automatic hover, zoom and walking.
+- Upgrade pods, elite ambush terminals and salvage. Choices happen after waves and between Spaces.
+- The Volt Bolter and Breach Driver. The Bow and Blaster fill those roles.
+- The Locator and its homing darts. The Bow took its place, its unlock and the names of its evolutions.
+
+### Open questions
+
+- **Are 29 upgrades and four evolution points the right number?** Playtests will show whether builds come together too slowly or get lost in the noise.
+- **Should co-op clears open Clearance Tiers?** They do not for now.
+- **How long should an air dash rest?** 1.1 seconds for now. Too short and dashing wins again. Too long and it feels stuck.
+- **Does the vagrant answer back?** The Oracle thinks aloud. The vagrant could stay silent or reply.
+- **Names.** The Agents, upgrades and evolutions have working names. Keep them for now and revisit them during playtests.
 
 ---
 

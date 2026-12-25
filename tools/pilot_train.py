@@ -30,7 +30,7 @@ GODOT = os.environ.get('GODOT') or 'godot'
 WORKERS = int(os.environ.get('TRIAL_WORKERS', 0)) or max(1, min(12, (os.cpu_count() or 4) * 3 // 4))
 # What each pilot has to do without. Each trains for its own rules, so a ban
 # shows what the move is worth to someone who has learned to play without it.
-ARMS = {'everything': 'none', 'no air dash': 'air_dash', 'no strikes': 'strike'}
+ARMS = {'everything': 'none', 'no air dash': 'air_dash'}
 SPACES = [1, 2, 3]
 # Losing a full health bar costs as much as one round.
 HEALTH_BAR = 100.0
@@ -215,32 +215,28 @@ def test(folder, args):
 
 def report(results, tier):
     print(f'Tier {tier}, {len(results["everything"])} unseen fights each, on the same seeds')
-    print(f'{"":20} score rounds damage  died | per minute: air dash strike climb swing | hover  range')
+    print(f'{"":20} score rounds damage  died | per minute: air dash climb | hover  range')
     for name, rows in results.items():
         minutes = sum(row['seconds'] for row in rows) / 60
-        rate = {key: sum(row[key] for row in rows) / minutes for key in ('air_dashes', 'strikes', 'climbs', 'swings')}
+        rate = {key: sum(row[key] for row in rows) / minutes for key in ('air_dashes', 'climbs')}
         print(f'{name:20} {mean(rows):5.2f}  {mean(rows, "rounds"):5.2f} {mean(rows, "damage"):6.1f}  {mean(rows, "died"):4.0%} |'
-              f'             {rate["air_dashes"]:8.1f} {rate["strikes"]:6.1f} {rate["climbs"]:5.1f} {rate["swings"]:5.1f} |'
+              f'             {rate["air_dashes"]:8.1f} {rate["climbs"]:5.1f} |'
               f' {mean(rows, "hover"):5.0%} {mean(rows, "nearest"):5.0f} m')
     full = results['everything']
     margin = MARGIN * mean(full)
     needs = {}
-    for name in ('no air dash', 'no strikes', 'dash taken away', 'untrained'):
+    for name in ('no air dash', 'dash taken away', 'untrained'):
         middle, low, high = gap(full, results[name])
         needs[name] = 'needed' if low > margin else 'spare' if high < margin else 'unclear'
         print(f'everything beats {name:20} by {middle:+.2f}  (95% {low:+.2f} to {high:+.2f})   {needs[name]}')
-    dash, moves = needs['no air dash'], needs['no strikes']
+    dash = needs['no air dash']
     print(f'A gap under {margin:.2f} is too small to matter.')
-    if 'unclear' in (dash, moves):
+    if dash == 'unclear':
         print('VERDICT  Not settled. Run more fights.')
-    elif dash == 'needed' and moves == 'spare':
-        print('VERDICT  The air dash still dominates: it is needed, and strikes are not.')
     elif dash == 'needed':
-        print('VERDICT  Both matter. Compare the two gaps for which matters more.')
-    elif moves == 'needed':
-        print('VERDICT  Strikes dominate: they are needed, and the air dash is not.')
+        print('VERDICT  The air dash is needed.')
     else:
-        print('VERDICT  This pilot can do without either.')
+        print('VERDICT  This pilot can do without the air dash.')
 
 
 def check(args):

@@ -112,7 +112,7 @@ func _input(event: InputEvent) -> void:
 	if menu and menu.visible and event.keycode in [KEY_ESCAPE, KEY_F9]:
 		_back()
 		get_viewport().set_input_as_handled()
-	elif event.keycode == KEY_F9 and play.is_inside_tree() and play.home.visible and not play.home.choosing_mode:
+	elif event.keycode == KEY_F9 and play.is_inside_tree() and play.home.visible and not play.home.choosing_run:
 		open()
 		get_viewport().set_input_as_handled()
 

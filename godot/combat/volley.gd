@@ -133,6 +133,11 @@ func tick(dt: float, players: Array[Walker] = []) -> void:
 				var head := walker.global_position + Vector3.UP * (1.05 if walker.low else PLAYER_HIGH_HEAD)
 				var pair := Geometry3D.get_closest_points_between_segments(from, to, foot, head)
 				var gap := pair[0].distance_to(pair[1]) - bolt.radius - PLAYER_RADIUS
+				if gap <= 0.0 and walker.phasing > 0.0:
+					# It goes straight through, which is as close as a dodge gets.
+					if (((foot + head) * 0.5) - to).dot(bolt.velocity) <= 0.0 and (((foot + head) * 0.5) - from).dot(bolt.velocity) > 0.0:
+						dodged.emit(walker)
+					continue
 				if gap <= 0.0:
 					incoming.emit(walker, bolt.damage)
 					bolt.ttl = 0.0

@@ -2,7 +2,7 @@ extends SceneTree
 
 # Short fights for a trained pilot, one JSON line each. tools/pilot_train.py
 # starts this. Every fight is scored the same way whatever the pilot may do.
-# Usage: pilot_trial.gd -- fight '{"distance":12}' air_dash,strike 90 0 Expert 1:101 2:102
+# Usage: pilot_trial.gd -- fight '{"distance":12}' air_dash,exploit 90 0 Expert 1:101 2:102
 # The arguments are the style, banned moves or none, seconds, Clearance Tier, skill
 # profile, and a Space and seed for each fight.
 # Or keep going, one fight for each JSON line sent to it, until the input closes:
@@ -13,11 +13,10 @@ const Practice = preload("res://practice.gd")
 const BareGame = preload("res://tools/bare_game.gd")
 const Run = preload("res://tools/pilot_run.gd")
 const Style = preload("res://tools/pilot_style.gd")
-const Build = preload("res://run/build.gd")
+const PilotBuild = preload("res://tools/pilot_build.gd")
+const Levels = preload("res://run/levels.gd")
 const Hunt = preload("res://combat/hunt.gd")
 const DT := 1.0 / Run.HZ
-# Upgrades found in each Space already behind the player.
-const PIECES := 5
 
 var game: Practice
 var attempt: Run
@@ -62,9 +61,6 @@ func begin() -> void:
 	if not choose(JSON.parse_string(args[at]), args[at + 1], int(args[at + 3])):
 		return
 	if saving:
-		# Playback uses the normal bracket, so it cannot repeat this one.
-		if banned.has("strike"):
-			return fail("A run without strikes cannot be replayed")
 		attempt = Run.new()
 		attempt.style = Style.new(style, banned)
 		if not attempt.record(args[1], "Experienced", int(args[6]), int(args[4]), tier, true):
@@ -97,7 +93,7 @@ func choose(how: Variant, bans: String, level: int) -> bool:
 	return true
 
 func add_fight(space: int, variation: int, longest: float, profile: String) -> bool:
-	if space < 1 or space > 4 or longest <= 0.0 or profile not in Run.Skill.PROFILES:
+	if space < 1 or space > Practice.Levels.route().size() or longest <= 0.0 or profile not in Run.Skill.PROFILES:
 		return false
 	limit = longest
 	skill = profile
@@ -130,28 +126,24 @@ func next() -> void:
 	if not saving:
 		attempt = Run.new()
 		attempt.style = Style.new(style, banned)
-		attempt.record("", skill, fights[0].y, Hunt.ROUNDS, tier, false)
+		attempt.record("", skill, fights[0].y, Hunt.rounds(), tier, false)
 	attempt.begin(game)
 	seconds = 0.0
 	ready_to_fight = false
-	counts = {"air_dashes": 0, "ground_dashes": 0, "strikes": 0, "climbs": 0, "wall_jumps": 0, "swings": 0}
+	counts = {"air_dashes": 0, "ground_dashes": 0, "climbs": 0, "wall_jumps": 0}
 	climbed = false
 	hovered = 0
 	near = 0.0
 	near_ticks = 0
 	running = true
 
-# Start in a later Space with the upgrades a run would have by then.
+# Start in a later Space at the level a run has by then, with its upgrades and
+# evolutions.
 func skip_ahead(space: int, variation: int) -> void:
 	var run := game.run
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([variation, 5417])
-	for i in PIECES * (space - 1):
-		var pool := Build.Pool.GUN if i % 2 else Build.Pool.BODY
-		var cards := run.build.offer(rng, pool)
-		if not cards.is_empty():
-			run.build.add(cards[rng.randi_range(0, cards.size() - 1)])
-	run._apply()
+	game.wave_spawner.earned = Levels.needed(Levels.target(space - 1))
+	run.experience.set_total(game.wave_spawner.earned)
+	PilotBuild.catch_up(run, variation)
 	run.space = space - 1
 	run.contract = run.draw_contracts()[0]
 	run._next_space()
@@ -178,11 +170,9 @@ func watch() -> void:
 	var p := game.player
 	if p.dash_started:
 		counts["ground_dashes" if p.dash_grounded else "air_dashes"] += 1
-	counts.strikes += int(p.hook.struck != null)
 	counts.climbs += int(p.climbing and not climbed)
 	climbed = p.climbing
 	counts.wall_jumps += int(p.jump_number == p.Jump.WALL)
-	counts.swings += int(p.hook.attached and not p.hook.reeling)
 	hovered += int(p.hovering)
 	if game.run.state == game.run.State.FIGHTING:
 		var closest := INF
@@ -208,9 +198,10 @@ func report(hunt: Hunt, cleared: bool) -> void:
 	var died := attempt.result == Run.LOST
 	var row := {"space": fights[0].x, "seed": fights[0].y, "seconds": snappedf(seconds, 0.01), "died": died,
 			"cleared": cleared, "rounds": snappedf(progress(hunt, cleared), 0.001), "damage": attempt.damage,
-			"kills": attempt.total, "shots": attempt.shots, "hits": attempt.hits,
+			"kills": attempt.total, "shots": attempt.shots, "hits": attempt.hits, "exploits": attempt.exploits,
 			"hover": snappedf(hovered / maxf(1.0, seconds * Run.HZ), 0.001),
-			"nearest": snappedf(near / maxi(1, near_ticks), 0.1), "outcome": attempt.result}
+			"nearest": snappedf(near / maxi(1, near_ticks), 0.1), "outcome": attempt.result,
+			"hurt_by": game.run.hurt_by, "level": game.run.experience.level, "evolutions": game.run.build.tiers}
 	row.merge(counts)
 	var ok := attempt.finish()
 	print("TRIAL ", JSON.stringify(row))

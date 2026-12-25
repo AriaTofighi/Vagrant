@@ -22,10 +22,10 @@ const Enemy = preload("res://combat/enemy.gd")
 const Contract = preload("res://run/contract.gd")
 const Hazards = preload("res://combat/hazards.gd")
 const Weapon = preload("res://combat/weapon.gd")
-const Barrier = preload("res://combat/barrier.gd")
+const Afterimage = preload("res://art/afterimage.gd")
 
 # Raise this whenever a message changes. Both sides have to match.
-const VERSION := 5
+const VERSION := 8
 const PORT := 27641
 const FRAME_STEPS := 6
 const STATE_STEPS := 4
@@ -43,6 +43,8 @@ const RESCUE_COVER := 2.0
 const LAST_BREATH := 0.5
 # A kill that the host has not confirmed after this long did not happen.
 const DOUBT := 1.5
+# No status a guest asks for lasts longer than this.
+const MOST_STATUS := 8.0
 
 signal lobby_changed
 signal closed(reason: String)
@@ -81,13 +83,13 @@ var _heard: Dictionary[int, int] = {}
 var _votes: Dictionary[int, int] = {}
 var _offered: Array = []
 var _all_down := 0.0
+var _images: Dictionary[int, Afterimage] = {}
 # Host: every machine that the others know about. Guests: their copies.
 var _feeds: Dictionary[int, Feed] = {}
 var _marks: Dictionary[int, Array] = {}
 var _dead: Dictionary[int, bool] = {}
 var _events: Array = []
 var _claims: Array = []
-var _walls: Array = []
 var _doubts: Dictionary[int, float] = {}
 # What happened since the last message about this player.
 var _dashed := false
@@ -295,7 +297,6 @@ func _forget_space() -> void:
 	_dead.clear()
 	_events.clear()
 	_claims.clear()
-	_walls.clear()
 	_doubts.clear()
 
 func _add_friend(id: int) -> void:
@@ -315,9 +316,11 @@ func _drop_friend(id: int) -> void:
 	if not friends.has(id):
 		return
 	var model := models[id]
-	model.cable.queue_free()
 	model.queue_free()
 	models.erase(id)
+	if _images.has(id):
+		_images[id].queue_free()
+		_images.erase(id)
 	var body := friends[id]
 	friends.erase(id)
 	# Machines may still be looking at them.
@@ -366,8 +369,12 @@ func tick(dt: float) -> void:
 		if model.held != body.kind:
 			model.equip(body.kind as Weapon.Kind)
 		model.rotation.x = 0.0
+		model.draw = move_toward(model.draw, 1.0, dt / Weapon.BOW_DRAW) if body.drawing else 0.0
+		model.loaded = body.drawing or body.firing <= 0.0
 		model.pose(body, body.yaw, body.aim, dt, body.firing > 0.0)
 		_lay_down(model, body.down())
+		if _images.has(id):
+			_images[id].run_down(dt)
 	_rescue(dt)
 	for id: int in _doubts.keys():
 		_doubts[id] -= dt
@@ -471,10 +478,7 @@ func _check_arrivals() -> void:
 	for id in slots:
 		if _arrived.get(id, 0) != run.space:
 			return
-	if run.space + 1 >= run.SPACES:
-		go_on.rpc(run.space + 1, [])
-		return
-	_offered = run.draw_contracts().map(func(each: Contract) -> Array: return [each.agent, each.salvage, each.hard])
+	_offered = run.draw_contracts().map(func(each: Contract) -> Array: return [each.place, each.agent, each.focus, each.hard])
 	open_contracts.rpc(_offered)
 
 @rpc("authority", "call_local", "reliable")
@@ -484,9 +488,10 @@ func open_contracts(offered: Array) -> void:
 
 static func _contract(data: Array) -> Contract:
 	var each := Contract.new()
-	each.agent = data[0]
-	each.salvage.assign(data[1])
-	each.hard = data[2]
+	each.place = data[0]
+	each.agent = data[1]
+	each.focus = data[2]
+	each.hard = data[3]
 	return each
 
 func vote(index: int) -> void:
@@ -526,7 +531,7 @@ func go_on(space: int, contract: Array) -> void:
 
 func _send_state() -> void:
 	var p: Walker = game.player
-	state.rpc(_steps, StandIn.describe(p, game.cam.aim, game.cam.yaw, game.weapon.kind, false,
+	state.rpc(_steps, StandIn.describe(p, game.cam.aim, game.cam.yaw, game.weapon.kind, game.weapon.drawing,
 		[_dashed, _jumped, _landed], rescue))
 	_dashed = false
 	_jumped = 0
@@ -563,7 +568,32 @@ func gunfire(kind: int, ends: PackedVector3Array) -> void:
 	var gun := clampi(kind, 0, 3) as Weapon.Kind
 	for end in ends:
 		game.rounds.bullets.copy(from, end, gun)
-	game.fx.audio.spatial(["carbine", "shotgun", "locator", "blaster"][gun], from, -13, &"Weapons")
+	game.fx.audio.spatial(["carbine", "shotgun", "bow", "blaster"][gun], from, -13, &"Weapons")
+
+# What a friend's Exploit and copies look like. Their game does the damage, and
+# it arrives as claims like any other hit.
+func show_pulse(at: Vector3, reach: float) -> void:
+	if active:
+		pulse.rpc(at, reach)
+
+@rpc("any_peer", "call_remote", "unreliable", 1)
+func pulse(at: Vector3, reach: float) -> void:
+	if active and game.run and friends.has(multiplayer.get_remote_sender_id()) and at.is_finite():
+		game.run.shock.wave(at, clampf(reach, 0.0, 40.0), 0.35, TINTS[friends[multiplayer.get_remote_sender_id()].slot - 1], 0.45)
+
+func show_copy(seconds: float) -> void:
+	if active:
+		copied.rpc(seconds)
+
+@rpc("any_peer", "call_remote", "unreliable", 1)
+func copied(seconds: float) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not active or not models.has(id):
+		return
+	if not _images.has(id):
+		_images[id] = Afterimage.new()
+		game.add_child(_images[id])
+	_images[id].appear(models[id], clampf(seconds, 0.0, 5.0))
 
 # A machine touched someone else's character, so tell their game.
 func pass_on(body: StandIn, amount: int, source: String) -> void:
@@ -608,10 +638,10 @@ func _note_spawns() -> void:
 		if not _feeds.has(id):
 			_feeds[id] = Feed.new(enemy)
 			_marks[id] = _mark(enemy)
-			_note(["spawn", id, enemy.archetype, enemy.position, enemy.maximum, enemy.cargo, _marks[id]])
+			_note(["spawn", id, enemy.archetype, enemy.position, enemy.maximum, _marks[id]])
 
 func _mark(enemy: Enemy) -> Array:
-	var bits := int(enemy.threat_urgent) | int(enemy.dormant) << 1 | int(enemy.warded) << 2 | int(enemy.enraged) << 3 | int(enemy.guarding) << 4 | int(enemy.cracked > 0.0) << 5
+	var bits := int(enemy.threat_urgent) | int(enemy.dormant) << 1 | int(enemy.warded) << 2 | int(enemy.enraged) << 3 | int(enemy.guarding) << 4 | int(enemy.slow_left > 0.0) << 6 | int(enemy.seized > 0.0) << 7
 	return [enemy.hp, bits, enemy.threat_label, enemy.phase if "phase" in enemy else 0]
 
 func _send_frame() -> void:
@@ -639,21 +669,15 @@ func _send_frame() -> void:
 	sent += out.data_array.size()
 	sending += float(FRAME_STEPS) / Engine.physics_ticks_per_second
 	var hunt = game.wave_spawner
-	var walls: Array = hunt.districts.barriers.map(func(block: Barrier) -> int: return block.hp)
-	if walls != _walls:
-		_walls = walls
-		_note(["walls", walls])
-	frame.rpc(_epoch(), hunt.preparation_left, hunt.watch.angle if hunt.watch else 0.0, hunt.districts.clock(), hunt.status(), _events, out.data_array)
+	frame.rpc(_epoch(), hunt.preparation_left, hunt.districts.clock(), hunt.status(), _events, out.data_array)
 	_events = []
 
 @rpc("authority", "call_remote", "reliable")
-func frame(epoch: int, preparation: float, light: float, clock: float, status: Array, events: Array, poses: PackedByteArray) -> void:
+func frame(epoch: int, preparation: float, clock: float, status: Array, events: Array, poses: PackedByteArray) -> void:
 	if not active or hosting or not game.run or epoch != _epoch():
 		return
 	var hunt = game.wave_spawner
 	hunt.preparation_left = preparation
-	if hunt.watch:
-		hunt.watch.angle = light
 	hunt.districts.set_clock(clock)
 	for event: Array in events:
 		_replay(event)
@@ -681,7 +705,6 @@ func _replay(event: Array) -> void:
 			var enemy: Enemy = game.spawn_copy(event[2], event[3])
 			enemy.maximum = event[4]
 			enemy.hp = event[4]
-			enemy.cargo = event[5]
 			enemy.claimed.connect(_claim_hit.bind(event[1]))
 			hunt.adopt(enemy)
 			if enemy.agent:
@@ -689,7 +712,7 @@ func _replay(event: Array) -> void:
 			var feed := Feed.new(enemy)
 			_feeds[event[1]] = feed
 			enemy.feed = feed
-			_apply_mark(event[1], event[6])
+			_apply_mark(event[1], event[5])
 		"mark": _apply_mark(event[1], event[2])
 		"down":
 			var enemy := _machine(event[1])
@@ -725,11 +748,6 @@ func _replay(event: Array) -> void:
 			var cache = hunt.districts.caches[event[1]]
 			cache.open()
 			hunt.cache_opened.emit(cache)
-		"walls":
-			for i in mini(event[1].size(), hunt.districts.barriers.size()):
-				var block: Barrier = hunt.districts.barriers[i]
-				if event[1][i] <= 0 and block.standing():
-					block.smash(game.fx)
 
 func _apply_mark(id: int, mark: Array) -> void:
 	var enemy := _machine(id)
@@ -747,9 +765,14 @@ func _apply_mark(id: int, mark: Array) -> void:
 	enemy.dormant = bits & 2 != 0
 	enemy.warded = bits & 4 != 0
 	enemy.guarding = bits & 16 != 0
-	if bits & 32 and enemy.cracked <= 0.0:
-		enemy.cracked = Enemy.CRACK_TIME
-		enemy._wear()
+	# Shown for as long as the host says. Its own count is what matters.
+	for status: Array in [[64, "slow_left"], [128, "seized"]]:
+		if bits & status[0]:
+			enemy.set(status[1], maxf(enemy.get(status[1]), 9.0))
+			enemy._wear()
+		elif enemy.get(status[1]) > 0.0 and enemy.get(status[1]) > 3.0:
+			enemy.set(status[1], 0.0)
+			enemy._wear()
 	if bits & 8 and not enemy.enraged:
 		enemy.enraged = true
 		enemy.enraged_changed.emit()
@@ -765,10 +788,6 @@ func _claim_hit(kind: String, amount: float, way: Vector3, id: int) -> void:
 	var enemy := _machine(id)
 	if enemy and enemy.hp <= 0 and not _doubts.has(id):
 		_doubts[id] = DOUBT
-
-func claim_wall(amount: int, block: Barrier) -> void:
-	if guest():
-		_claims.append(["wall", game.wave_spawner.districts.barriers.find(block), amount])
 
 @rpc("any_peer", "call_remote", "reliable")
 func claim(epoch: int, list: Array) -> void:
@@ -791,12 +810,12 @@ func claim(epoch: int, list: Array) -> void:
 				var lethal := enemy.damage(int(each[2]))
 				enemy.claimant = 0
 				enemy.present_hit(false, lethal, game.fx)
-			"wall":
-				var walls: Array = hunt.districts.barriers
-				if each[1] >= 0 and each[1] < walls.size():
-					walls[each[1]].present_hit(false, walls[each[1]].damage(int(each[2])), game.fx)
-			"crack":
+			"slow", "seize":
 				var enemy := _machine(each[1])
-				if enemy and enemy.hp > 0:
-					enemy.crack(clampf(float(each[2]), 0.0, Enemy.CRACK_TIME))
+				if not enemy or enemy.hp <= 0 or not each[3] is Vector3:
+					continue
+				if each[0] == "slow":
+					enemy.slow(clampf(float(each[2]), 0.0, Enemy.MOST_SLOW), clampf(each[3].x, 0.0, MOST_STATUS))
+				else:
+					enemy.seize(clampf(float(each[2]), 0.0, MOST_STATUS))
 			"caught": hunt._send(["SKITTERER"], 3)

@@ -2,7 +2,7 @@ extends RefCounted
 
 const Weapon = preload("res://combat/weapon.gd")
 const Kit = preload("res://art/kit.gd")
-const PATHS := {Weapon.Kind.CARBINE: "Carbine/Magazine", Weapon.Kind.LOCATOR: "Locator/Magazine", Weapon.Kind.BLASTER: "Blaster/Cell"}
+const PATHS := {Weapon.Kind.CARBINE: "Carbine/Magazine", Weapon.Kind.BOW: "Bow/Bundle", Weapon.Kind.BLASTER: "Blaster/Cell"}
 
 var magazine: Node3D
 var _magazines: Dictionary[int, Node3D] = {}
@@ -38,6 +38,7 @@ func sample(elapsed: float, duration: float, kind: Weapon.Kind) -> void:
 	var shotgun := kind == Weapon.Kind.SHOTGUN
 	shell.hide()
 	magazine.transform = Transform3D(Basis.IDENTITY, _rests[_magazines.find_key(magazine)])
+	_magazines[Weapon.Kind.BOW].hide()
 	magazine = _magazines.get(kind, magazine)
 	weight = 0.0
 	hand = 0.0
@@ -57,6 +58,16 @@ func sample(elapsed: float, duration: float, kind: Weapon.Kind) -> void:
 		shell.visible = t < .74
 		grip = shell.position + Vector3(-.052, -.040, .072)
 		hand = smoothstep(0, .17, t) - smoothstep(.75, 1.0, t)
+	elif kind == Weapon.Kind.BOW:
+		# Reach down to the hip, then bring a handful of arrows up to the grip.
+		var t := elapsed / duration
+		cant = -.45 * weight
+		var low := 1.0 - smoothstep(.36, .72, t)
+		magazine.visible = t > .24 and t < .76
+		magazine.position = Vector3(-.16, -.42, .34) * low
+		magazine.rotation.x = -.7 * low
+		grip = magazine.transform * Vector3(-.09, -.16, -.20)
+		hand = smoothstep(.03, .22, t) - smoothstep(.76, .95, t)
 	else:
 		var t := elapsed / duration
 		cant = -.98 * weight

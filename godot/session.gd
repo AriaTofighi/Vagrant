@@ -21,7 +21,9 @@ func _ready() -> void:
 	if Practice.MainMenu.developer_tools():
 		var viewer := PilotViewer.new(play)
 		add_child(viewer)
-		play.home.pilot_requested.connect(viewer.open)
+		play.menu.pilot_requested.connect(func() -> void:
+			play.close_settings()
+			viewer.open())
 		_monitor_recordings()
 	if OS.has_feature("template") and play.home:
 		_look_for_updates()

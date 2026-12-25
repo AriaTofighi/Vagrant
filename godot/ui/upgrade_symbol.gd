@@ -1,18 +1,14 @@
 extends Control
 
-# The picture for one upgrade or piece of salvage, drawn at its final pixel
-# size. Cards show the glyph alone. Small inventory icons keep the hexagon.
+# The picture for one upgrade or evolution path, drawn at its final pixel size. Cards show the glyph alone. Small inventory icons keep the hexagon.
 const Kit = preload("res://art/kit.gd")
 const Build = preload("res://run/build.gd")
 const Glyphs = preload("res://ui/glyphs.gd")
-# Upgrades for the gun in hand share a colour.
-const GUN := Color("7de38d")
 const TINTS := {
-	"Speed": Color("27f5fa"), "Tricks": Color("c08cff"), "Blasts": Color("ff8b3d"),
-	"Shots": Color("fff4d6"), "Shock": Color("6f9dff"),
-	"Carbine": GUN, "Shotgun": GUN, "Locator": GUN, "Blaster": GUN,
+	"Weapon": Color("7de38d"), "Exploit": Color("27f5fa"), "Movement": Color("c08cff"),
+	"Stat": Color("9db7dd"), "Synergy": Color("ff8b3d"), "Passive": Color("6f9dff"),
 }
-const RIMS := {"Common": Color("7288a8"), "Rare": Color("fff4d6"), "Legendary": Color("ffbd31"), "Evolution": Color("7de38d")}
+const RIMS := {"Common": Color("7288a8"), "Rare": Color("fff4d6"), "Epic": Color("d07bff"), "Legendary": Color("ffbd31")}
 const PLATE := Color("0a111e")
 
 var id := ""
@@ -30,7 +26,7 @@ static func tint(kind: String) -> Color:
 	return TINTS[kind]
 
 static func ink(what: String) -> Color:
-	return tint(Build.family(what)) if Build.UPGRADES.has(what) else Kit.GOLD
+	return tint(Build.family(what)) if Build.UPGRADES.has(what) else tint(Build.Evolutions.DATA[what].slot)
 
 func _draw() -> void:
 	var middle := (size * 0.5).round()

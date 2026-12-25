@@ -2,17 +2,18 @@ extends VBoxContainer
 
 # The Co-op page of the main menu. First how to get into a session, then who is
 # in it. The host starts the run.
-const Kit = preload("res://art/kit.gd")
 const Pause = preload("res://ui/pause.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Unlocks = preload("res://run/unlocks.gd")
 const Coop = preload("res://network/coop.gd")
+const ClassChoice = preload("res://ui/class_choice.gd")
 const WebRTCTransport = preload("res://network/webrtc_transport.gd")
 
 signal back
 
 var game
 var coop: Coop
+var starting_class := ClassChoice.new()
 var weapon := OptionButton.new()
 var tier := OptionButton.new()
 var address := LineEdit.new()
@@ -40,6 +41,7 @@ func setup(world) -> void:
 		tier.add_item(Pause.DifficultyProfile.label(level))
 	for picker: OptionButton in [weapon, tier]:
 		picker.fit_to_longest_item = false
+	add_child(starting_class)
 	_field("Starting weapon", weapon)
 	_tier_row = _field("Enemy difficulty", tier)
 	address.placeholder_text = "Code or address"
@@ -60,7 +62,7 @@ func setup(world) -> void:
 	_action(_joining, copy_button, "Copy code", _copy)
 	_action(_joining, leave_button, "Leave    Esc", go_back)
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_note.add_theme_color_override("font_color", Kit.GOLD)
+	_note.add_theme_color_override("font_color", Pause.PAPER)
 	add_child(_note)
 	weapon.item_selected.connect(func(index: int) -> void: game.starting_weapon = index as Weapon.Kind)
 	tier.item_selected.connect(func(index: int) -> void: coop.wanted_tier = index)
@@ -154,6 +156,7 @@ func _copy() -> void:
 
 func _choose() -> void:
 	game.starting_weapon = maxi(0, weapon.selected) as Weapon.Kind
+	game.starting_class = starting_class.class_id
 	coop.wanted_tier = maxi(0, tier.selected)
 
 func refresh() -> void:
@@ -172,7 +175,7 @@ func refresh() -> void:
 	for i in _seats.size():
 		var taken := i < coop.slots.size()
 		_seats[i].text = ("You" if i + 1 == mine else "Player %d" % (i + 1)) if taken else "Open"
-		_seats[i].add_theme_color_override("font_color", Coop.TINTS[i] if taken else Color("66748c"))
+		_seats[i].add_theme_color_override("font_color", Coop.TINTS[i] if taken else Pause.MUTED.darkened(.35))
 	if not inside:
 		return
 	if _waiting:
@@ -200,6 +203,7 @@ func layout(px: Callable) -> void:
 	for row in get_children():
 		if row is HBoxContainer:
 			row.add_theme_constant_override("separation", px.call(16))
+	starting_class.layout(px)
 	for picker: Control in [weapon, tier, address]:
 		picker.custom_minimum_size = Vector2(px.call(310), px.call(50))
 	for button: Button in [host_button, join_button, back_button, start_button, copy_button, leave_button]:

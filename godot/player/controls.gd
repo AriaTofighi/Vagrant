@@ -5,27 +5,28 @@ const Command = preload("res://player/command.gd")
 const DEFAULTS := {
 	"Forward": KEY_W, "Back": KEY_S, "Left": KEY_A, "Right": KEY_D,
 	"Jump": KEY_SPACE, "Dodge": KEY_SHIFT, "Slide": KEY_CTRL,
-	"Hook": -MOUSE_BUTTON_RIGHT, "Hover": KEY_F, "Fire": -MOUSE_BUTTON_LEFT, "Reload": KEY_R,
-	"Previous": KEY_Q, "Carbine": KEY_1, "Shotgun": KEY_2, "Locator": KEY_3, "Blaster": KEY_4,
+	"Exploit 2": -MOUSE_BUTTON_RIGHT, "Hover": KEY_F, "Fire": -MOUSE_BUTTON_LEFT, "Reload": KEY_R, "Exploit": KEY_E,
+	"Previous": KEY_Q, "Carbine": KEY_1, "Shotgun": KEY_2, "Bow": KEY_3, "Blaster": KEY_4,
 	"Cycle up": -MOUSE_BUTTON_WHEEL_UP, "Cycle down": -MOUSE_BUTTON_WHEEL_DOWN,
 	"Build": KEY_TAB, "Reset": KEY_T, "Diagnostics": KEY_F3
 }
-const SLOTS := ["Carbine", "Shotgun", "Locator", "Blaster"]
-const WHEEL_ACTIONS := ["Previous", "Carbine", "Shotgun", "Locator", "Blaster", "Cycle up", "Cycle down",
+const SLOTS := ["Carbine", "Shotgun", "Bow", "Blaster"]
+const WHEEL_ACTIONS := ["Previous", "Carbine", "Shotgun", "Bow", "Blaster", "Cycle up", "Cycle down",
 	"Dodge", "Reload", "Reset", "Diagnostics"]
-const OPTIONS := ["toggle_hook", "toggle_hover", "jump_hover", "auto_hop", "pad_speed", "pad_assist"]
+const OPTIONS := ["toggle_hover", "jump_hover", "auto_hop", "pad_speed", "pad_assist"]
 # The controller layout. Everything a fight needs sits under the fingers that
 # are not on the sticks.
 const PAD := {
 	JOY_BUTTON_A: "Jump", JOY_BUTTON_B: "Slide", JOY_BUTTON_X: "Reload", JOY_BUTTON_Y: "Cycle down",
 	JOY_BUTTON_LEFT_SHOULDER: "Dodge", JOY_BUTTON_RIGHT_SHOULDER: "Hover", JOY_BUTTON_BACK: "Reset", JOY_BUTTON_RIGHT_STICK: "Build",
+	JOY_BUTTON_LEFT_STICK: "Exploit",
 	JOY_BUTTON_DPAD_UP: "Carbine", JOY_BUTTON_DPAD_RIGHT: "Shotgun",
-	JOY_BUTTON_DPAD_DOWN: "Locator", JOY_BUTTON_DPAD_LEFT: "Blaster",
+	JOY_BUTTON_DPAD_DOWN: "Bow", JOY_BUTTON_DPAD_LEFT: "Blaster",
 }
-const PAD_TRIGGERS := {JOY_AXIS_TRIGGER_LEFT: "Hook", JOY_AXIS_TRIGGER_RIGHT: "Fire"}
+const PAD_TRIGGERS := {JOY_AXIS_TRIGGER_LEFT: "Exploit 2", JOY_AXIS_TRIGGER_RIGHT: "Fire"}
 const PAD_NAMES := {
-	"Jump": "A", "Slide": "B", "Reload": "X", "Cycle down": "Y", "Dodge": "LB", "Hover": "RB", "Hook": "LT", "Fire": "RT",
-	"Reset": "Back", "Build": "Right stick", "Carbine": "D-pad up", "Shotgun": "D-pad right", "Locator": "D-pad down", "Blaster": "D-pad left",
+	"Jump": "A", "Slide": "B", "Reload": "X", "Cycle down": "Y", "Dodge": "LB", "Hover": "RB", "Exploit 2": "LT", "Fire": "RT", "Exploit": "Left stick",
+	"Reset": "Back", "Build": "Right stick", "Carbine": "D-pad up", "Shotgun": "D-pad right", "Bow": "D-pad down", "Blaster": "D-pad left",
 }
 # A trigger counts as pressed past the first value and released below the second.
 const TRIGGER_ON := 0.45
@@ -36,7 +37,6 @@ const DEAD_LOOK := 0.12
 const LOOK_RATE := Vector2(290, 190)
 const LOOK_CURVE := 1.9
 var bindings := DEFAULTS.duplicate()
-var toggle_hook := false
 var toggle_hover := false
 # Jump also hovers in midair. The Hover key works either way.
 var jump_hover := true
@@ -50,7 +50,6 @@ var look_stick := Vector2.ZERO
 var _triggers := {}
 var held := {}
 var edges := {}
-var _hook_on := false
 var _hover_on := false
 var _slot := 0
 var _steps := 0
@@ -63,6 +62,12 @@ func restore_bindings(config: ConfigFile) -> void:
 		for action: String in DEFAULTS:
 			if config.has_section_key("keys_v2", action):
 				saved[action] = config.get_value("keys_v2", action)
+		# The Bow took the Locator's place.
+		if not saved.has("Bow") and config.has_section_key("keys_v2", "Locator"):
+			saved["Bow"] = config.get_value("keys_v2", "Locator")
+		# The grapple's button became a second one for the Exploit.
+		if not saved.has("Exploit 2") and config.has_section_key("keys_v2", "Hook"):
+			saved["Exploit 2"] = config.get_value("keys_v2", "Hook")
 		# Hover took over the key that used to aim.
 		if not saved.has("Hover") and config.has_section_key("keys_v2", "Zoom"):
 			saved["Hover"] = config.get_value("keys_v2", "Zoom")
@@ -76,7 +81,7 @@ func restore_bindings(config: ConfigFile) -> void:
 				continue
 			if key == "Slide" and code == KEY_SHIFT:
 				continue
-			var action: String = {"Sprint": "Dodge", "Ground roll": "Dodge", "Dive": "Slide", "Zoom": "Hover"}.get(key, key)
+			var action: String = {"Sprint": "Dodge", "Ground roll": "Dodge", "Dive": "Slide", "Zoom": "Hover", "Hook": "Exploit 2"}.get(key, key)
 			if DEFAULTS.has(action) and (key != "Ground roll" or not saved.has(action)):
 				saved[action] = code
 	# Reserve custom codes before assigning the remaining defaults. A new action
@@ -122,6 +127,9 @@ func event_code(event: InputEvent) -> int:
 func label(action: String) -> String:
 	if action == "Hover" and jump_hover:
 		action = "Jump"
+	# Show the quicker of its two buttons.
+	if action == "Exploit":
+		action = "Exploit 2"
 	return PAD_NAMES[action] if pad and PAD_NAMES.has(action) else key_label(action)
 
 func key_label(action: String) -> String:
@@ -226,7 +234,7 @@ func _press(action: String, hold: bool) -> String:
 		held[action] = true
 	edges[action] = int(edges.get(action, 0)) + 1
 	match action:
-		"Carbine", "Shotgun", "Locator", "Blaster":
+		"Carbine", "Shotgun", "Bow", "Blaster":
 			_slot = SLOTS.find(action) + 1
 			_steps = 0
 		"Previous", "Cycle up": _steps -= 1
@@ -247,12 +255,9 @@ func snapshot() -> Command:
 	cmd.dash_pressed = edges.has("Dodge")
 	cmd.slide_pressed = edges.has("Slide")
 	cmd.slide_held = held.has("Slide")
-	if toggle_hook and int(edges.get("Hook", 0)) % 2 == 1:
-		_hook_on = not _hook_on
+	cmd.exploit = edges.has("Exploit") or edges.has("Exploit 2")
 	if toggle_hover and int(edges.get("Hover", 0)) % 2 == 1:
 		_hover_on = not _hover_on
-	cmd.hook_pressed = edges.has("Hook") and (not toggle_hook or _hook_on)
-	cmd.hook = _hook_on if toggle_hook else held.has("Hook") or cmd.hook_pressed
 	cmd.hover = _hover_on if toggle_hover else held.has("Hover")
 	cmd.hover_pressed = edges.has("Hover") and cmd.hover
 	cmd.sprint = cmd.move.y < 0 and -cmd.move.y >= absf(cmd.move.x)
@@ -266,11 +271,6 @@ func snapshot() -> Command:
 	edges.clear()
 	return cmd
 
-func cancel_hook() -> void:
-	_hook_on = false
-	held.erase("Hook")
-	edges.erase("Hook")
-
 # Ends a toggled hover. A held key is left alone.
 func cancel_hover() -> void:
 	_hover_on = false
@@ -278,7 +278,6 @@ func cancel_hover() -> void:
 func clear() -> void:
 	held.clear()
 	edges.clear()
-	_hook_on = false
 	_hover_on = false
 	_slot = 0
 	_steps = 0

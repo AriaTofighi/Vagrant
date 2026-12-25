@@ -6,7 +6,7 @@ const SAVE := "user://learned-v1.dat"
 # Control, then the word beside it, in the order they come up.
 const MOVES: Array[Array] = [
 	["dash", "Dodge", "Dash"],
-	["swing", "Hook", "Grapple"],
+	["exploit", "Exploit", "Exploit"],
 	["hover", "Hover", "Hover"],
 	["kick", "Jump", "Kick off"],
 	["slide", "Slide", "Slide"],
@@ -27,6 +27,9 @@ var now: Array = []
 var shown := 0.0
 var done := 0.0
 var _rest := GAP
+# The Exploit as it was last step, to notice when the player uses it.
+var _charges := 0
+var _wait := INF
 
 func load_data(from := SAVE) -> void:
 	path = from
@@ -50,11 +53,12 @@ func _learn(id: String) -> void:
 		if file:
 			file.store_var(known, false)
 
-func tick(dt: float, player, build_open: bool, pieces: int) -> void:
+# The run's Exploit is only taught when it is passed in.
+func tick(dt: float, player, build_open: bool, pieces: int, exploit = null) -> void:
+	if exploit and _used(exploit):
+		_learn("exploit")
 	if player.dash_started:
 		_learn("dash")
-	if player.hook.active:
-		_learn("swing")
 	if player.hovering:
 		_learn("hover")
 	if player.jump_number == player.Jump.WALL:
@@ -77,16 +81,25 @@ func tick(dt: float, player, build_open: bool, pieces: int) -> void:
 		if _rest > 0.0:
 			return
 		for move in MOVES:
-			if not known.has(move[0]) and _fits(move[0], player, pieces):
+			if not known.has(move[0]) and _fits(move[0], player, pieces, exploit):
 				now = move
 				break
 		return
 	shown = minf(1.0, shown + dt * 4.0)
 
+# Using a charge takes one away or, if one came back in the same step, starts
+# the wait over. Nothing else does either while a charge is missing.
+func _used(exploit) -> bool:
+	var spent: bool = exploit.charges < exploit.most() and (exploit.charges < _charges
+		or (exploit.charges == _charges and exploit.rest > _wait))
+	_charges = exploit.charges
+	_wait = exploit.rest
+	return spent
+
 # Only bring something up when it can be done.
-func _fits(id: String, player, pieces: int) -> bool:
+func _fits(id: String, player, pieces: int, exploit) -> bool:
 	match id:
-		"swing": return player.hook.has_candidate
+		"exploit": return exploit != null and exploit.charges > 0
 		"kick": return not player.is_on_floor() and player.wall_distance > 0.0
 		"hover", "dive": return not player.is_on_floor()
 		"slide": return player.is_on_floor()

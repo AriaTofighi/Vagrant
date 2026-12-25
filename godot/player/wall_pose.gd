@@ -46,7 +46,7 @@ func _advance_skim(body: Walker, facing: Basis, dt: float, blocked: float) -> vo
 		_along = body.velocity.slide(Vector3.UP).slide(_outward).normalized()
 		skim_limb = 0 if _outward.dot(facing.x) >= 0.0 else 1
 		_skim_age = 0.0
-	elif (body.is_on_floor() or body.hook.deployed or body.mantling or body.diving
+	elif (body.is_on_floor() or body.mantling or body.diving
 			or body.dash_started or body.jump_number != Walker.Jump.NONE or body.wall_distance > 0.0):
 		_skim_age = 1.0
 	_skim_age = minf(1.0, _skim_age + dt)
@@ -86,7 +86,7 @@ func advance(body: Walker, facing: Basis, dt: float, blocked: float, busy: float
 		trail = 0.0
 		compression = 0.0
 		return
-	var interrupted := body.is_on_floor() or body.mantling or body.hook.deployed or body.diving
+	var interrupted := body.is_on_floor() or body.mantling or body.diving
 	if interrupted or body.skim_gain > 0.0:
 		_kick = -1.0
 		contact = false

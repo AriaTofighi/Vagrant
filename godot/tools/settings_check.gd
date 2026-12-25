@@ -60,19 +60,59 @@ func layout() -> void:
 					await settle()
 					measure("%s mode %d tab %d" % [window, mode, tab], window)
 
-# The Dev page only fills in during a run, so lay it out with a build too.
+# Going over the rows must not move the menu, however long a hint is.
+func steady() -> void:
+	var run := game.run
+	for window in SIZES:
+		root.size = window
+		menu.show_dev(run)
+		for tab in menu.tabs.get_tab_count():
+			menu.tabs.current_tab = tab
+			await settle()
+			var longest: PanelContainer
+			var most := 0
+			for line in menu._rows:
+				if line.is_visible_in_tree():
+					menu._describe(line)
+					if menu.hint.get_line_count() > most:
+						most = menu.hint.get_line_count()
+						longest = line
+			menu._describe(null)
+			await settle()
+			var before := menu.column.get_global_rect()
+			menu._describe(longest)
+			await settle()
+			expect(menu.column.get_global_rect() == before, "%s tab %d stays put over a hint of %d lines" % [window, tab, most])
+
+# The Dev page only fills in during a run, so lay it out with one too.
 func dev_page() -> void:
-	var build := Pause.Build.new()
-	expect(Pause.DISPLAY.has_char("−".unicode_at(0)), "the font has a minus sign")
+	menu.select_mode(Pause.PracticeMode.ARENA)
+	game.reset()
+	await settle()
+	var run := game.run
+	# Every kind of damage makes the longest lines.
+	for kind: int in run.Source.NAMES:
+		run.ledger[kind] = 100000.0
+	menu.open(false)
+	expect(Pause.TEXT.has_char("−".unicode_at(0)), "the font has a minus sign")
 	menu.tabs.current_tab = menu.tabs.get_tab_count() - 1
 	for window in SIZES:
 		root.size = window
 		for gun in 4:
-			build.gun = gun as Pause.Weapon.Kind
-			menu.show_dev(build)
+			run.build.gun = gun as Pause.Weapon.Kind
+			menu.show_dev(run)
 			await settle()
 			measure("%s dev page, gun %d" % [window, gun], window)
+	await steady()
 	menu.show_dev(null)
+	menu.open(false)
+	expect(not menu._pilot_row.visible, "the pilot cannot start over a run")
+	menu.open(true)
+	expect(menu._pilot_row.visible, "only from the title")
+	menu.select_mode(Pause.PracticeMode.FREE)
+	game.reset()
+	menu.open(false)
+	await settle()
 
 # The main menu borrows this theme, so a resize has to reach it too.
 func shared_theme() -> void:
@@ -118,7 +158,7 @@ func values() -> void:
 		menu.restore_defaults(tab)
 	var sliders := menu.find_children("*", "HSlider", true, false)
 	var toggles := menu.find_children("*", "CheckButton", true, false)
-	var switches := 17 if Pause.developer_tools() else 16
+	var switches := 17 if Pause.developer_tools() else 15
 	expect(sliders.size() == 18 and toggles.size() == switches, "every setting has a row (%d sliders, %d switches)" % [sliders.size(), toggles.size()])
 	var before := [menu.tune.fov, menu.tune.sensitivity, menu.master, menu.render_scale, menu.motion.steering, menu.vsync, menu.controls.auto_hop, menu.tune.invert]
 	for track: HSlider in sliders:

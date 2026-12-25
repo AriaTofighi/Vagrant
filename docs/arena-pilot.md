@@ -4,13 +4,13 @@ The AI pilot plays a run by itself. It starts only from the developer menu or th
 
 ## Watch in the game
 
-Run **Play Vagrant.cmd** or launch the project from the editor. On the title screen, press **F9** or select **AI Pilot** in the lower right. To show the same tools in an export built from this revision, start the executable with `-- --dev-tools`.
+Run **Play Vagrant.cmd** or launch the project from the editor. On the title screen, press **F9**, or open **Settings → Dev** and select **Open** beside **Watch the pilot play**. To show the same tools in an export built from this revision, start the executable with `-- --dev-tools`.
 
 1. Set **Pilot skill** to **Average**, **Experienced** (default) or **Expert**. Turn on **Imitate my play** to use your [locally trained model](human-runs.md#train-the-imitation-pilot). This switch starts on when the menu finds a model. Turn it off for the standard pilots.
 2. Pick a **Weapon** for the run. The menu defaults to Carbine. Changing or rolling the seed keeps your weapon selection. This applies to both standard and Imitation pilots.
-3. Set **Enemy difficulty** and **Rounds to clear** (1–17). Each Space has four rounds: three waves and an Agent. The Landlord is the last. Enemy difficulty is the arena's Clearance Tier. Tier 0 is Standard. Higher tiers shorten attack warnings, improve enemy tracking and add attacks. The highest tiers also increase enemy health and damage. Every attempt starts with the opening upgrade.
+3. Set **Enemy difficulty** and **Rounds to clear** (1–12). Each Space has four rounds: three waves and an Agent. Enemy difficulty is the arena's Clearance Tier. Tier 0 is Standard. Higher tiers shorten attack warnings, improve enemy tracking and add attacks. The highest tiers also increase enemy health and damage.
 4. Enter a seed or select **Roll**. Keep the same seed and window size to compare profiles. Leave **Save recording** on to keep the attempt.
-5. Select **Watch run**. The pilot chooses its own upgrades, takes normal damage and uses finite ammunition and hover. Pilot runs never change your personal records or practice settings.
+5. Select **Watch run**. The pilot chooses its own upgrades and evolutions, uses its Exploit, takes normal damage and has finite ammunition and hover. Pilot runs never change your personal records or practice settings.
 
 To compare profiles, select an Experienced recording and choose **Use settings**. Change only **Pilot skill** and watch the new run. Compare damage taken, rounds cleared and accuracy for each weapon across several seeds. **Replay** uses the saved inputs. Start a new run to see changes to the AI. Old Reference recordings are available for replay only in the menu.
 
@@ -18,15 +18,13 @@ Press **Space** to pause or resume. **H** toggles the pilot display. **Esc** sto
 
 Select a recording to see the duration, settings, kills, damage taken and accuracy by weapon. **Replay** plays the saved inputs. **Use settings** copies the setup for a new attempt. **Delete** asks for confirmation before removing the recording and its statistics. **Open folder** shows `user://pilot_runs` in the file manager. On Windows this is normally `%APPDATA%\Godot\app_userdata\Vagrant\pilot_runs`.
 
-Recordings contain inputs, so use the same game revision and engine version for playback. Keep the matching `.bin` and `.json` files together. The JSON summary includes shots and hits by weapon, movement and attention state. One shotgun blast counts as one shot. The slingshot category includes the first third of a second after release. A replay mismatch stops playback and identifies the tick.
+Recordings contain inputs, so use the same game revision and engine version for playback. Keep the matching `.bin` and `.json` files together. The JSON summary includes shots and hits by weapon, movement and attention state. One shotgun blast counts as one shot. Recordings made while the game still had the grapple no longer play. A replay mismatch stops playback and identifies the tick.
 
 ## How pilot skill works
 
-With **Imitate my play** on, all three skills share the same model. **Experienced** follows your recorded timing. **Average** holds directions longer and makes slower, less accurate corrections. **Expert** changes direction sooner and corrects aim faster. These differences affect input timing and precision. They do not guarantee an outcome.
+With **Imitate my play** on, all three skills share the model trained on your runs, and differ in reaction time and precision. [Recording your own runs](human-runs.md#train-the-imitation-pilot) explains what it learns.
 
-Imitation chooses movement keys from the camera view, radar, player state and recent observations. It learns which keys you tend to press next and how long you hold them. It can back into walls, start a dash too early, miss a grapple or keep firing through a miss. The mouse controller follows delayed sightings and coarse radar bearings. It has no access to hidden projectile paths, enemy attack timers or automatic route selection.
-
-During a swing, Imitation looks down into the arena and uses the radar's above and below indicators. Recorded grapple holds set the maximum duration. The pilot can release earlier if targets disappear for a few seconds or it goes six seconds without a shot. These rules apply to swings only. Grappling an enemy still uses the normal reel and strike controls.
+Imitation sees the camera view, the radar and its own state. It has no access to hidden projectile paths, enemy attack timers or automatic route selection. It can back into walls, start a dash too early or keep firing through a miss.
 
 ### Standard pilots
 
@@ -37,7 +35,7 @@ During a swing, Imitation looks down into the arena and uses the radar's above a
 | Expert | 12 | 108 ms | 0.68 s |
 | Original AI (Reference) | 12 | 83 ms | 0.85 s |
 
-Higher skill lets the pilot adjust movement keys sooner during a turn, steer more precisely in the air and chain dashes and jumps more quickly after landing. Average attempts fewer grapples and can release the rope late. The pilot can follow the outer terraces and use a directional dash during a swing. All profiles use the same movement physics. The standard planner knows arena geometry, attack timing and projectile velocities, which gives it an advantage over a human player. Reference is available from the command line.
+Higher skill lets the pilot adjust movement keys sooner during a turn, steer more precisely in the air and chain dashes and jumps more quickly after landing. The pilot can follow the outer terraces. All profiles use the same movement physics. The standard planner knows arena geometry, attack timing and projectile velocities, which gives it an advantage over a human player. Reference is available from the command line.
 
 Average, Experienced and Expert have separate settings for reaction time, mouse speed and aim error. At Experienced, the shooter samples visible positions roughly 8–12 times a second and processes each observation about 92–158 ms later under normal conditions. It estimates velocity from consecutive sightings. Losing sight breaks that estimate. Threat markers give a rough bearing. A committed burst can continue briefly after losing a target. Reference reads exact target position and velocity and checks aiming error before firing.
 
@@ -65,7 +63,7 @@ godot --path godot --script res://tools/pilot_demo.gd -- replay "$PWD/build/take
 
 ## Check consistency
 
-Run three independent attempts and play each back headlessly. This checks the outcome, per-second checkpoints and damage total. It writes the inputs, event logs and console output into a new directory. Use `--goal 17` for the long test.
+Run three independent attempts and play each back headlessly. This checks the outcome, per-second checkpoints and damage total. It writes the inputs, event logs and console output into a new directory. Use `--goal 12` for a whole run.
 
 ```sh
 python3 tools/arena_test.py build/first-batch --profile experienced --goal 3 --seeds 5 14 31
@@ -81,7 +79,7 @@ The batch tool accepts verified defeats and stalls. Add `--require-clear` to ret
 
 ## Cut a showcase
 
-Use Python 3, FFmpeg and FFprobe. The first command ranks three alternatives per round and writes the highest-ranked interval from each. Inspect the action and adjust the list to taste. For example, add `--feature sling` to find timed grapple releases. Each pair gives the tick immediately before the first frame and the final included tick. Use even tick boundaries at 60 FPS.
+Use Python 3, FFmpeg and FFprobe. The first command ranks three alternatives per round and writes the highest-ranked interval from each. Inspect the action and adjust the list to taste. For example, add `--feature skim` to find wall skims. Each pair gives the tick immediately before the first frame and the final included tick. Use even tick boundaries at 60 FPS.
 
 ```sh
 python3 tools/arena_highlights.py build/take.csv --seconds 9 --cuts build/cuts.json

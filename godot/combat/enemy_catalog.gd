@@ -9,7 +9,7 @@ const Enemy = preload("res://combat/enemy.gd")
 # drop_time   Seconds its beacon warns before it arrives.
 # flying      Spawns in the air, and its position is its center, not its feet.
 # heavy       Lower-pitched arrival sounds.
-# agent       A mini-boss. It leads its wave and never carries salvage.
+# agent       A mini-boss. It ends its Space.
 # arena_hp    Health in a run, when it differs from the script's.
 # hunt_hp     Health of an Agent in the first Space of a hunt.
 # title       An Agent's name.
@@ -20,26 +20,13 @@ const ENEMIES := {
 	"KESTREL": {"script": preload("res://combat/enemies/kestrel.gd"), "drop_time": 1.45, "flying": true},
 	# A run moves quickly, so its Wardens fall faster than in Free Practice.
 	"WARDEN": {"script": preload("res://combat/enemies/warden.gd"), "drop_time": 1.45, "heavy": true, "arena_hp": 800},
-	"CONSTABLE": {"script": preload("res://combat/enemies/constable.gd"), "drop_time": 2.6, "agent": true, "hunt_hp": 5200,
-		"title": "The Constable"},
-	"WITNESS": {"script": preload("res://combat/enemies/witness.gd"), "drop_time": 2.6, "flying": true, "agent": true,
-		"hunt_hp": 3600, "title": "The Witness"},
-	"TURNKEY": {"script": preload("res://combat/enemies/turnkey.gd"), "drop_time": 2.6, "heavy": true, "agent": true,
-		"hunt_hp": 4800, "title": "The Turnkey"},
-	"RUNNER": {"script": preload("res://combat/enemies/runner.gd"), "drop_time": 2.6, "agent": true, "hunt_hp": 4600,
-		"title": "The Runner"},
-	"INFORMANT": {"script": preload("res://combat/enemies/informant.gd"), "drop_time": 2.6, "flying": true, "agent": true,
-		"hunt_hp": 3200, "title": "The Informant"},
-	"MAGISTRATE": {"script": preload("res://combat/enemies/magistrate.gd"), "drop_time": 2.6, "heavy": true, "agent": true,
-		"hunt_hp": 4600, "title": "The Magistrate"},
-	"BAILIFF": {"script": preload("res://combat/enemies/bailiff.gd"), "drop_time": 2.6, "agent": true, "hunt_hp": 4800,
-		"title": "The Bailiff"},
-	"SURVEYOR": {"script": preload("res://combat/enemies/surveyor.gd"), "drop_time": 2.6, "flying": true, "agent": true,
-		"hunt_hp": 3400, "title": "The Surveyor"},
-	"LOCKSMITH": {"script": preload("res://combat/enemies/locksmith.gd"), "drop_time": 2.6, "heavy": true, "agent": true,
-		"hunt_hp": 4700, "title": "The Locksmith"},
-	"LANDLORD": {"script": preload("res://combat/enemies/landlord.gd"), "drop_time": 2.6, "heavy": true, "agent": true,
-		"hunt_hp": 15000, "title": "The Landlord"},
+	# The Agents, one for each Space.
+	"ADMINISTRATOR": {"script": preload("res://combat/enemies/administrator.gd"), "drop_time": 2.6, "heavy": true, "agent": true,
+		"hunt_hp": 5200, "title": "The Administrator"},
+	"SAVANT": {"script": preload("res://combat/enemies/savant.gd"), "drop_time": 2.6, "heavy": true, "agent": true,
+		"hunt_hp": 5200, "title": "The Savant"},
+	"ORACLE": {"script": preload("res://combat/enemies/oracle.gd"), "drop_time": 2.6, "heavy": true, "agent": true,
+		"hunt_hp": 15000, "title": "The Oracle"},
 }
 
 static func create(id: String) -> Enemy:

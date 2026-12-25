@@ -11,8 +11,18 @@ const Aim = preload("res://tools/pilot_aim.gd")
 const Skill = preload("res://tools/pilot_skill.gd")
 const Style = preload("res://tools/pilot_style.gd")
 const Imitation = preload("res://tools/imitation.gd")
+const PilotBuild = preload("res://tools/pilot_build.gd")
+const Rules = preload("res://spaces/rules.gd")
 const UP := Vector3.UP
 const HZ := 120.0
+# A dash passes through machines and bolts, so one that is about to land is a
+# reason to dash. Seconds ahead, and how close counts as a hit.
+const PHASE_NOTICE := 0.26
+const PHASE_MISS := 1.0
+const PHASE_REACH := 8.0
+const CROWD := 3.0
+# How long before a low bar arrives the pilot jumps.
+const HOP_NOTICE := 0.18
 var game: Practice
 var p: Walker
 var rng := RandomNumberGenerator.new()
@@ -23,12 +33,9 @@ var mouse := Vector2.ZERO
 var turn := Vector2.ZERO
 var heading := Vector3.FORWARD
 var orbit := 1.0
-var next_hook := 300
-var anchor := Vector3.ZERO
-var hook_start := 0
-var launch := 0
-var _swing_boosted := false
 var last_jump := -100
+# Something low is about to arrive.
+var hop := false
 var last_swap := -100
 var last_slide := -400
 var grounded := 0
@@ -53,23 +60,23 @@ var _movement_rng := RandomNumberGenerator.new()
 var _plan_at := 1
 var _keys_at := 1
 var _held_keys := Vector2.ZERO
-var _release_at := -1
-# Set for a trained pilot, which can also strike and rest moves.
+# Set for a trained pilot, which can also rest moves.
 var style: Style
 var imitation: Imitation
-var _marked: Node3D
-var _strike_at := 0
-var _strike_start := -1
-var _next_strike := 0
 var _next_dash := 0
 var _next_ground := 0
 var _float := true
 var _picks := 0
 var _variation := 0
+# Dash now, because something is about to land.
+var _phase := false
+var _exploit_at := -1
+var _evolutions: Array[String] = []
 
 func _init(world: Practice, variation: int, profile := Skill.DEFAULT, how: Style = null) -> void:
 	style = how
 	_variation = variation
+	_evolutions = PilotBuild.plan(variation)
 	game = world
 	p = game.player
 	rng.seed = variation
@@ -78,14 +85,11 @@ func _init(world: Practice, variation: int, profile := Skill.DEFAULT, how: Style
 	if not skill.reference:
 		aim = Aim.new(variation, skill)
 		_movement_rng.seed = hash([variation, 2879])
-		next_hook = roundi(next_hook * skill.hook_interval)
-	if style:
-		next_hook = roundi(next_hook * style.swing_rest)
 
 func spot(e: Enemy) -> Vector3:
 	match e.archetype:
 		"SKITTERER": return e.position + UP * 0.94
-		"STRIDER", "CONSTABLE": return e.position + UP * e.core.position.y
+		"STRIDER": return e.position + UP * e.core.position.y
 		"WARDEN": return e.position + UP * (e as Warden).crown_height
 	return e.position
 
@@ -232,9 +236,21 @@ func choose_route(pos: Vector3, v: Vector3, wanted: Vector3, bolts: Array) -> Ve
 
 func check_danger(pos: Vector3, v: Vector3, radius: float, radial: Vector3, evasive: bool) -> void:
 	var head := p.chest()
+	_phase = false
 	for wave in game.hazards.shockwaves:
 		if wave.active and absf((pos + v * 0.28 - wave.origin).slide(UP).length() - wave.radius - wave.speed * 0.28) < 8:
 			danger = true
+	# Bars near the floor are jumped just before they arrive.
+	var rules = game.wave_spawner.districts
+	hop = rules is Rules and rules.low_threat(p, HOP_NOTICE)
+	for bar in game.hazards.sweeps:
+		if not bar.active:
+			continue
+		for soon: float in [0.0, 0.1, HOP_NOTICE]:
+			var shift: Vector3 = bar.travel * maxf(0.0, bar.age + soon - bar.warning)
+			var at := (pos + v * soon).slide(UP)
+			var near := Geometry3D.get_closest_point_to_segment(at, (bar.from + shift).slide(UP), (bar.to + shift).slide(UP))
+			hop = hop or (bar.age + soon >= bar.warning and near.distance_to(at) < 1.4)
 	var wall := not clear(head, head + v * 0.22)
 	dodge = wall or evasive or (radius > game.arena.ARENA_HALF - 15 and v.dot(radial) > 7)
 	for e in game.enemies:
@@ -245,54 +261,26 @@ func check_danger(pos: Vector3, v: Vector3, radius: float, radial: Vector3, evas
 			danger = true
 			heading = gap.cross(UP).normalized() * orbit
 			dodge = true
-		if gap.length() < 11 and gap.y > -3.0 and e.archetype in ["STRIDER", "SKITTERER", "CONSTABLE"]:
+		if gap.length() < 11 and gap.y > -3.0 and e.archetype in ["STRIDER", "SKITTERER"]:
 			dodge = true
-
-func pick_anchor() -> void:
-	var best := 0.1
-	for at: Vector3 in game.arena.swing_points:
-		var delta := at - p.position
-		var dist := delta.length()
-		if dist < 15 or dist > game.tune.swing_reach - 6 or delta.y < 5:
+			# Come out behind it.
+			var way := gap.slide(UP).normalized()
+			if gap.length() < PHASE_REACH and way != Vector3.ZERO and clear(head, head + way * (gap.length() + 4.0)):
+				_phase = true
+				heading = way
+	for bolt in game.projectiles.bolts:
+		if bolt.ttl <= 0:
 			continue
-		var score := delta.normalized().dot(heading) + delta.y * 0.015 - absf(dist - 38) * 0.012
-		if score > best and clear(game.cam.eye, at):
-			best = score
-			anchor = at
-	if anchor != Vector3.ZERO:
-		hook_start = tick
-	var timing := rng if skill.reference else _movement_rng
-	next_hook = tick + roundi(timing.randi_range(510, 870) * skill.hook_interval * (style.swing_rest if style else 1.0))
+		var from: Vector3 = bolt.position - head
+		var drift: Vector3 = bolt.velocity - v
+		var t := -from.dot(drift) / maxf(0.01, drift.length_squared())
+		if t > 0.0 and t < minf(PHASE_NOTICE, skill.predict_seconds) and (from + drift * t).length() < PHASE_MISS + bolt.radius:
+			_phase = true
+			dodge = true
 
 func keys(direction: Vector3) -> Vector2:
 	var local := direction.rotated(UP, -game.cam.yaw)
 	return Vector2(local.x, local.z).snappedf(0.001).normalized().round().limit_length()
-
-# Grapple into the machine under the bracket, a human moment after it lights up.
-# True while the strike has the controls.
-func strike(cmd: Command) -> bool:
-	var hook := p.hook
-	if _strike_start >= 0:
-		if tick > _strike_start + 1 and not hook.deployed:
-			_strike_start = -1
-			return false
-		cmd.hook = true
-		cmd.move = _held_keys
-		return true
-	if hook.marked != _marked:
-		_marked = hook.marked
-		_strike_at = tick + roundi(_movement_rng.randi_range(14, 24) * skill.reaction)
-	if (not style.allows("strike") or not is_instance_valid(_marked) or tick < maxi(_strike_at, _next_strike)
-			or anchor != Vector3.ZERO or hook.deployed or p.mantling or p.low
-			or p.position.distance_to(_marked.position) > style.strike_reach):
-		return false
-	_strike_start = tick
-	_next_strike = tick + roundi(style.strike_rest * HZ)
-	cmd.hook = true
-	cmd.hook_pressed = true
-	cmd.move = _held_keys
-	held_slide = false
-	return true
 
 func can_dash() -> bool:
 	return p.dash_ready and (not style or (style.allows("air_dash") and tick >= _next_dash))
@@ -304,58 +292,28 @@ func traverse(cmd: Command) -> void:
 	grounded = grounded + 1 if floor_now else 0
 	var v := p.velocity.slide(UP)
 	var above := p.position.y - game.arena.ground_y_at(p.position)
-	var hook := p.hook
-	var want_hook := (not wide or p.position.slide(UP).length() < 40
-			or v.length() < 14 or p.hover_charge < 0.32)
-	if want_hook and tick >= next_hook and not hook.cooling and not hook.deployed and not p.mantling and not p.low and above < 19:
-		pick_anchor()
-	var swing := hook.deployed
-	if swing:
-		anchor = Vector3.ZERO
-		var quality := hook.release_quality if hook.taut else 0.0
-		# Commit to one release after noticing the cue. A late input can
-		# miss the bonus. A dodge can still interrupt the swing.
-		if _release_at < 0 and quality >= 0.92 and p.velocity.y >= 4:
-			_release_at = tick + _movement_rng.randi_range(0, skill.release_delay)
-		cmd.hook = tick - launch < 173 and (_release_at < 0 or tick < _release_at) and not (dodge and hook.taut)
-		# Push through the low part of the arc, saving a second charge for recovery.
-		if (cmd.hook and hook.taut and not floor_now and not _swing_boosted and can_dash()
-				and tick - launch >= 12 + skill.dash_at and _release_at < 0
-				and v.length() < 28 and v.dot(heading) > 2 and p.velocity.y < 4):
-			cmd.dash_pressed = true
-			_swing_boosted = true
-		cmd.slide_held = hook.taut and p.velocity.y < -3
-	elif anchor != Vector3.ZERO:
-		if tick - hook_start > 62:
-			anchor = Vector3.ZERO
-		elif hook.has_candidate and hook.candidate.distance_to(anchor) < 6 and not floor_now:
-			cmd.hook = true
-			cmd.hook_pressed = true
-			launch = tick
-			_swing_boosted = false
-			_release_at = -1
-	var jump := floor_now and (grounded >= skill.jump_at or danger or dodge or anchor != Vector3.ZERO)
+	var jump := floor_now and (grounded >= skill.jump_at or danger or dodge or hop)
 	var dash_window := grounded >= skill.dash_at and grounded < skill.dash_at + 4
-	if floor_now and dash_window and p.ground_dash_cooldown <= 0 and not p.low and tick >= _next_ground:
+	if floor_now and (dash_window or _phase) and p.ground_dash_cooldown <= 0 and not p.low and tick >= _next_ground:
 		cmd.dash_pressed = true
 		if style:
 			_next_ground = tick + roundi(style.ground_rest * HZ)
 		jump = false
-	if not wide and floor_now and tick - last_slide > 370 and not danger and not dodge and anchor == Vector3.ZERO:
+	if not wide and floor_now and tick - last_slide > 370 and not danger and not dodge:
 		if p.dash_grounded and p.dash_time > 0 and grounded >= skill.dash_at + 4:
 			last_slide = tick
 	if floor_now and tick - last_slide < 24 and not danger and not dodge:
 		cmd.slide_held = true
 		jump = false
-	if not floor_now and not swing and not p.mantling:
+	if not floor_now and not p.mantling:
 		if p.climbing or (p.wall_distance > 0 and p.climb_left > 0 and heading.dot(p.kick_normal) < -0.5):
 			pass
 		elif (p.wall_distance > 0 or p.is_on_wall()) and tick - last_jump > 20:
 			jump = true
-		elif can_dash() and not cmd.hook and (skill.reference or p.dash_time <= 0) \
+		elif can_dash() and (skill.reference or p.dash_time <= 0) \
 				and (dodge or (v.length() < (style.dash_below if style else 18.0) and tick - last_jump > 20)):
 			cmd.dash_pressed = true
-		elif not cmd.hook and anchor == Vector3.ZERO:
+		else:
 			var dive := (not wide and tick - last_slide > 580 and above > 4
 					and p.velocity.y < -1 and pressure <= 2 and p.health > 50)
 			if (dive and not danger) or p.diving:
@@ -371,7 +329,7 @@ func traverse(cmd: Command) -> void:
 				cmd.hover_pressed = cmd.hover and not p.hovering
 	cmd.slide_pressed = cmd.slide_held and not held_slide
 	held_slide = cmd.slide_held
-	cmd.jump = jump and not cmd.hook and not cmd.dash_pressed and not p.low
+	cmd.jump = jump and not cmd.dash_pressed and not p.low
 	if cmd.jump:
 		last_jump = tick
 	cmd.jump_held = tick - last_jump < 22
@@ -379,14 +337,14 @@ func traverse(cmd: Command) -> void:
 	# gets a fresh direction, even if the pilot has just changed keys.
 	if tick >= _keys_at or cmd.dash_pressed:
 		var steer_dir := heading
-		if not floor_now and not cmd.dash_pressed and not swing and v.length() > 12:
+		if not floor_now and not cmd.dash_pressed and v.length() > 12:
 			steer_dir = (heading * (28 if wide else 25) - v * skill.air_correction).normalized()
 		_held_keys = keys(steer_dir)
 		_keys_at = tick + skill.key_ticks
 	cmd.move = _held_keys
 	cmd.sprint = cmd.move.y < 0.0
 
-# Original aiming for the reference pilot and grapple alignment.
+# Original aiming for the reference pilot.
 func look(at: Vector3, relative: Vector3, tracking: bool) -> float:
 	var cam := game.cam
 	var delta := at - cam.global_position
@@ -455,6 +413,7 @@ func act() -> Command:
 		visible = imitation.visible
 		mouse = -turn / (HZ * deg_to_rad(game.tune.sensitivity))
 		game.cam.look(mouse, game.tune)
+		_let_go(cmd)
 		cmd.fire_pressed = cmd.fire and not trigger
 		trigger = cmd.fire
 		return cmd
@@ -465,21 +424,15 @@ func act() -> Command:
 		_plan_at = tick + skill.plan_ticks
 		if not skill.reference:
 			_plan_at += _movement_rng.randi_range(-2, 2)
-	if not style:
-		traverse(cmd)
-	elif not strike(cmd):
-		traverse(cmd)
+	traverse(cmd)
+	_use_exploit(cmd)
 	if style:
 		_enforce(cmd)
 	var w := game.weapon
 	var shotgun := w.kind == Weapon.Kind.SHOTGUN
 	if aim:
 		aim.attend(tick, p, pressure, danger or dodge)
-	if anchor != Vector3.ZERO:
-		if aim:
-			aim.interrupt(tick)
-		look(anchor, -p.velocity, true)
-	elif aim:
+	if aim:
 		if tick >= aim.next_sample:
 			_observe()
 		turn = aim.drive(tick, game.cam, w, cmd, turn, _search())
@@ -511,31 +464,59 @@ func act() -> Command:
 		cmd.weapon_slot = 2
 	if shotgun and w.ammo == 0:
 		cmd.fire = false
+	_let_go(cmd)
 	cmd.fire_pressed = cmd.fire and not trigger
 	trigger = cmd.fire
 	return cmd
 
-# A ban holds whatever the pilot wanted. A strike ban also switches the bracket
-# off, because any hook near a machine can take it. See pilot_run.gd.
+# A held trigger never looses an arrow, so release a Bow as soon as it is full.
+func _let_go(cmd: Command) -> void:
+	if game.weapon.kind == Weapon.Kind.BOW and game.weapon.fully_drawn():
+		cmd.fire = false
+
+# Notice the crowd, then press after a human moment if it is still there.
+func _use_exploit(cmd: Command) -> void:
+	if (not PilotBuild.exploit_ready(game)
+			or not PilotBuild.exploit_pays(game, style.exploit_crowd if style else CROWD)):
+		_exploit_at = -1
+	elif _exploit_at < 0:
+		_exploit_at = tick + (0 if skill.reference else roundi(_movement_rng.randi_range(12, 24) * skill.reaction))
+	elif tick >= _exploit_at:
+		cmd.exploit = true
+		_exploit_at = -1
+
+# A ban holds whatever the pilot wanted.
 func _enforce(cmd: Command) -> void:
 	if cmd.dash_pressed and not p.is_on_floor():
 		if style.allows("air_dash"):
 			_next_dash = tick + roundi(style.dash_rest * HZ)
 		else:
 			cmd.dash_pressed = false
+	if not style.allows("exploit"):
+		cmd.exploit = false
 
 # Pause before choosing. Imitation uses the player's recorded preferences.
 func choose() -> Command:
 	var cmd := Command.new()
 	mouse = Vector2.ZERO
 	reading += 1
-	var cards: int = maxi(game.run.offer.size(), game.run.contracts.size())
-	if style and reading > 30 and cards > 0:
+	var run := game.run
+	# The same order the run reads a choice in.
+	var evolving := run.contracts.is_empty() and run.evolving
+	var cards: int = PilotBuild.Build.Evolutions.SLOTS.size() if evolving else maxi(run.offer.size(), run.contracts.size())
+	if evolving and not imitation:
+		if reading > (30 if style else 150):
+			# Spend by the pilot's own plan. With no room left, keep the points.
+			cmd.choice = PilotBuild.Build.Evolutions.SLOTS.find(PilotBuild.next(run.build, _evolutions)) + 1
+			if cmd.choice == 0:
+				cmd.choice = cards + 1
+			reading = 0
+	elif style and reading > 30 and cards > 0:
 		# The same run deals every style the same first picks.
 		_picks += 1
 		cmd.choice = 1 + absi(hash([_variation, 8111, _picks])) % cards
 		reading = 0
 	elif reading > 150 and cards > 0:
-		cmd.choice = imitation.choice(game.run) if imitation else rng.randi_range(1, cards)
+		cmd.choice = imitation.choice(run) if imitation else rng.randi_range(1, cards)
 		reading = 0
 	return cmd

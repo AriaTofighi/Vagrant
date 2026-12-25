@@ -40,7 +40,7 @@ var lunge_dir := Vector3.FORWARD
 var lunge_dist := 0.0
 var lunge_locked := false
 var airborne_lunge := false
-# Larger relatives such as The Constable override these.
+# A larger relative can override these.
 var lunge_speed := LUNGE_SPEED
 var lunge_damage := LUNGE_DAMAGE
 var lunge_range := LUNGE_RANGE
@@ -78,7 +78,7 @@ func _build() -> void:
 	# Chest and back cores both poke 6.5 cm out of the torso.
 	for side: float in [-1.0, 1.0]:
 		Kit.hull(core, Vector3(0, 0, side * CORE_OFFSET), CORE_HALF)
-	_rig = EnemyRig.new(EnemyRig.model(archetype, EnemyRig.STRIDER), shell)
+	_rig = EnemyRig.new(EnemyRig.STRIDER, shell)
 	if _rig.armor:
 		_flash_parts.append(_rig.armor)
 	if _rig.core:

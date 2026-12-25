@@ -9,9 +9,9 @@ from pathlib import Path
 
 from human_runs import read_run
 
-WEAPONS = ("Carbine", "Shotgun", "Locator", "Blaster")
+WEAPONS = ("Carbine", "Shotgun", "Bow", "Blaster")
 MOVES = [(x, z) for z in (-1, 0, 1) for x in (-1, 0, 1)]
-BUTTONS = ("fire", "hover", "jump", "dash_pressed", "hook_pressed", "slide_held", "reload_pressed")
+BUTTONS = ("fire", "hover", "jump", "dash_pressed", "hook_pressed", "slide_held", "reload_pressed", "exploit")
 HISTORY = 3
 STRIDE = 8
 HZ = 120
@@ -161,7 +161,8 @@ class Examples:
             if (row["hz"], row["stride"]) != (HZ, STRIDE) or row["weapon"] not in WEAPONS:
                 raise ValueError("incompatible timing or loadout")
             self.columns = {name: i for i, name in enumerate(row["columns"])}
-            self.masks = {name: 1 << row["buttons"].index(name)
+            # Runs recorded before the Exploit never pressed it.
+            self.masks = {name: 1 << row["buttons"].index(name) if name in row["buttons"] or name != "exploit" else 0
                           for name in (*BUTTONS, "jump_hover", "jump_held", "hook", "fire_pressed")}
             return
         if kind != "frame":

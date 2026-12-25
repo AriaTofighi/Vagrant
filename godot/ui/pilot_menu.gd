@@ -33,10 +33,10 @@ var _pending_delete := ""
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	color = Color("080f1df2")
+	color = Color(Pause.SHADE, .95)
 	theme = Theme.new()
 	theme.default_font = Pause.TEXT
-	theme.set_color("font_color", "Label", Kit.WHITE)
+	theme.set_color("font_color", "Label", Pause.PAPER)
 	var center := CenterContainer.new()
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -68,10 +68,10 @@ func _ready() -> void:
 	_tier.tooltip_text = "Sets the arena's Clearance Tier. Pilot skill stays the same."
 	_select_setup(Run.Imitation.PROFILE if Run.Imitation.available() else Run.Skill.DEFAULT, 0)
 	_goal.min_value = 1
-	_goal.max_value = Run.Practice.Hunt.ROUNDS
+	_goal.max_value = Run.Practice.Hunt.rounds()
 	_goal.value = 4
 	_field(setup, "Rounds to clear", _goal)
-	_goal.tooltip_text = "Each Space has three waves and an Agent. The Landlord is round 17."
+	_goal.tooltip_text = "Each Space has three waves and an Agent, so a whole run is 12 rounds."
 	var seeds := HBoxContainer.new()
 	# Recorded Solo seeds use the full unsigned 32-bit range.
 	_seed.max_value = 4294967295
@@ -92,7 +92,7 @@ func _ready() -> void:
 	_list.add_theme_stylebox_override("panel", _box(Pause.PANEL))
 	_list.add_theme_stylebox_override("selected", _box(Pause.RAISED))
 	_list.add_theme_stylebox_override("selected_focus", _box(Pause.RAISED))
-	_list.add_theme_color_override("font_selected_color", Kit.GOLD)
+	_list.add_theme_color_override("font_selected_color", Pause.PAPER)
 	_list.size_flags_vertical = SIZE_EXPAND_FILL
 	_list.item_selected.connect(_select)
 	_list.item_activated.connect(func(index: int) -> void:
@@ -106,7 +106,7 @@ func _ready() -> void:
 	_copy = _button(actions, "Use settings", _use_settings)
 	_delete = _button(actions, "Delete", _ask_delete)
 	_delete.add_theme_color_override("font_color", Kit.CORAL.lightened(0.28))
-	_feedback.add_theme_color_override("font_color", Kit.GOLD)
+	_feedback.add_theme_color_override("font_color", Pause.PAPER)
 	_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_panel.add_child(_feedback)
 	add_child(_confirm)
@@ -169,17 +169,16 @@ func _button(parent: Control, words: String, action: Callable, primary := false)
 	var button := Button.new()
 	button.text = words.to_upper()
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	button.add_theme_font_override("font", Pause.DISPLAY)
 	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
-		var tint := Kit.GOLD if primary else Pause.RAISED
+		var tint := Pause.PAPER if primary else Pause.RAISED
 		if state == "disabled":
 			tint = Pause.PANEL
 		elif state != "normal":
 			tint = tint.lightened(0.18)
 		button.add_theme_stylebox_override(state, _box(tint))
 		if primary:
-			button.add_theme_color_override("font_" + ("" if state == "normal" else state + "_") + "color", Kit.INK)
-	button.add_theme_color_override("font_focus_color", Kit.INK if primary else Kit.WHITE)
+			button.add_theme_color_override("font_" + ("" if state == "normal" else state + "_") + "color", Pause.BLACK)
+	button.add_theme_color_override("font_focus_color", Pause.BLACK if primary else Pause.PAPER)
 	button.pressed.connect(action)
 	parent.add_child(button)
 	return button

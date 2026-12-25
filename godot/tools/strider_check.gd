@@ -37,10 +37,8 @@ func begin() -> void:
 	strider = Strider.new()
 	game.add_child(strider)
 	director.enemies = [strider]
-	var offset := game.course.combat_offset
-	var bounds := AABB(offset + Vector3(-Course.ARENA_WIDTH / 2, 0, Course.ARENA_FRONT - Course.ARENA_DEPTH),
-		Vector3(Course.ARENA_WIDTH, 32, Course.ARENA_DEPTH))
-	strider.spawn(offset + Vector3(-10, 0.01, -86), DifficultyProfile.for_tier(0), director, hazards,
+	var bounds := game.course.combat_arena_bounds()
+	strider.spawn(Course.FIGHT + Vector3(-10, 0.01, 9), DifficultyProfile.for_tier(0), director, hazards,
 		bounds, game.course.chase_obstacles)
 	strider.incoming.connect(func(_victim: Object, amount: int) -> void: hits.append(amount))
 	hazards.incoming.connect(func(_victim: Object, amount: int) -> void: hits.append(amount))
@@ -86,8 +84,7 @@ func flat_distance() -> float:
 
 func check_chase() -> void:
 	print("chase")
-	var offset := game.course.combat_offset
-	restart(0, offset + Vector3(-10, 0, -60))
+	restart(0, Course.FIGHT + Vector3(-10, 0, 35))
 	var before := flat_distance()
 	var chased := true
 	for i in 72:
@@ -178,11 +175,10 @@ func check_zones() -> void:
 
 func check_leap(tier: int, should_leap: bool) -> void:
 	print("cover leap (Tier %d)" % tier)
-	var offset := game.course.combat_offset
 	var perch := Vector3.ZERO
 	for obstacle in game.course.chase_obstacles:
 		var center := obstacle.get_center()
-		if Vector2(center.x - offset.x + 24, center.z - offset.z + 71).length() < 0.5:
+		if Vector2(center.x - Course.FIGHT.x + 24, center.z - Course.FIGHT.z - 24).length() < 0.5:
 			perch = center
 	expect(perch != Vector3.ZERO, "found the west mid cover block")
 	var top := Kit.ray(strider.get_world_3d().direct_space_state, perch + Vector3.UP * 10, perch + Vector3.DOWN * 2, 1)

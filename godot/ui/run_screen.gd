@@ -18,6 +18,8 @@ const QUIET := Color("8794a8")
 const PORTRAITS := "res://art/portraits/%s.png"
 const CARD := Vector2(346, 452)
 const CONTRACT := Vector2(400, 520)
+const BRANCH := Vector2(318, 540)
+const STAT_WORDS := {"Weapon": "Weapon Mod", "Exploit": "Exploit Mod", "Movement": "Movement Mod", "Stat": "Stat Upgrade", "Synergy": "Synergy Mod"}
 # Cards rise into place one after another, and the selected one stands proud.
 const DEAL_GAP := 0.07
 const DEAL_TIME := 0.24
@@ -50,6 +52,8 @@ class Pips extends Control:
 class Face extends Control:
 	var tint := Color.WHITE
 	var unit := 1.0
+	# Rarity, along the top edge. Common cards have none.
+	var rim := Color.TRANSPARENT
 	var lit := 0.0:
 		set(value):
 			if lit != value:
@@ -61,16 +65,45 @@ class Face extends Control:
 		var shape := PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0),
 			Vector2(size.x, size.y - cut), Vector2(size.x - cut, size.y), Vector2(0, size.y)])
 		draw_colored_polygon(shape, Color("151e2d").lerp(Color("202e42"), lit))
+		if rim.a > 0.0:
+			draw_rect(Rect2(0, 0, size.x, maxf(2.0, roundf(5 * unit))), rim)
 		if lit > 0.0:
 			shape.append(shape[0])
 			draw_polyline(shape, Color(tint, lit), maxf(1.0, roundf(2 * unit)), true)
 
+# The spine of one evolution path: a node per tier, joined as far as it goes.
+class Spine extends Control:
+	var owned := 0
+	var rows: Array[Control] = []
+	var tint := Color.WHITE
+	var unit := 1.0
+
+	func _draw() -> void:
+		var x := roundf(size.x * 0.5)
+		var last := Vector2.ZERO
+		for i in rows.size():
+			var at := Vector2(x, roundf(rows[i].global_position.y - global_position.y + 13 * unit))
+			var ink := tint if i < owned else (Kit.GOLD if i == owned else Color("3d4d68"))
+			if i > 0:
+				draw_line(last + Vector2(0, 11 * unit), at - Vector2(0, 11 * unit), ink, maxf(2.0, roundf(3 * unit)))
+			var node := PackedVector2Array([at + Vector2(0, -9) * unit, at + Vector2(9, 0) * unit, at + Vector2(0, 9) * unit, at + Vector2(-9, 0) * unit])
+			if i <= owned:
+				draw_colored_polygon(node, ink)
+			else:
+				node.append(node[0])
+				draw_polyline(node, ink, maxf(1.0, roundf(2 * unit)), true)
+			last = at
+
 signal picked(index: int)
 signal retry
+signal _kept
 signal replay
 signal leave
 
 var choosing := false
+# An evolution cannot be undone, so the first press only selects it.
+var evolving := false
+var _armed := -1
 # In a group, until everyone else has chosen.
 var _waiting := false
 var _guard := 0.0
@@ -80,6 +113,7 @@ var _families: Array[String] = []
 var _lifts: Array[float] = []
 var _faces: Array[Face] = []
 var _owned: Dictionary[String, Control] = {}
+var _confirms: Array[Label] = []
 var _age := 0.0
 var _rebuild: Callable
 var _unit := 1.0
@@ -94,6 +128,7 @@ func _ready() -> void:
 	resized.connect(func() -> void:
 		if visible and _rebuild.is_valid():
 			_rebuild.call())
+	_kept.connect(_later)
 	hide()
 
 func _process(dt: float) -> void:
@@ -113,6 +148,7 @@ func _place_cards(dt: float) -> void:
 
 func close() -> void:
 	choosing = false
+	evolving = false
 	_waiting = false
 	_rebuild = Callable()
 	hide()
@@ -120,18 +156,32 @@ func close() -> void:
 func is_open() -> bool:
 	return _rebuild.is_valid()
 
-func choose(offer: Array[String], build: Build) -> void:
+func choose(offer: Array[String], build: Build, pending := 1) -> void:
 	choosing = true
+	evolving = false
 	_waiting = false
 	_guard = GUARD
 	_selected = 0
 	_age = 0.0
-	_rebuild = _build_choice.bind(offer.duplicate(), build)
+	_rebuild = _build_choice.bind(offer.duplicate(), build, pending)
+	show()
+	_rebuild.call()
+
+func evolve(build: Build, points: int) -> void:
+	choosing = true
+	evolving = true
+	_armed = -1
+	_waiting = false
+	_guard = GUARD
+	_selected = -1
+	_age = 0.0
+	_rebuild = _build_evolutions.bind(build, points)
 	show()
 	_rebuild.call()
 
 func wait(title: String) -> void:
 	choosing = false
+	evolving = false
 	_waiting = true
 	_rebuild = _build_wait.bind(title)
 	show()
@@ -144,6 +194,7 @@ func _build_wait(title: String) -> void:
 
 func choose_contract(contracts: Array) -> void:
 	choosing = true
+	evolving = false
 	_waiting = false
 	_guard = GUARD
 	_selected = 0
@@ -154,6 +205,7 @@ func choose_contract(contracts: Array) -> void:
 
 func results(run) -> void:
 	choosing = false
+	evolving = false
 	_waiting = false
 	_guard = GUARD
 	_rebuild = _build_results.bind(run)
@@ -167,8 +219,10 @@ func key(event: InputEventKey) -> void:
 		KEY_1, KEY_KP_1: _pick(0)
 		KEY_2, KEY_KP_2: _pick(1)
 		KEY_3, KEY_KP_3: _pick(2)
+		KEY_4, KEY_KP_4: _pick(3)
+		KEY_5, KEY_KP_5: _later()
 		KEY_LEFT, KEY_A: _select(wrapi(_selected - 1, 0, _cards.size()))
-		KEY_RIGHT, KEY_D: _select(wrapi(_selected + 1, 0, _cards.size()))
+		KEY_RIGHT, KEY_D: _select(wrapi(maxi(_selected, -1) + 1, 0, _cards.size()))
 		KEY_ENTER, KEY_KP_ENTER: _pick(_selected)
 
 # Cards take the d-pad or left stick and A. Results have a button for each action.
@@ -186,21 +240,34 @@ func pad(event: InputEvent) -> void:
 		JOY_BUTTON_DPAD_LEFT when choosing: _select(wrapi(_selected - 1, 0, _cards.size()))
 		JOY_BUTTON_DPAD_RIGHT when choosing: _select(wrapi(_selected + 1, 0, _cards.size()))
 		JOY_BUTTON_A when choosing: _pick(_selected)
+		JOY_BUTTON_Y when evolving: _later()
 		JOY_BUTTON_A: retry.emit()
 		JOY_BUTTON_Y when not choosing: replay.emit()
 		JOY_BUTTON_B when not choosing: leave.emit()
 
 func _pick(index: int) -> void:
-	if choosing and _guard <= 0.0 and index < _cards.size():
-		picked.emit(index)
+	if not choosing or _guard > 0.0 or index < 0 or index >= _cards.size() or _cards[index].disabled:
+		return
+	if evolving and _armed != index:
+		_armed = index
+		_select(index)
+		return
+	picked.emit(index)
+
+# Keep the points for the next break.
+func _later() -> void:
+	if evolving and _guard <= 0.0:
+		picked.emit(_cards.size())
 
 func _select(index: int) -> void:
 	_selected = index
+	for i in _confirms.size():
+		_confirms[i].text = "" if _cards[i].disabled else ("PRESS AGAIN TO EVOLVE" if i == _armed else ("SELECT" if i == index else ""))
 	if _families.is_empty():
 		return
 	# Light up what the build already has of this type.
 	for id in _owned:
-		_owned[id].modulate.a = 1.0 if not Build.UPGRADES.has(id) or Build.family(id) == _families[index] else 0.45
+		_owned[id].modulate.a = 1.0 if Build.family(id) == _families[index] else 0.45
 
 func _px(points: float) -> int:
 	return maxi(1, roundi(points * _unit))
@@ -224,6 +291,7 @@ func _column(width: float) -> VBoxContainer:
 	_lifts.clear()
 	_faces.clear()
 	_owned.clear()
+	_confirms.clear()
 	_unit = maxf(0.7, minf(size.x / 1440.0, size.y / 810.0))
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -239,17 +307,100 @@ func _gap(parent: Control, points: float) -> void:
 	space.custom_minimum_size.y = _px(points)
 	parent.add_child(space)
 
-func _build_choice(offer: Array[String], build: Build) -> void:
+func _build_choice(offer: Array[String], build: Build, pending := 1) -> void:
 	var column := _column(0)
+	# The line keeps its height, so the cards do not move between two choices.
+	_centered(_text(column, "%d more after this" % (pending - 1) if pending > 1 else " ", 20, MUTED))
 	var row := _card_row(column)
 	for i in offer.size():
 		_families.append(Build.family(offer[i]))
 		var card := _add_card(row, i, CARD, Symbol.tint(_families[i]))
+		var rarity := Build.rarity(offer[i])
+		if rarity != "Common":
+			_faces[i].rim = Symbol.RIMS[rarity]
 		_fill_card(_card_body(card), i, offer[i], build.level(offer[i]))
 	_gap(column, 14)
 	_build_owned(column, build)
 	_select(mini(_selected, _cards.size() - 1))
 	_place_cards(0.0)
+
+# All four paths and all three tiers of each, so a point can be weighed against
+# everything it could still become.
+func _build_evolutions(build: Build, points: int) -> void:
+	var column := _column(0)
+	_centered(_text(column, "Evolve", 46, Kit.WHITE, true))
+	var limit: int = Build.Levels.DATA.points_at.size()
+	_centered(_text(column, "%s to spend. A run gives only %d, and they cannot be moved." % ["1 point" if points == 1 else "%d points" % points, limit], 20, MUTED))
+	_gap(column, 4)
+	var row := _card_row(column)
+	row.add_theme_constant_override("separation", _px(16))
+	for i in Build.Evolutions.SLOTS.size():
+		var slot: String = Build.Evolutions.SLOTS[i]
+		var tint := Symbol.tint(slot)
+		var card := _add_card(row, i, BRANCH, tint)
+		card.disabled = not build.can_evolve(slot)
+		card.add_theme_stylebox_override("disabled", StyleBoxEmpty.new())
+		_fill_branch(_card_body(card), i, slot, build, tint)
+	var later := HBoxContainer.new()
+	later.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_child(later)
+	_gap(column, 2)
+	_action(later, "Keep it for later    5", false, _kept)
+	_select(_selected)
+	_place_cards(0.0)
+
+func _fill_branch(body: VBoxContainer, index: int, slot: String, build: Build, tint: Color) -> void:
+	var path := build.path(slot)
+	var owned := build.tier(slot)
+	var top := HBoxContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_theme_constant_override("separation", _px(12))
+	body.add_child(top)
+	var symbol := Symbol.new(path, true)
+	symbol.custom_minimum_size = Vector2.ONE * _px(48)
+	top.add_child(symbol)
+	var names := VBoxContainer.new()
+	names.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	names.add_theme_constant_override("separation", 0)
+	top.add_child(names)
+	_text(names, slot, 16, tint, true)
+	_text(names, Build.Evolutions.DATA[path].owner, 25, Kit.WHITE, true)
+	var tree := HBoxContainer.new()
+	tree.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tree.add_theme_constant_override("separation", _px(10))
+	body.add_child(tree)
+	var spine := Spine.new()
+	spine.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spine.custom_minimum_size.x = _px(22)
+	spine.owned = owned
+	spine.tint = tint
+	spine.unit = _unit
+	tree.add_child(spine)
+	var tiers := VBoxContainer.new()
+	tiers.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tiers.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tiers.add_theme_constant_override("separation", _px(12))
+	tree.add_child(tiers)
+	for tier in range(1, Build.Evolutions.TIERS + 1):
+		var step := VBoxContainer.new()
+		step.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		step.add_theme_constant_override("separation", _px(2))
+		tiers.add_child(step)
+		var next := tier == owned + 1
+		_text(step, Build.Evolutions.title(path, tier), 20, Kit.GOLD if next else (Kit.WHITE if tier <= owned else MUTED), true)
+		var words := _text(step, Build.Evolutions.detail(path, tier), 16, Color("d5dbe5") if tier <= owned + 1 else QUIET)
+		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		spine.rows.append(step)
+	tiers.sort_children.connect(spine.queue_redraw)
+	_spring(body)
+	var footer := HBoxContainer.new()
+	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body.add_child(footer)
+	var confirm := _text(footer, "", 16, Kit.GOLD, true)
+	confirm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_confirms.append(confirm)
+	_spring_x(footer)
+	_key_cap(footer, index)
 
 func _card_row(column: Control) -> HBoxContainer:
 	var row := HBoxContainer.new()
@@ -283,8 +434,8 @@ func _add_card(row: HBoxContainer, index: int, footprint: Vector2, tint: Color) 
 	_cards.append(card)
 	return card
 
-# Two routes into the next Space. The picture says who is there, and the gold
-# line what they pay.
+# Two ways into the next Space: where it leads, what it does to you, who is there,
+# and in gold what it pays.
 func _build_contracts(contracts: Array) -> void:
 	var column := _column(0)
 	var row := _card_row(column)
@@ -294,36 +445,34 @@ func _build_contracts(contracts: Array) -> void:
 		var card := _add_card(row, i, CONTRACT, tint)
 		var body := _card_body(card)
 		_heading(body, "Hard contract" if contract.hard else "Contract", "", tint)
-		var portrait := TextureRect.new()
-		portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		portrait.custom_minimum_size.y = _px(236)
-		portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		var path := PORTRAITS % contract.agent.to_lower()
 		if ResourceLoader.exists(path):
+			var portrait := TextureRect.new()
+			portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			portrait.custom_minimum_size.y = _px(170)
+			portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 			portrait.texture = load(path)
-		body.add_child(portrait)
-		_centered(_text(body, Catalog.title(contract.agent), 34, Kit.WHITE, true))
+			body.add_child(portrait)
+		else:
+			# No picture yet, so the emblem of an Agent stands in.
+			_spring(body)
+			var emblem := AgentSymbol.new(tint)
+			emblem.custom_minimum_size.y = _px(110)
+			body.add_child(emblem)
+		_centered(_text(body, contract.place, 34, Kit.WHITE, true))
+		_centered(_text(body, Contract.Directory.SPACES[contract.place].rule, 20, Color("d5dbe5")))
+		_centered(_text(body, Catalog.title(contract.agent), 20, QUIET, true))
 		_spring(body)
+		# The last one pays at the door, as nothing follows its Agent.
+		var now: bool = contract.place == Contract.Levels.route().back()
 		if contract.hard:
 			_centered(_text(body, "Tougher, with a bigger crowd", 18, Color("d5dbe5")))
-			_centered(_text(body, "+1 Rare upgrade", 22, Kit.GOLD, true))
+			_centered(_text(body, "Epic or better at the door" if now else "Rare, then Epic or better", 22, Kit.GOLD, true))
 		else:
-			var pay := HBoxContainer.new()
-			pay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			pay.alignment = BoxContainer.ALIGNMENT_CENTER
-			pay.add_theme_constant_override("separation", _px(22))
-			body.add_child(pay)
-			for id in contract.salvage:
-				var each := HBoxContainer.new()
-				each.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				each.add_theme_constant_override("separation", _px(8))
-				pay.add_child(each)
-				var symbol := Symbol.new(id)
-				symbol.custom_minimum_size = Vector2.ONE * _px(34)
-				each.add_child(symbol)
-				_text(each, Build.title(id), 18, Kit.GOLD)
+			_centered(_text(body, "Two choices with more" if now else "Rare, then two choices with more", 18, Color("d5dbe5")))
+			_centered(_text(body, STAT_WORDS[contract.focus] + "s", 22, Symbol.tint(contract.focus), true))
 		_key_cap(body, i)
 	_select(mini(_selected, _cards.size() - 1))
 	_place_cards(0.0)
@@ -360,12 +509,13 @@ func _card_body(card: Button) -> VBoxContainer:
 func _fill_card(body: VBoxContainer, index: int, id: String, owned: int) -> void:
 	var rarity := Build.rarity(id)
 	var tint := Symbol.ink(id)
-	_heading(body, Build.family(id), rarity if rarity != "Common" else "", tint, Symbol.RIMS[rarity])
+	_heading(body, STAT_WORDS[Build.family(id)], rarity, tint, Symbol.RIMS[rarity])
 	var symbol := Symbol.new(id, true)
 	symbol.custom_minimum_size = Vector2.ONE * _px(86)
 	symbol.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	body.add_child(symbol)
-	var title := _text(body, Build.title(id), 32, Kit.WHITE, true)
+	var top := Build.top_level(id)
+	var title := _text(body, Build.title(id) + (" " + Build.numeral(owned + 1) if top > 1 else ""), 32, Kit.WHITE, true)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_rich(body, Build.preview(id, owned, "#" + Kit.GOLD.to_html(false), "#" + QUIET.to_html(false)), 20)
 	var extra := Build.bonus(id, owned)
@@ -375,10 +525,19 @@ func _fill_card(body: VBoxContainer, index: int, id: String, owned: int) -> void
 	var footer := HBoxContainer.new()
 	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_child(footer)
-	var top := Build.top_level(id)
+	var state := VBoxContainer.new()
+	state.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	state.add_theme_constant_override("separation", _px(5))
+	footer.add_child(state)
+	_text(state, "Level %d → %d" % [owned, owned + 1] if owned > 0 else "New", 17, Kit.GOLD if owned == 0 else MUTED)
 	if top > 1:
-		var level := _text(footer, "Level %d / %d" % [owned + 1, top], 17, MUTED)
-		level.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var marks := Pips.new()
+		marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		marks.owned = owned
+		marks.top = top
+		marks.tint = tint
+		marks.custom_minimum_size = Vector2(top * 5.5 * _px(5), _px(5))
+		state.add_child(marks)
 	_spring_x(footer)
 	_key_cap(footer, index)
 
@@ -425,7 +584,7 @@ func _build_owned(parent: Control, build: Build) -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.custom_minimum_size.y = _px(50)
 	parent.add_child(row)
-	var owned: Array = build.upgrades + build.salvage.keys()
+	var owned: Array = build.upgrades
 	# A long run's worth still fits on one line.
 	var pitch := minf(_px(45), size.x * 0.94 / maxi(1, owned.size()))
 	row.add_theme_constant_override("separation", floori(pitch * 0.2))
@@ -437,7 +596,7 @@ func _build_owned(parent: Control, build: Build) -> void:
 		symbol.custom_minimum_size = Vector2.ONE * floori(pitch * 0.8)
 		group.add_child(symbol)
 		var marks := Pips.new()
-		marks.owned = build.level(id) if Build.UPGRADES.has(id) else build.count(id)
+		marks.owned = build.level(id)
 		marks.top = marks.owned
 		marks.tint = Symbol.ink(id)
 		marks.custom_minimum_size.y = _px(3)
@@ -451,11 +610,11 @@ func _build_list(parent: Control, build: Build) -> void:
 	if not names.is_empty():
 		_wrapped(parent, "Upgrades", "  ·  ".join(names), Kit.WHITE)
 	names.clear()
-	for id in build.salvage:
-		var amount := build.count(id)
-		names.append(Build.title(id) + (" ×%d" % amount if amount > 1 else ""))
+	for slot in Build.Evolutions.SLOTS:
+		if build.tier(slot) > 0:
+			names.append(Build.Evolutions.title(build.path(slot), build.tier(slot)) + " (%s %d)" % [slot, build.tier(slot)])
 	if not names.is_empty():
-		_wrapped(parent, "Salvage", "  ·  ".join(names), Color("d5dbe5"))
+		_wrapped(parent, "Evolutions", "  ·  ".join(names), Color("d5dbe5"))
 
 func _wrapped(parent: Control, heading: String, words: String, tint: Color) -> void:
 	var row := HBoxContainer.new()
@@ -481,12 +640,12 @@ func _build_results(run) -> void:
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(words)
 	_text(words, "NOTICE REFUSED" if won else "EVICTED", 52, Kit.WHITE, true)
-	var summary := "The Landlord has left the building." if won else ("You reached the Landlord." if run.space == run.SPACES else "You reached %s, Space %d of %d." % [run.game.wave_spawner.theme, run.space, run.SPACES])
+	var summary := "%s is down." % Catalog.title(run.game.wave_spawner.agent_id) if won else "You reached %s, Space %d of %d." % [run.game.wave_spawner.theme, run.space, run.last_space]
 	_text(words, summary, 20, MUTED)
 	if won:
 		var badge := _text(top, run.record.rank, 92, Kit.GOLD, true)
 		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var quote: String = run.landlord.last_word()
+	var quote: String = run.narrator.last_word()
 	if quote != "":
 		var line := _text(column, "“%s”" % quote, 21, Kit.GOLD)
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -497,7 +656,7 @@ func _build_results(run) -> void:
 	column.add_child(grid)
 	var stats := [["Time", _clock(run.elapsed)], ["Kills", str(run.kills)],
 		["Damage taken", str(run.damage_taken)], ["Core hits", "%d%%" % roundi(run.core_ratio() * 100)],
-		["Best chain", "×%d" % run.best_chain]]
+		["Level", str(run.experience.level)]]
 	for stat: Array in stats:
 		_text(grid, stat[0], 17, MUTED)
 	for stat: Array in stats:

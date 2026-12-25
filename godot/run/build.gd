@@ -1,67 +1,56 @@
 extends RefCounted
 
-# Everything collected during one run. Upgrades change how you play. They are
-# grouped into families and rise up to three levels. Some add a new effect
-# at the third level.
-# catalogue.gd holds the card text and balance values. This file applies
-# passive effects. arena_run.gd handles effects that need the world.
+# One player's build: a class, a weapon, regular upgrades and evolutions.
+#   catalogue.gd   regular upgrades      stats.gd   how their numbers add up
+#   evolutions.gd  the evolution paths   classes.gd what a class brings
+#   levels.gd      offer weights, levels and points
+# Those files never change during a run. This one holds what has been chosen,
+# draws offers and applies the results to the player and the weapon. Effects
+# that need the world are in combat.gd and the class parts.
 const Motion = preload("res://tuning/motion.gd")
 const Setup = preload("res://tuning/setup.gd")
-const Defaults = preload("res://tuning/practice.tres")
 const Walker = preload("res://player/walker.gd")
 const Weapon = preload("res://combat/weapon.gd")
-
-const LEVELS := 3
-# Chance of each rarity, relative to the others.
-# Evolutions are never drawn. A run offers its gun's two together, once.
-const RARITY := {"Common": 10.0, "Rare": 5.0, "Legendary": 2.0, "Evolution": 0.0}
-# Owning part of a family makes the rest of it more likely.
-const FAMILY_PULL := 0.6
-# An upgrade you own comes up this many times as often until it is full.
-const OWNED_PULL := 3.0
-# Mixed draws reserve two places for weapon upgrades. The second wave offers three.
-const GUN_FAMILY := "Shots"
-# These need a specific move, even if the reward affects a gun.
-const SPECIAL_MOVES := ["dead_air", "air_rights", "air_miles", "raise_the_roof"]
-# These work during ordinary gunplay but still fill the flex slot.
-const UTILITY_SHOTS := ["whiplash", "trick_shot"]
-# OWNED only raises what you already have.
-# RARE leaves out the common ones, for a hard contract.
-# GUN offers the evolution first. GUN_ONLY never does.
-enum Pool { ANY, GUN, BODY, OWNED, RARE, GUN_ONLY }
 const Catalogue = preload("res://run/catalogue.gd")
-static var UPGRADES := _group(false)
-static var SALVAGE := _group(true)
+const Evolutions = preload("res://run/evolutions.gd")
+const Classes = preload("res://run/classes.gd")
+const Levels = preload("res://run/levels.gd")
+const Stats = preload("res://run/stats.gd")
 
-static func _group(salvage_only: bool) -> Dictionary:
-	var result := {}
-	for id: String in Catalogue.DATA:
-		if (Catalogue.DATA[id].family == "Salvage") == salvage_only:
-			result[id] = Catalogue.DATA[id]
-	return result
-
-const FORMS := {
-	"rail_order": Weapon.Form.RAIL, "runaway_fire": Weapon.Form.RUNAWAY,
-	"final_demand": Weapon.Form.SLUG, "both_barrels": Weapon.Form.DOUBLE,
-	"swarm": Weapon.Form.SWARM, "party_line": Weapon.Form.PARTY_LINE,
-	"sinkhole": Weapon.Form.SINKHOLE, "break_clause": Weapon.Form.BREAK_CLAUSE,
-}
+const UPGRADES := Catalogue.DATA
+const RARITIES: Array[String] = ["Common", "Rare", "Epic", "Legendary"]
+const FAMILIES: Array[String] = ["Weapon", "Exploit", "Movement", "Stat", "Synergy"]
+const CHOICES := 3
+# While a build is this small, one card is always a way to deal damage.
+const OPENING := 4
+const OFFENSIVE: Array[String] = ["Weapon", "Exploit"]
+const MAX_SHARED_TAGS := 3
 const HEALTH := 100
 # A run pays less hover for kills than Free Practice, so floating has to end.
 const ARENA_KILL_HOVER := 0.04
 const ARENA_DAMAGE_HOVER := 0.0003
 const ARENA_MOVE_HOVER := 0.0015
 const ARENA_PASSIVE_HOVER := 0.045
-# A dash is for getting out of trouble. Grapples and wall jumps keep it coming.
-const ARENA_DASH_REST := 1.8
+# Seconds before the ground gives an air dash back, so dashing alone does not
+# carry a fight.
+const AIR_DASH_REST := 1.1
+const TOUCHED: Array[String] = ["run_speed", "sprint_speed", "acceleration", "brake", "hover_kill_bonus", "hover_damage_rate",
+	"hover_move_rate", "hover_passive_rate", "ground_dash_cooldown", "air_dash_rest", "steering", "climb_time", "climb_speed",
+	"jump", "dash_duration"]
 
-# The run's gun. Upgrades for the other three are never offered.
+var class_id := Classes.FIRST
+# The run's weapon. Upgrades for the others are never offered.
 var gun := Weapon.Kind.CARBINE
-# Upgrades and salvage this run cannot offer, because they are not unlocked.
+# Upgrades this run cannot offer, because they are not unlocked.
 var locked: Array[String] = []
+# In the order they were taken, for display. Nothing else depends on it.
 var upgrades: Array[String] = []
 var levels: Dictionary[String, int] = {}
-var salvage: Dictionary[String, int] = {}
+# Evolution tiers by slot.
+var tiers: Dictionary[String, int] = {}
+var stats := Stats.new()
+
+# --- Regular upgrades ----------------------------------------------------
 
 static func title(id: String) -> String:
 	return Catalogue.DATA[id].name
@@ -81,7 +70,7 @@ static func _format(id: String, field: String, rank: int, previous := -1, bright
 			if previous == 0 or value != old:
 				display = "[color=%s]%s[/color]" % [bright, value]
 				if previous > 0:
-					display = "[color=%s][s]%s[/s][/color] " % [faint, old] + display
+					display = "[color=%s]%s →[/color] " % [faint, old] + display
 		words = words.replace(token + suffix, display)
 	return words
 
@@ -95,8 +84,9 @@ static func detail(id: String, at_level := 1) -> String:
 static func preview(id: String, owned: int, bright: String, faint: String) -> String:
 	return _format(id, "text", mini(owned + 1, top_level(id)), owned, bright, faint)
 
+# What the top level adds, once this pick reaches it.
 static func bonus(id: String, owned: int) -> String:
-	return _format(id, "bonus", owned + 1) if owned + 1 == top_level(id) and owned > 0 else ""
+	return _format(id, "bonus", owned + 1) if owned + 1 == top_level(id) else ""
 
 static func family(id: String) -> String:
 	return Catalogue.DATA[id].family
@@ -105,10 +95,16 @@ static func rarity(id: String) -> String:
 	return Catalogue.DATA[id].rarity
 
 static func top_level(id: String) -> int:
-	return Catalogue.DATA[id].levels
+	return int(Catalogue.DATA[id].levels)
+
+static func numeral(rank: int) -> String:
+	return ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"][clampi(rank, 0, 10)]
 
 func level(id: String) -> int:
 	return levels.get(id, 0)
+
+func top(id: String) -> bool:
+	return level(id) == top_level(id)
 
 func stat(id: String, key: String) -> float:
 	return Catalogue.value(id, key, level(id))
@@ -117,191 +113,215 @@ func percent(id: String, key: String) -> float:
 	return stat(id, key) / 100.0
 
 func has(id: String) -> bool:
-	return upgrades.has(id)
-
-func count(id: String) -> int:
-	return salvage.get(id, 0)
+	return levels.has(id)
 
 func add(id: String) -> void:
-	if UPGRADES.has(id):
-		if not upgrades.has(id):
-			upgrades.append(id)
-		levels[id] = mini(level(id) + 1, top_level(id))
-	else:
-		salvage[id] = count(id) + 1
+	set_level(id, level(id) + 1)
 
-# Set a level directly, for the developer tools. A gun keeps one evolution.
 func set_level(id: String, to: int) -> void:
 	to = clampi(to, 0, top_level(id))
-	if to > 0 and FORMS.has(id) and evolution() != id and evolution() != "":
-		set_level(evolution(), 0)
 	if to == 0:
 		upgrades.erase(id)
 		levels.erase(id)
-		return
-	if not upgrades.has(id):
-		upgrades.append(id)
-	levels[id] = to
+	else:
+		if not upgrades.has(id):
+			upgrades.append(id)
+		levels[id] = to
+	stats.rebuild(levels)
 
 func pieces() -> int:
 	var total := 0
 	for id in levels:
 		total += levels[id]
-	for id in salvage:
-		total += salvage[id]
 	return total
 
-# Whether an upgrade belongs to one gun, and whether it is the one in hand.
-static func is_for_gun(id: String) -> bool:
-	return Weapon.NAMES.has(family(id))
-
-static func weapon_pick(id: String) -> bool:
-	return (family(id) == GUN_FAMILY or is_for_gun(id)) and not SPECIAL_MOVES.has(id) and not UTILITY_SHOTS.has(id)
-
 func fits(id: String) -> bool:
-	return not is_for_gun(id) or family(id) == Weapon.NAMES[gun]
+	var guns: Array = Catalogue.DATA[id].guns
+	return guns.is_empty() or guns.has(Weapon.NAMES[gun])
 
-func evolution() -> String:
-	for id in upgrades:
-		if FORMS.has(id):
-			return id
-	return ""
+func has_tag(tag: String) -> bool:
+	return upgrades.any(func(id: String) -> bool: return Catalogue.DATA[id].tags.has(tag))
 
-# Offer blast and shock bonuses only when the build can trigger them.
-# Some upgrades only produce blasts at their last level.
-func supports(id: String) -> bool:
-	if id not in ["aftershock", "static_charge"]:
-		return true
-	for owned in upgrades:
-		match owned:
-			"backdraft", "hard_landing", "chain_reaction", "sonic_boom", "marked", "break_clause":
-				return true
-			"kinetic_plating", "whiplash", "last_call", "live_wire":
-				if level(owned) == 3:
-					return true
-		if id == "static_charge" and owned in ["bank_shot", "split_round", "return_address",
-				"rebound", "live_wire", "party_line"]:
-			return true
-	return false
+# Whether the next level of an upgrade can be offered to this build.
+func eligible(id: String) -> bool:
+	var data: Dictionary = Catalogue.DATA[id]
+	if data.weight <= 0 or top(id) or not fits(id) or locked.has(id):
+		return false
+	if data.excludes.any(func(other: String) -> bool: return has(other)):
+		return false
+	return has(id) or data.needs.is_empty() \
+		or data.needs.any(func(need: String) -> bool: return has(need) or has_tag(need))
 
-# Three different upgrades that can still go up, weighted by rarity and family.
-func offer(rng: RandomNumberGenerator, pool := Pool.ANY) -> Array[String]:
-	if pool == Pool.GUN and evolution() == "":
-		var pair: Array[String] = []
-		for id: String in FORMS:
-			if fits(id):
-				pair.append(id)
-		return pair
-	if pool == Pool.GUN_ONLY:
-		pool = Pool.GUN
-	if pool == Pool.OWNED and not upgrades.any(func(id: String) -> bool: return level(id) < top_level(id)):
-		pool = Pool.ANY
-	var families := {}
-	for id in upgrades:
-		families[family(id)] = families.get(family(id), 0) + 1
-	var weights: Dictionary[String, float] = {}
-	var guns: Dictionary[String, float] = {}
-	for id: String in UPGRADES:
-		if FORMS.has(id) or UPGRADES[id].weight == 0 or not fits(id) or locked.has(id) or not supports(id):
-			continue
-		# Start with two weapon choices and a broadly useful alternative.
-		if pool == Pool.ANY and upgrades.is_empty() and SPECIAL_MOVES.has(id):
-			continue
-		if pool == Pool.RARE and rarity(id) == "Common":
-			continue
-		if pool == Pool.OWNED and not has(id):
-			continue
-		if pool in [Pool.GUN, Pool.BODY] and weapon_pick(id) != (pool == Pool.GUN):
-			continue
-		if level(id) < top_level(id):
-			var weight: float = RARITY[rarity(id)] * UPGRADES[id].weight / 100.0 * (1.0 + FAMILY_PULL * mini(3, families.get(family(id), 0))) * (OWNED_PULL if has(id) else 1.0)
-			if SPECIAL_MOVES.has(id):
-				weight *= 0.4
-			if pool == Pool.ANY and weapon_pick(id):
-				guns[id] = weight
-			else:
-				weights[id] = weight
+# How likely an upgrade is next to others of its rarity and family.
+func pull(id: String) -> float:
+	var shared := 0
+	for tag: String in Catalogue.DATA[id].tags:
+		if has_tag(tag):
+			shared += 1
+	return Catalogue.DATA[id].weight / 100.0 * (1.0 + Levels.DATA.tag_pull * mini(MAX_SHARED_TAGS, shared)) \
+		* (float(Levels.DATA.owned_pull) if has(id) else 1.0)
+
+# Three different upgrades. Each card rolls its rarity, then its family, then
+# the upgrade, so a rarity or family with more entries is not more likely. A
+# favour is a lowest rarity or a family that these cards keep to while they can.
+# tools/studio/rules.py repeats these rules for simulated picks. Change both.
+func offer(rng: RandomNumberGenerator, favour := "") -> Array[String]:
+	var open: Array[String] = []
+	for id: String in Catalogue.DATA:
+		if eligible(id):
+			open.append(id)
 	var picks: Array[String] = []
-	while picks.size() < 3 and (not weights.is_empty() or not guns.is_empty()):
-		var choices := guns if weights.is_empty() or (not guns.is_empty() and picks.size() < 2) else weights
-		var total := 0.0
-		for id in choices:
-			total += choices[id]
-		var roll := rng.randf() * total
-		var chosen := ""
-		for id in choices:
-			chosen = id
-			roll -= choices[id]
-			if roll < 0.0:
-				break
+	while picks.size() < CHOICES and not open.is_empty():
+		var from := open
+		if RARITIES.has(favour):
+			from = _or_all(open.filter(func(id: String) -> bool: return RARITIES.find(rarity(id)) >= RARITIES.find(favour)), open)
+		elif FAMILIES.has(favour) and picks.size() < CHOICES - 1:
+			# The last card is always free, so nobody is steered into a corner.
+			from = _or_all(open.filter(func(id: String) -> bool: return family(id) == favour), open)
+		if picks.is_empty() and favour == "" and pieces() < OPENING:
+			from = _or_all(open.filter(func(id: String) -> bool: return OFFENSIVE.has(family(id))), open)
+		var chosen := _roll(rng, from)
 		picks.append(chosen)
-		choices.erase(chosen)
+		open.erase(chosen)
 	return picks
 
-# Every kind of salvage this run can hand out.
-func salvage_pool() -> Array[String]:
-	var found: Array[String] = []
-	for id: String in SALVAGE:
-		if not locked.has(id) and not (id == "fresh_legs" and count(id) >= 2):
-			found.append(id)
-	return found
+static func _or_all(some: Array[String], all: Array[String]) -> Array[String]:
+	return all if some.is_empty() else some
 
-static func draw(pool: Array[String], amount: int, rng: RandomNumberGenerator) -> Array[String]:
-	var picks: Array[String] = []
-	pool = pool.duplicate()
-	while picks.size() < amount and not pool.is_empty():
-		picks.append(pool.pop_at(rng.randi_range(0, pool.size() - 1)))
-	return picks
+func _roll(rng: RandomNumberGenerator, from: Array[String]) -> String:
+	var kinds := {}
+	for id in from:
+		kinds[rarity(id)] = float(Levels.DATA.rarity[rarity(id)])
+	var kind: String = weighted(rng, kinds)
+	var families := {}
+	for id in from:
+		if rarity(id) == kind:
+			families[family(id)] = float(Levels.DATA.family[family(id)])
+	var part: String = weighted(rng, families)
+	var ids := {}
+	for id in from:
+		if rarity(id) == kind and family(id) == part:
+			ids[id] = pull(id)
+	return weighted(rng, ids)
 
-# Recompute from the defaults every time so nothing can stack twice.
-func apply(motion: Motion, tune: Setup, weapon: Weapon, player: Walker) -> void:
+static func weighted(rng: RandomNumberGenerator, weights: Dictionary) -> String:
+	var total := 0.0
+	for key: String in weights:
+		total += weights[key]
+	var roll := rng.randf() * total
+	var chosen := ""
+	for key: String in weights:
+		chosen = key
+		roll -= weights[key]
+		if roll < 0.0:
+			break
+	return chosen
+
+# --- Evolutions ----------------------------------------------------------
+
+func part(slot: String) -> String:
+	return Classes.CLASSES[class_id][slot.to_lower()]
+
+# The evolution path in a slot. The weapon's comes with the weapon, and the
+# other three with the class.
+func path(slot: String) -> String:
+	return Evolutions.path_of(Weapon.NAMES[gun] if slot == "Weapon" else Classes.title(part(slot)))
+
+func tier(slot: String) -> int:
+	return tiers.get(slot, 0)
+
+func evolved(slot: String, key: String, at_tier: int) -> float:
+	return Evolutions.value(path(slot), at_tier, key)
+
+func spent() -> int:
+	var total := 0
+	for slot in tiers:
+		total += tiers[slot]
+	return total
+
+func can_evolve_any() -> bool:
+	return Evolutions.SLOTS.any(can_evolve)
+
+func can_evolve(slot: String) -> bool:
+	return Evolutions.SLOTS.has(slot) and tier(slot) < Evolutions.TIERS
+
+func evolve(slot: String) -> bool:
+	if not can_evolve(slot):
+		return false
+	tiers[slot] = tier(slot) + 1
+	return true
+
+# For developer tools and tests: every slot at once.
+func set_tiers(to: Array) -> void:
+	tiers.clear()
+	for i in Evolutions.SLOTS.size():
+		if to[i] > 0:
+			tiers[Evolutions.SLOTS[i]] = clampi(to[i], 0, Evolutions.TIERS)
+
+# --- Applying ------------------------------------------------------------
+
+# Everything is worked out from the defaults, so nothing can stack twice.
+func apply(motion: Motion, weapon: Weapon, player: Walker) -> void:
 	var base := Motion.new()
+	stats.rebuild(levels)
 	motion.hover_kill_bonus = ARENA_KILL_HOVER
 	motion.hover_damage_rate = ARENA_DAMAGE_HOVER
 	motion.hover_move_rate = ARENA_MOVE_HOVER
 	motion.hover_passive_rate = ARENA_PASSIVE_HOVER
-	motion.air_dash_rest = ARENA_DASH_REST
-	motion.hover_drain_rate = base.hover_drain_rate / (1.0 + percent("spare_tank", "duration_pct") * count("spare_tank"))
-	motion.slide_drag = base.slide_drag * pow(percent("greased_soles", "drag_pct"), count("greased_soles"))
-	motion.ground_dash_cooldown = maxf(0.65, base.ground_dash_cooldown - stat("fresh_legs", "refund_seconds") * count("fresh_legs"))
-	var pace := 1.0 + (percent("quick_step", "speed_pct") if has("quick_step") else 0.0)
+	var dash_rest := stats.value("dash_rest")
+	motion.air_dash_rest = AIR_DASH_REST * dash_rest
+	motion.ground_dash_cooldown = base.ground_dash_cooldown * dash_rest
+	motion.steering = base.steering
+	motion.climb_time = base.climb_time * stats.value("climb")
+	motion.climb_speed = base.climb_speed
+	motion.dash_duration = base.dash_duration * (1.0 + (percent("fast_recovery", "distance_pct") if top("fast_recovery") else 0.0))
+	motion.jump = base.jump * sqrt(stats.value("jump"))
+	set_pace(motion, stats.value("speed"))
+	var sizes: Array[int] = []
+	for size in Weapon.CAPACITY:
+		sizes.append(maxi(2, roundi(size * stats.value("magazine"))))
+	weapon.enlarge(sizes)
+	weapon.handling = stats.value("reload")
+	weapon.carbine_falloff = true
+	weapon.set_form(form())
+	player.max_health = maxi(1, roundi(HEALTH * stats.value("health")))
+	player.extra_jumps = 1 if top("low_gravity") else 0
+	player.extra_dashes = int(evolved("Movement", "dashes", 2)) if tier("Movement") > 1 else 0
+	player.spare_dashes = mini(player.spare_dashes, player.extra_dashes)
+
+# Speed changes during a fight, so it is set apart from everything else.
+static func set_pace(motion: Motion, pace: float) -> void:
+	var base := Motion.new()
 	motion.run_speed = base.run_speed * pace
 	motion.sprint_speed = base.sprint_speed * pace
 	motion.acceleration = base.acceleration * pace * pace
 	motion.brake = base.brake * pace * pace
-	tune.swing_reach = Defaults.swing_reach + stat("long_line", "range_m") * count("long_line")
-	var sizes: Array[int] = []
-	for size in Weapon.CAPACITY:
-		sizes.append(roundi(size * (1.0 + percent("deep_pockets", "ammo_pct") * count("deep_pockets"))))
-	weapon.enlarge(sizes)
-	weapon.handling = 1.0 + percent("quick_hands", "handling_pct") * count("quick_hands")
-	weapon.carbine_falloff = true
-	weapon.set_form(FORMS.get(evolution(), Weapon.Form.NONE))
-	weapon.growth = percent("growing_concern", "radius_pct") if has("growing_concern") else 0.0
-	player.max_health = HEALTH + int(stat("thick_coat", "health")) * count("thick_coat")
-	player.extra_dashes = int(stat("second_wind", "extra_dashes")) if has("second_wind") else 0
-	player.spare_dashes = mini(player.spare_dashes, player.extra_dashes)
+
+# How the weapon itself behaves. Everything else a path does is in combat.gd.
+func form() -> Weapon.Form:
+	match gun:
+		Weapon.Kind.SHOTGUN: return Weapon.Form.DOUBLE if tier("Weapon") > 0 else Weapon.Form.NONE
+		Weapon.Kind.BOW: return Weapon.Form.VOLLEY if tier("Weapon") > 2 else Weapon.Form.NONE
+		Weapon.Kind.BLASTER: return Weapon.Form.SINKHOLE if tier("Weapon") > 1 else Weapon.Form.NONE
+	return Weapon.Form.NONE
 
 # Put back everything apply() changes when the player leaves a run.
-static func restore(motion: Motion, tune: Setup, weapon: Weapon, player: Walker) -> void:
+static func restore(motion: Motion, weapon: Weapon, player: Walker) -> void:
 	var base := Motion.new()
-	for field in ["run_speed", "sprint_speed", "acceleration", "brake", "hover_kill_bonus", "hover_damage_rate", "hover_move_rate", "hover_passive_rate", "hover_drain_rate", "slide_drag", "ground_dash_cooldown", "air_dash_rest"]:
+	for field in TOUCHED:
 		motion.set(field, base.get(field))
-	tune.swing_reach = Defaults.swing_reach
 	weapon.enlarge(Weapon.CAPACITY)
 	weapon.handling = 1.0
 	weapon.carbine_falloff = false
 	weapon.set_form()
-	weapon.growth = 0.0
-	weapon.choke = 1.0
-	weapon.reach = 1.0
 	weapon.haste = 1.0
 	weapon.damage_scale = 1.0
-	weapon.free = false
 	player.max_health = HEALTH
 	player.health = mini(player.health, HEALTH)
+	player.extra_jumps = 0
 	player.extra_dashes = 0
 	player.spare_dashes = 0
 	player.plating = 0
 	player.plating_left = 0.0
-	player.exit_shield = 0
+	player.overflow = 0
+	player.phasing = 0.0

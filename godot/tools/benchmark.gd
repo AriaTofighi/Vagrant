@@ -70,17 +70,6 @@ func _init(arena: Practice) -> void:
 	game.menu.immortal = true
 	game.menu.vsync = false
 	game.menu.frame_limit = 0
-	# The reference route needs a single-tick catch with no extra impulse.
-	game.tune.swing_reach = 64.0
-	game.tune.swing_minimum = 4.0
-	game.tune.minimum_flight = 0.0
-	game.tune.hook_speed = game.tune.swing_reach * Engine.physics_ticks_per_second
-	game.tune.initial_pull = 0.0
-	game.tune.catch_fraction = 0.0
-	game.tune.reel_speed = 0.0
-	game.tune.release_bonus = 0.0
-	game.tune.swing_acceleration = 0.0
-	game.tune.swing_drag_threshold = 60.0
 	game.apply_settings()
 	game.tune.distance = 5
 	game.tune.shoulder = .78
@@ -88,6 +77,8 @@ func _init(arena: Practice) -> void:
 	game.tune.speed_fov = 0
 	# The scripted route uses fixed speeds and jump timing.
 	game.motion.run_speed = 15.0
+	game.motion.steering = 26.0
+	game.motion.drag_threshold = 60.0
 	game.motion.sprint_speed = 22.5
 	game.motion.acceleration = 100.0
 	game.motion.dash_speed = 38.0
@@ -110,16 +101,17 @@ func step(delta: float) -> void:
 	if at == 0:
 		game.reset()
 	var cmd := Command.new()
-	if at >= 30 and at < 480:
+	# Off the deck, over the slope and through the middle of the fight.
+	if at >= 30 and at < 450:
 		cmd.move = Vector2.UP
 		cmd.sprint = true
-	cmd.jump = at in [246, 328]
-	cmd.hook = at >= 211 and at < 305
-	cmd.fire = (at >= 252 and at < 333) or (at >= 405 and at < 485)
+	cmd.jump = at in [96, 300]
+	cmd.dash_pressed = at in [60, 116]
+	cmd.fire = (at >= 130 and at < 290) or (at >= 380 and at < 485)
 	if at >= 480:
 		game.cam.yaw = smoothstep(480.0, 615.0, at) * PI
 		cmd.move = Vector2.UP if at > 615 else Vector2.ZERO
-	game.cam.pitch = deg_to_rad(-6.5 + 14.0 * smoothstep(136.0,220.0,at) - 18.0 * smoothstep(220.0,326.0,at) + 9.0 * smoothstep(355.0, 435.0,at))
+	game.cam.pitch = deg_to_rad(-6.5 + 14.0 * smoothstep(170.0, 230.0, at) - 14.0 * smoothstep(270.0, 340.0, at))
 	game.cam.place()
 	game.step_local(cmd,delta)
 	simulation_usec += Time.get_ticks_usec() - now

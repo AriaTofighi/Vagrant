@@ -11,7 +11,7 @@ const Hazards = preload("res://combat/hazards.gd")
 const DifficultyProfile = preload("res://tuning/difficulty.gd")
 const Kit = preload("res://art/kit.gd")
 const DT := 1.0 / 120.0
-const SPAWN := Vector3(8, 0.01, -98)
+const SPAWN := Vector3(8, 0.01, -3)
 
 var game: Practice
 var hazards: Hazards
@@ -55,9 +55,7 @@ func expect(ok: bool, label: String) -> void:
 		failures.append(label)
 
 func arena() -> AABB:
-	var offset := game.course.combat_offset
-	return AABB(offset + Vector3(-Course.ARENA_WIDTH / 2, 0, Course.ARENA_FRONT - Course.ARENA_DEPTH),
-			Vector3(Course.ARENA_WIDTH, 32, Course.ARENA_DEPTH))
+	return game.course.combat_arena_bounds()
 
 func fresh(tier: int) -> void:
 	if warden:
@@ -68,7 +66,7 @@ func fresh(tier: int) -> void:
 	hits = 0
 	warden = Warden.new()
 	game.add_child(warden)
-	warden.spawn(game.course.combat_offset + SPAWN, DifficultyProfile.for_tier(tier), null, hazards,
+	warden.spawn(Course.FIGHT + SPAWN, DifficultyProfile.for_tier(tier), null, hazards,
 			arena(), game.course.chase_obstacles)
 	await physics_frame
 	await physics_frame
@@ -165,7 +163,7 @@ func run() -> void:
 	# --- Camping far away triggers the mortar ----------------------------
 	for tier in [0, 4]:
 		await fresh(tier)
-		var far := game.course.combat_offset + Vector3(-34, 0, Course.ARENA_FRONT - 3)
+		var far := Vector3(-34, 0, Course.ARENA_FRONT - 3)
 		far.y = deck_y(far)
 		var fired_at := -1.0
 		var shells := 0
@@ -193,7 +191,7 @@ func run() -> void:
 	var director := EncounterDirector.new()
 	var other := [Node3D.new(), Node3D.new()]
 	warden.director = director
-	var camp := game.course.combat_offset + Vector3(-34, 0, Course.ARENA_FRONT - 3)
+	var camp := Vector3(-34, 0, Course.ARENA_FRONT - 3)
 	camp.y = deck_y(camp)
 	director.time = 10.0
 	expect(director.request_token(other[0], "TEST"), "another enemy starts its attack")

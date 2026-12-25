@@ -1,6 +1,8 @@
 extends RefCounted
 
-# Version 3, for runs through the Spaces. The weapon byte also holds an upgrade choice in its high bits.
+# Version 3, for runs through the Spaces. The weapon byte also holds a choice in its high bits.
+# New actions go at the end, where older recordings have a clear bit. The two
+# empty ones were the grapple.
 # Little endian, 120 Hz. Header (24 bytes), then one record
 # per tick (19 bytes) interleaved with a state fingerprint every second.
 const Command = preload("res://player/command.gd")
@@ -8,9 +10,11 @@ const MAGIC := "VGR3"
 const HEADER := 24
 const ACTIONS := [
 	"jump", "jump_held", "dash_pressed", "slide_pressed", "slide_held",
-	"hook", "hook_pressed", "hover", "hover_pressed", "fire", "fire_pressed",
-	"reload_pressed", "sprint",
+	"", "", "hover", "hover_pressed", "fire", "fire_pressed",
+	"reload_pressed", "sprint", "exploit",
 ]
+# The evolution screen has a slot on each key, and one more to keep the points.
+const CHOICES := 5
 var file: FileAccess
 var tier: int
 var goal: int
@@ -50,7 +54,8 @@ func write(cmd: Command, mouse: Vector2) -> void:
 	file.store_float(cmd.move.y)
 	var mask := 0
 	for i in ACTIONS.size():
-		mask |= int(cmd.get(ACTIONS[i])) << i
+		if ACTIONS[i] != "":
+			mask |= int(cmd.get(ACTIONS[i])) << i
 	file.store_16(mask)
 	file.store_8(cmd.weapon_slot | cmd.choice << 4)
 
@@ -60,12 +65,15 @@ func read(game) -> Command:
 	cmd.move = Vector2(file.get_float(), file.get_float())
 	var mask := file.get_16()
 	for i in ACTIONS.size():
-		cmd.set(ACTIONS[i], bool(mask & (1 << i)))
+		if ACTIONS[i] != "":
+			cmd.set(ACTIONS[i], bool(mask & (1 << i)))
+	# The Exploit once shared the grapple's button.
+	cmd.exploit = cmd.exploit or bool(mask & 1 << ACTIONS.find("") + 1)
 	var picks := file.get_8()
 	cmd.weapon_slot = picks & 15
 	cmd.choice = picks >> 4
 	if not mouse.is_finite() or not cmd.move.is_finite() or cmd.move.length_squared() > 1.001 \
-			or cmd.weapon_slot > 4 or cmd.choice > 3 or mask >> ACTIONS.size() != 0:
+			or cmd.weapon_slot > 4 or cmd.choice > CHOICES or mask >> ACTIONS.size() != 0:
 		return null
 	game.cam.look(mouse, game.tune)
 	return cmd

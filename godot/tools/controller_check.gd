@@ -57,7 +57,7 @@ func play() -> void:
 	var named: Array = Controls.PAD.values() + Controls.PAD_TRIGGERS.values()
 	for action: String in named:
 		expect(Controls.DEFAULTS.has(action) and Controls.PAD_NAMES.has(action), action + " is a real action with a name")
-	for needed in ["Jump", "Dodge", "Slide", "Hook", "Hover", "Fire", "Reload"]:
+	for needed in ["Jump", "Dodge", "Slide", "Exploit", "Exploit 2", "Hover", "Fire", "Reload"]:
 		expect(named.count(needed) == 1, needed + " has one button")
 	axis(JOY_AXIS_LEFT_Y, -0.1)
 	expect(controls.snapshot().move == Vector2.ZERO, "a resting stick stays still")
@@ -81,10 +81,20 @@ func play() -> void:
 	button(JOY_BUTTON_LEFT_SHOULDER)
 	button(JOY_BUTTON_A)
 	cmd = controls.snapshot()
-	expect(cmd.hook and cmd.dash_pressed and cmd.jump and cmd.jump_held, "grapple, dash and jump together")
+	expect(cmd.exploit and cmd.dash_pressed and cmd.jump and cmd.jump_held, "Exploit, dash and jump together")
 	axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
 	button(JOY_BUTTON_LEFT_SHOULDER, false)
 	button(JOY_BUTTON_A, false)
+	button(JOY_BUTTON_LEFT_STICK)
+	expect(controls.snapshot().exploit, "a stick click uses the Exploit")
+	button(JOY_BUTTON_LEFT_STICK, false)
+	expect(controls.label("Exploit") == "LT", "prompts name the quicker of its two buttons")
+	# Keys saved while the grapple had a button.
+	var saved := ConfigFile.new()
+	saved.set_value("keys_v2", "Hook", KEY_G)
+	var old := Controls.new()
+	old.restore_bindings(saved)
+	expect(old.bindings["Exploit 2"] == KEY_G and not old.bindings.has("Hook"), "the grapple's old key uses the Exploit")
 	button(JOY_BUTTON_RIGHT_SHOULDER)
 	expect(controls.snapshot().hover, "hover holds")
 	button(JOY_BUTTON_RIGHT_SHOULDER, false)
@@ -122,7 +132,10 @@ func cards() -> void:
 	game.reset()
 	await physics_frame
 	var run := game.run
-	expect(run.state == run.State.CHOOSING, "a run opens with cards")
+	expect(run.state == run.State.FIGHTING, "a run opens with the fight")
+	run.dev("offer")
+	run._resume()
+	expect(run.state == run.State.CHOOSING and run.offer.size() == 3, "a level brings three cards")
 	tap(JOY_BUTTON_A)
 	expect(game._choice == 0, "a held button cannot choose at once")
 	game.screen._guard = 0.0
@@ -135,7 +148,26 @@ func cards() -> void:
 	expect(game._choice == 3, "A takes it")
 	var wanted: String = run.offer[2]
 	game._physics_process(1.0 / 120.0)
-	expect(run.build.has(wanted) and not run.halted(), "and the run starts")
+	expect(run.build.has(wanted) and not run.halted(), "and the run goes on")
+	# Evolving asks twice, because it cannot be undone.
+	run.dev("point")
+	run._resume()
+	expect(run.evolving, "a point brings the evolutions")
+	game.screen._guard = 0.0
+	tap(JOY_BUTTON_DPAD_RIGHT)
+	var at: int = game.screen._selected
+	tap(JOY_BUTTON_A)
+	expect(game._choice == 0, "one press only arms it")
+	tap(JOY_BUTTON_A)
+	expect(game._choice == at + 1, "and the second takes it")
+	game._physics_process(1.0 / 120.0)
+	expect(run.build.tier(run.Build.Evolutions.SLOTS[at]) == 1 and not run.halted(), "the evolution is taken")
+	run.dev("point")
+	run._resume()
+	game.screen._guard = 0.0
+	tap(JOY_BUTTON_Y)
+	game._physics_process(1.0 / 120.0)
+	expect(run.points() == 1 and not run.halted(), "Y keeps the point for later")
 	aim()
 	run._finish(run.State.LOST)
 	game.screen._guard = 0.0
@@ -184,7 +216,7 @@ func menus() -> void:
 	expect(game.home._selected == game.home._main[1], "the d-pad walks the main menu")
 	tap(JOY_BUTTON_A)
 	await process_frame
-	expect(game.home.choosing_mode, "A opens a page")
+	expect(game.home.choosing_run, "A opens a page")
 	tap(JOY_BUTTON_B)
 	await process_frame
-	expect(not game.home.choosing_mode, "and B leaves it")
+	expect(not game.home.choosing_run, "and B leaves it")

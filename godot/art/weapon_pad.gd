@@ -4,7 +4,7 @@ const Kit = preload("res://art/kit.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const DISPLAY = preload("res://art/fonts/ChakraPetch-Bold.ttf")
 const RADIUS := 1.42
-const TITLES := ["CARBINE", "LEVER SHOTGUN", "LOCATOR", "BLASTER"]
+const TITLES := ["CARBINE", "LEVER SHOTGUN", "BOW", "BLASTER"]
 const TINTS := [Kit.CYAN, Kit.GOLD, Kit.WHITE, Color("9465ff")]
 const ACROSS := [-3.25, 3.25, -7.1, 7.1]
 

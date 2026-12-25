@@ -7,15 +7,17 @@ const Command = preload("res://player/command.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Aim = preload("res://tools/pilot_aim.gd")
 const Catalog = preload("res://combat/enemy_catalog.gd")
+const PilotBuild = preload("res://tools/pilot_build.gd")
 const PROFILE := "Imitation"
 const PROFILES := ["Imitation Average", PROFILE, "Imitation Expert"]
-const BUTTONS := ["fire", "hover", "jump", "dash_pressed", "hook_pressed", "slide_held", "reload_pressed"]
+const BUTTONS := ["fire", "hover", "jump", "dash_pressed", "hook_pressed", "slide_held", "reload_pressed", "exploit"]
+# The place of the old grapple button stays, so trained models still fit.
+# Models trained before the Exploit lack the last button.
+const EARLIER_BUTTONS := 7
 const STRIDE := 8
-const WIDTHS := [100, 64, 32, 16]
-# At 120 Hz the longest recorded travel swing lasted about six seconds.
-# Longer Blaster swings included repeated shots at visible targets.
-const SWING_SHOT_GAP := 6 * 120
-const SWING_SEARCH_SLOPE := 0.45
+const WIDTHS := [100, 64, 32]
+const MOVES := 9
+const EXPLOIT_CROWD := 3
 
 var revision := ""
 var weapon := 0
@@ -35,12 +37,6 @@ var _jump_until := 0
 var _jump_at := 0
 var _jump_pending := false
 var _jump_gaps: Array = []
-var _hook_until := 0
-var _hook_started := 0
-var _last_swing_shot := 0
-var _shot_count := 0
-var _search_ticks := 240
-var _swinging := false
 var _fire_until := 0
 var _fire_at := 0
 var _trigger_gaps: Array = []
@@ -77,7 +73,7 @@ func _loadout(profiles: Array, variation: int, requested: int) -> Variant:
 	if requested < 0 or requested >= Weapon.NAMES.size():
 		return null
 	# Pair automatic weapons and slow-firing weapons until each has a recording.
-	var related := [Weapon.Kind.LOCATOR, Weapon.Kind.BLASTER, Weapon.Kind.CARBINE, Weapon.Kind.SHOTGUN]
+	var related := [Weapon.Kind.BOW, Weapon.Kind.BLASTER, Weapon.Kind.CARBINE, Weapon.Kind.SHOTGUN]
 	for kind: int in [requested, related[requested]]:
 		for entry in profiles:
 			if entry is Dictionary and entry.get("weapon") == Weapon.NAMES[kind]:
@@ -91,9 +87,11 @@ func load_policy(variation: int, profile := PROFILE, requested := -1) -> bool:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not parsed is Dictionary or parsed.get("schema") != "solo-tactics-v3" or parsed.get("stride") != STRIDE:
 		return false
-	if parsed.get("version") != ProjectSettings.get_setting("application/config/version") or parsed.get("buttons") != BUTTONS:
+	if parsed.get("version") != ProjectSettings.get_setting("application/config/version") or parsed.get("buttons") not in [BUTTONS, BUTTONS.slice(0, EARLIER_BUTTONS)]:
 		return false
-	if not parsed.get("layers") is Array or parsed.layers.size() != 3 or not _vector(parsed.get("positives"), BUTTONS.size()):
+	var buttons: int = parsed.buttons.size()
+	var widths: Array = WIDTHS + [MOVES + buttons]
+	if not parsed.get("layers") is Array or parsed.layers.size() != 3 or not _vector(parsed.get("positives"), buttons):
 		return false
 	if not parsed.get("preferences") is Dictionary or not parsed.get("revision") is String:
 		return false
@@ -139,23 +137,18 @@ func load_policy(variation: int, profile := PROFILE, requested := -1) -> bool:
 	_trigger_gaps = pauses
 	_slide_jumps = jumps
 	_habits = habits
-	# The 90th percentile of the recorded holds gives the pilot time to
-	# search for a target, without repeating an entire fight out of context.
-	var holds: Array = _habits.holds[10]
-	if not holds.is_empty():
-		_search_ticks = clampi(int(holds[floori(holds.size() * 0.9)]), 180, 450)
 	for value in parsed.preferences.values():
 		if not (value is float or value is int) or not is_finite(value) or value < 0 or value > 1:
 			return false
 	for i in 3:
 		var layer: Variant = parsed.layers[i]
-		if not layer is Dictionary or not _vector(layer.get("bias"), WIDTHS[i + 1]):
+		if not layer is Dictionary or not _vector(layer.get("bias"), widths[i + 1]):
 			return false
-		if not layer.get("weight") is Array or layer.weight.size() != WIDTHS[i + 1]:
+		if not layer.get("weight") is Array or layer.weight.size() != widths[i + 1]:
 			return false
 		var weights := PackedFloat32Array()
 		for row in layer.weight:
-			if not _vector(row, WIDTHS[i]):
+			if not _vector(row, widths[i]):
 				return false
 			weights.append_array(PackedFloat32Array(row))
 		_weights.append(weights)
@@ -248,11 +241,6 @@ func reset_context() -> void:
 	_jump_at = 0
 	_jump_pending = false
 	_jump_gaps.clear()
-	_hook_until = 0
-	_hook_started = 0
-	_last_swing_shot = 0
-	_shot_count = 0
-	_swinging = false
 	_fire_until = 0
 	_fire_at = 0
 	_jump_hover_ticks = 0
@@ -329,36 +317,24 @@ func _look(s: Dictionary, tick: int, aim: Aim, cam) -> void:
 				closest = distance
 				var yaw := snappedf(atan2(-delta.x, -delta.y), PI / 6)
 				bearing = Vector3.FORWARD.rotated(Vector3.UP, yaw)
-				if _swinging:
-					bearing.y = float(contact[3]) * SWING_SEARCH_SLOPE
 	aim.observe(tick, _target, points, bearing, cam)
 
 func _edge(index: int, gain := 1.0) -> bool:
 	return _positives[index] >= 5 and _rng.randf() < _buttons[index] * gain
 
-func _grapple(tick: int, shots: int, cmd: Command) -> void:
-	if tick >= _hook_until:
-		if _edge(4):
-			cmd.hook_pressed = true
-			_hook_started = tick
-			_hook_until = tick + _duration(10, 96)
-			_last_swing_shot = tick
-			_shot_count = shots
-		return
-	if not _swinging:
-		return
-	# Keep the sampled release as an upper bound. Only extend a long swing
-	# past the usual travel time while still engaging targets.
-	if shots != _shot_count:
-		_last_swing_shot = tick
-		_shot_count = shots
-	var searching := tick - maxi(_hook_started, _last_contact)
-	if searching >= _search_ticks or tick - _last_swing_shot >= SWING_SHOT_GAP:
-		_hook_until = tick
+# The player's own habit once there are enough examples. Until then, use it on a
+# crowd or an Agent, as the radar shows them.
+func _wants_exploit(s: Dictionary, reach: float) -> bool:
+	if _positives.size() > EARLIER_BUTTONS and _positives[EARLIER_BUTTONS] >= 5:
+		return _rng.randf() < _buttons[EARLIER_BUTTONS]
+	var crowd := 0
+	for contact in s.radar:
+		if Vector2(contact[1], contact[2]).length() <= reach * PilotBuild.SURE_REACH:
+			crowd += EXPLOIT_CROWD if contact[4] else 1
+	return crowd >= EXPLOIT_CROWD
 
 func _sample(game, tick: int, aim: Aim, cmd: Command) -> void:
 	var snapshot := Observation.capture(game)
-	_swinging = snapshot.hook in ["SLACK", "TAUT"]
 	if tick >= aim.next_sample:
 		_look(snapshot, tick, aim, game.cam)
 	# Use the matching trained input channel, even for a borrowed profile.
@@ -372,13 +348,13 @@ func _sample(game, tick: int, aim: Aim, cmd: Command) -> void:
 		_past.pop_front()
 	var scores := _predict(input)
 	_buttons.clear()
-	for i in BUTTONS.size():
-		_buttons.append(1.0 / (1.0 + exp(-scores[i + 9])))
+	for i in _positives.size():
+		_buttons.append(1.0 / (1.0 + exp(-scores[i + MOVES])))
 	_next = tick + STRIDE
 	if _move < 0 or tick >= _change_at:
 		_change_keys(scores, tick, now, snapshot.space == 1)
 	# Issue presses, including poorly timed ones. The player controller owns
-	# cooldowns, missed hooks and whether a jump or dash actually succeeds.
+	# cooldowns and whether a jump or dash actually succeeds.
 	# Recorded dashes can start with Slide, but almost never mid-hold.
 	cmd.dash_pressed = _edge(3) and not _sliding
 	cmd.reload_pressed = _edge(6)
@@ -389,7 +365,7 @@ func _sample(game, tick: int, aim: Aim, cmd: Command) -> void:
 			_jump_gaps = chains[_rng.randi_range(0, chains.size() - 1)].duplicate()
 		if not snapshot.grounded and not _habits.holds[12].is_empty():
 			_jump_hover_ticks = _duration(12, 0)
-	_grapple(tick, game.weapon.shots, cmd)
+	cmd.exploit = PilotBuild.exploit_ready(game) and _wants_exploit(snapshot, PilotBuild.reach(game.run))
 	# Use the recorded trigger angle to start a burst. Continue through a
 	# brief miss before letting go, even when the target leaves the screen.
 	var alignment := now[25]
@@ -442,7 +418,6 @@ func drive(game, tick: int, aim: Aim, cmd: Command, turn: Vector2) -> Vector2:
 	_jump(tick, cmd)
 	cmd.move = Vector2(_move % 3 - 1, floori(_move / 3.0) - 1).limit_length()
 	cmd.sprint = cmd.move.y < 0.0
-	cmd.hook = tick < _hook_until
 	cmd.slide_held = _sliding
 	cmd.hover = tick < _hover_until or (_positives[1] >= 5 and _buttons[1] > 0.6)
 	cmd.hover_pressed = cmd.hover and not _hovering
@@ -450,9 +425,6 @@ func drive(game, tick: int, aim: Aim, cmd: Command, turn: Vector2) -> Vector2:
 	cmd.fire = tick < _fire_until
 	aim.attend(tick, game.player, _pressure, false)
 	var search: Vector3 = cam.global_position + Vector3.FORWARD.rotated(Vector3.UP, cam.yaw + 0.18) * 30.0
-	if _swinging:
-		# Look down into the arena instead of sweeping the horizon in a loop.
-		search.y -= 30.0 * SWING_SEARCH_SLOPE
 	if aim.last_seen > 0 and tick - aim.last_seen < 40:
 		search = aim.last_contact
 	# The shared mouse controller receives no command to shoot or reload.
@@ -464,9 +436,13 @@ func choice(run) -> int:
 		cards = []
 		for card in run.contracts:
 			cards.append("agent/" + card.agent)
+	elif run.evolving:
+		cards = PilotBuild.Build.Evolutions.SLOTS.map(func(slot: String) -> String: return "evolve/" + slot)
 	var best := -INF
 	var pick := 0
 	for i in cards.size():
+		if run.evolving and run.contracts.is_empty() and not run.build.can_evolve(PilotBuild.Build.Evolutions.SLOTS[i]):
+			continue
 		var value := float(_preferences.get(cards[i], 1.0 / 3.0)) + _rng.randf() * .025
 		if value > best:
 			best = value

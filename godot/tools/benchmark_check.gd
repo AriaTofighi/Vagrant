@@ -31,7 +31,6 @@ func begin() -> void:
 		kinds.append(enemy.archetype)
 	check(kinds == ["STRIDER", "KESTREL", "WARDEN"], "fields the Full Triad (%s)" % [kinds])
 	var laps: Array[PackedVector3Array] = []
-	var grappled := false
 	var attacked := false
 	var shots := 0
 	for lap in 2:
@@ -39,13 +38,11 @@ func begin() -> void:
 		for i in Benchmark.LAP:
 			run.step(DT)
 			path.append(game.player.position)
-			grappled = grappled or game.player.hook.active
 			shots = maxi(shots, game.weapon.shots)
 			for enemy in game.enemies:
 				attacked = attacked or enemy.threat_urgent
 			await physics_frame
 		laps.append(path)
-	check(grappled, "the route catches its grapple")
 	check(shots > 0, "the route fires (%d shots)" % shots)
 	check(attacked, "the squad attacks during the route")
 	var gap := 0.0
@@ -53,7 +50,7 @@ func begin() -> void:
 	for i in range(30, Benchmark.LAP):
 		gap = maxf(gap, laps[0][i].distance_to(laps[1][i]))
 	check(gap < 0.01, "both laps follow the same path (%.4f m apart)" % gap)
-	check(laps[1][614].z < -60.0, "the route reaches the combat deck (z=%.1f)" % laps[1][614].z)
+	check(laps[1][614].z < -60.0, "the route reaches the fight (z=%.1f)" % laps[1][614].z)
 	print("FAIL" if failed else "PASS", " benchmark_check")
 	game.fx.audio.clear()
 	OS.delay_msec(120)

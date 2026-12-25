@@ -11,10 +11,6 @@ class Silence extends "res://combat/sound.gd":
 		pass
 	func start_background() -> void:
 		pass
-	func speak(_line: String, _mood := 1) -> void:
-		pass
-	func hush() -> void:
-		pass
 	func play(_id: String, _db := -15.0, _bus: StringName = &"Movement", _pitch := 1.0) -> void:
 		pass
 	func play_arrival(_id: String) -> void:
@@ -29,13 +25,19 @@ class Silence extends "res://combat/sound.gd":
 		pass
 	func confirm(_weak: bool, _lethal: bool) -> void:
 		pass
-	func launch(_blaster: bool, _empty: bool) -> void:
+	func launch(_empty: bool) -> void:
+		pass
+	func draw_bow(_haste: float) -> void:
+		pass
+	func ease_bow() -> void:
+		pass
+	func loose(_draw: float) -> void:
 		pass
 	func fire(_shotgun: bool, _empty: bool) -> void:
 		pass
 	func surface(_point: Vector3, _grazing: bool) -> void:
 		pass
-	func motion(_speed: float, _taut: bool, _thrust: float, _pump: float, _diving: bool, _sliding: bool, _dt: float, _hover_thrust := 0.0) -> void:
+	func motion(_speed: float, _diving: bool, _sliding: bool, _dt: float, _hover_thrust := 0.0) -> void:
 		pass
 	func rest() -> void:
 		pass

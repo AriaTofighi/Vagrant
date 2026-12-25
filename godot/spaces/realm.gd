@@ -1,0 +1,168 @@
+extends "res://grounded_arena.gd"
+
+# What the three Spaces of a run share. A Space is built from low-poly shapes on
+# a flat floor at y = 0, inside an invisible octagonal wall. To add one:
+#   1. Extend this script. Set title in _init(), and override _dress_space()
+#      for sky, fog and light and _build_space() for the map.
+#   2. Write its rule in a script that extends spaces/rules.gd, and return it
+#      from _make_districts().
+#   3. Add both the Space and its Agent to spaces/directory.gd, and its name to a
+#      plan in run/levels.gd.
+# A jump rises 2.5 m and an air jump 2 m more, a sprint is 20 m/s, and a ramp
+# should be no steeper than 35 degrees.
+const Lowpoly = preload("res://art/lowpoly.gd")
+const RetroScreen = preload("res://art/retro_screen.gdshader")
+const FLOOR_Y := 0.0
+const CEILING := 72.0
+const RINGS: Array[float] = [30.0, 56.0, 84.0]
+
+var art := Lowpoly.new(4219)
+# The dithered picture under the interface. The settings can turn it off.
+var picture := CanvasLayer.new()
+
+func _ready() -> void:
+	_rng.seed = hash(title)
+	_setup_atmosphere()
+	_build_wall()
+	_build_space()
+	_build_spawn_points()
+	districts = _make_districts()
+	districts.build(self)
+	for part in art.flush(self):
+		_projection_surfaces.append(part)
+	_build_outside()
+	art.flush(self, false)
+	_drifting_dust()
+	_build_picture()
+
+# --- What a Space overrides ----------------------------------------------
+
+func _dress_space() -> void:
+	pass
+
+func _build_space() -> void:
+	slab(Vector3.ZERO, Vector2(ARENA_HALF, ARENA_HALF) * 2.0, Color("6a6f78"), Lowpoly.PANEL)
+
+# Scenery that nobody can reach. It casts no shadow.
+func _build_outside() -> void:
+	pass
+
+# --- Pieces --------------------------------------------------------------
+
+# A block to stand on or hide behind, by the middle of its foot. Blocks near the
+# floor are routed around by machines. Set route to false for one they fit under.
+func block(foot: Vector3, size: Vector3, tint: Color, kind := Lowpoly.PLAIN, glow := 0.0, yaw := 0.0, route := true) -> StaticBody3D:
+	var middle := foot + Vector3.UP * size.y * 0.5
+	var turn := Basis(Vector3.UP, yaw)
+	art.box(Transform3D(turn, middle), size, tint, kind, glow)
+	var body := solid(middle, size)
+	body.rotation.y = yaw
+	if route and foot.y < 1.5 and size.y > 0.6:
+		register_obstacle(middle, (turn.x.abs() * size.x + turn.z.abs() * size.z))
+	return body
+
+# A thin floor, by the middle of its top surface.
+func slab(top: Vector3, size: Vector2, tint: Color, kind := Lowpoly.PANEL, thick := 1.0, yaw := 0.0, glow := 0.0) -> StaticBody3D:
+	return block(top + Vector3.DOWN * thick, Vector3(size.x, thick, size.y), tint, kind, glow, yaw, false)
+
+# A slope between two points on its top surface. Machines can walk up it.
+func ramp(from: Vector3, to: Vector3, width: float, tint: Color, kind := Lowpoly.PANEL, thick := 0.8, glow := 0.0) -> StaticBody3D:
+	var along := to - from
+	var turn := Basis.looking_at(along, Vector3.UP)
+	var middle := (from + to) * 0.5 - turn.y * thick * 0.5
+	var size := Vector3(width, thick, along.length())
+	art.box(Transform3D(turn, middle), size, tint, kind, glow)
+	var body := solid(middle, size)
+	body.basis = turn
+	return body
+
+# A column with few sides, by the middle of its foot.
+func pillar(foot: Vector3, radius: float, height: float, sides: int, tint: Color, kind := Lowpoly.PLAIN, glow := 0.0) -> StaticBody3D:
+	art.prism(Transform3D(Basis.IDENTITY, foot), radius, radius, height, sides, tint, kind, glow)
+	var body := StaticBody3D.new()
+	add_child(body)
+	body.position = foot + Vector3.UP * height * 0.5
+	var shape := CylinderShape3D.new()
+	shape.radius = radius
+	shape.height = height
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	body.add_child(collider)
+	if foot.y < 1.5 and height > 0.6:
+		register_obstacle(body.position, Vector3(radius * 2.0, height, radius * 2.0))
+	return body
+
+# Somewhere a machine can drop in, if there is room for one.
+func drop_pad(at: Vector3) -> void:
+	if at.y > 1.0 or spawn_clear(at):
+		ground_spawn_points.append(at + Vector3.UP * 0.02)
+
+# --- The common ground ---------------------------------------------------
+
+func _setup_atmosphere() -> void:
+	super()
+	atmosphere.background_mode = Environment.BG_COLOR
+	atmosphere.sky = null
+	atmosphere.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	atmosphere.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	atmosphere.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	atmosphere.adjustment_enabled = false
+	atmosphere.glow_intensity = 0.5
+	atmosphere.fog_height_density = 0.0
+	atmosphere.fog_aerial_perspective = 0.0
+	sun.light_angular_distance = 0.0
+	_dress_space()
+
+# Plain fog that swallows the distance, in the colour of the sky behind it.
+func haze(tint: Color, density: float) -> void:
+	atmosphere.background_color = tint
+	atmosphere.fog_light_color = tint
+	atmosphere.fog_light_energy = 1.0
+	atmosphere.fog_sun_scatter = 0.0
+	atmosphere.fog_density = density
+
+func _build_wall() -> void:
+	var diagonal := (ARENA_HALF + RIM_STRAIGHT_HALF) / sqrt(2.0)
+	var bevel := (ARENA_HALF - RIM_STRAIGHT_HALF) * sqrt(2.0)
+	for i in 8:
+		var yaw := i * PI * 0.25
+		var distance := ARENA_HALF if i % 2 == 0 else diagonal
+		var span := RIM_STRAIGHT_HALF * 2.0 if i % 2 == 0 else bevel
+		var wall := solid(Basis(Vector3.UP, yaw) * Vector3(0, 80.0, -distance - 1.0), Vector3(span + 2.0, 170.0, 2.0))
+		wall.rotation.y = yaw
+		wall.set_meta("perimeter", true)
+
+func _build_spawn_points() -> void:
+	for ring in RINGS.size():
+		for i in 16:
+			drop_pad(Vector3.FORWARD.rotated(Vector3.UP, TAU * (i + 0.5 * (ring % 2)) / 16.0) * RINGS[ring])
+	for i in 12:
+		var axis := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 12.0)
+		air_spawn_points.append(axis * 43.0 + Vector3.UP * 13.0)
+		air_spawn_points.append(axis.rotated(Vector3.UP, PI / 12) * 83.0 + Vector3.UP * 20.0)
+
+func _build_picture() -> void:
+	# Under the interface, which has the layer above.
+	picture.layer = 0
+	var glass := ColorRect.new()
+	glass.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	glass.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var lens := ShaderMaterial.new()
+	lens.shader = RetroScreen
+	glass.material = lens
+	picture.add_child(glass)
+	add_child(picture)
+
+func ground_y_at(_pos: Vector3) -> float:
+	return FLOOR_Y
+
+func combat_arena_bounds() -> AABB:
+	return AABB(Vector3(-ARENA_HALF, FLOOR_Y, -ARENA_HALF), Vector3(ARENA_HALF * 2.0, CEILING, ARENA_HALF * 2.0))
+
+func spawn_transform() -> Transform3D:
+	return Transform3D(Basis.IDENTITY, Vector3(0, FLOOR_Y + 0.02, 24.0))
+
+func contacts(feet: Vector3, hunter: Vector3, _left: Vector3, _right: Vector3) -> void:
+	art.material.set_shader_parameter("player_feet", feet)
+	art.material.set_shader_parameter("hunter_feet", hunter)
+

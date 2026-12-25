@@ -76,7 +76,7 @@ func _build() -> void:
 	Kit.hull(self, Vector3(0, 0, -0.75), Vector3(1.1, 0.95, 0.4))
 	Kit.hull(self, Vector3(0, 0, 0.75), Vector3(1.1, 0.95, 0.4))
 	Kit.hull(core, Vector3.ZERO, Vector3(1.1, 1.05, 1.1))
-	_rig = EnemyRig.new(EnemyRig.model(archetype, EnemyRig.KESTREL), shell)
+	_rig = EnemyRig.new(EnemyRig.KESTREL, shell)
 	if _rig.armor:
 		_flash_parts.append(_rig.armor)
 	if _rig.core:

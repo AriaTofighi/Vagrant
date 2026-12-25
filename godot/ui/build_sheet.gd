@@ -1,16 +1,21 @@
 extends ColorRect
 
-# Everything the run has picked up and what each piece does now. It shows while
-# the Build key is held, and the fight waits when playing alone.
+# Everything about the build now: who you are, what the numbers add up to, the
+# evolutions and every upgrade. It shows while the Build key is held, and the
+# fight waits when playing alone.
 const Kit = preload("res://art/kit.gd")
 const Build = preload("res://run/build.gd")
+const Weapon = preload("res://combat/weapon.gd")
 const Symbol = preload("res://ui/upgrade_symbol.gd")
 const HEADING = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
 const BODY = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
 const MUTED := Color("bdc3cc")
+const TEXT := Color("d5dbe5")
+# Always listed. The rest appear once the build changes them.
+const ALWAYS: Array[String] = ["weapon_damage", "fire_rate", "exploit_damage", "health", "speed"]
 
 var _unit := 1.0
-var _build: Build
+var _run
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -21,8 +26,8 @@ func _ready() -> void:
 			_fill())
 	hide()
 
-func present(build: Build) -> void:
-	_build = build
+func present(run) -> void:
+	_run = run
 	show()
 	_fill()
 
@@ -33,55 +38,115 @@ func _fill() -> void:
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
-	if not _build:
+	if not _run:
 		return
-	var pieces: Array = _build.upgrades + _build.salvage.keys()
-	var columns := 2 if pieces.size() <= 12 else 3
 	_unit = maxf(0.7, minf(size.x / 1440.0, size.y / 810.0))
-	# A long build gets tighter rows, so all of it stays on the screen.
-	var rows := ceili(float(pieces.size()) / columns)
-	var tall := minf(84.0, 640.0 / maxi(1, rows))
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
+	var page := HBoxContainer.new()
+	page.add_theme_constant_override("separation", _px(44))
+	center.add_child(page)
+	_fill_person(_stack(page, 270))
+	_fill_pieces(_stack(page, 0))
+
+func _stack(parent: Control, wide: float) -> VBoxContainer:
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", _px(16))
-	center.add_child(column)
-	_text(column, "YOUR BUILD", HEADING, 40, Kit.WHITE)
+	column.custom_minimum_size.x = _px(wide)
+	column.add_theme_constant_override("separation", _px(6))
+	parent.add_child(column)
+	return column
+
+# Class, gun and level, then the computed values.
+func _fill_person(column: VBoxContainer) -> void:
+	var build: Build = _run.build
+	_text(column, Build.Classes.CLASSES[build.class_id].name.to_upper(), HEADING, 40, Kit.WHITE)
+	_text(column, "%s  ·  Level %d" % [Weapon.NAMES[build.gun], _run.experience.level], BODY, 20, MUTED)
+	_space(column, 10)
+	for slot: String in ["Exploit", "Movement", "Passive"]:
+		var part := build.part(slot)
+		_text(column, Build.Classes.title(part).to_upper(), HEADING, 17, Symbol.tint(slot))
+		var words := _text(column, Build.Classes.detail(part), BODY, 14.5, TEXT)
+		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_space(column, 10)
+	var table := GridContainer.new()
+	table.columns = 2
+	table.add_theme_constant_override("h_separation", _px(20))
+	table.add_theme_constant_override("v_separation", _px(1))
+	column.add_child(table)
+	for stat: String in Build.Stats.TABLE:
+		var entry: Array = Build.Stats.TABLE[stat]
+		var now: float = _run.value(stat)
+		var changed := not is_equal_approx(now, entry[1])
+		if not changed and not ALWAYS.has(stat):
+			continue
+		_text(table, entry[0], BODY, 15, MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_text(table, Build.Stats.show(stat, now), BODY, 15, Kit.GOLD if changed else Kit.WHITE).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+func _fill_pieces(column: VBoxContainer) -> void:
+	var build: Build = _run.build
+	var evolved: Array = Build.Evolutions.SLOTS.filter(func(slot: String) -> bool: return build.tier(slot) > 0)
+	var pieces: Array = build.upgrades
+	var columns := 2 if pieces.size() <= 14 else 3
+	var wide := 440.0 if columns == 2 else 326.0
+	# A long build gets tighter rows, so all of it stays on the screen.
+	var room := 690.0 - 96.0 * ceili(evolved.size() / 2.0)
+	var tall := minf(84.0, room / maxi(1, ceili(float(pieces.size()) / columns)))
+	if not evolved.is_empty():
+		_text(column, "EVOLUTIONS", HEADING, 17, MUTED)
+		var top := _grid(column, 2)
+		for slot: String in evolved:
+			var path := build.path(slot)
+			var words := _line(top, path, 0, columns * wide / 2.0, 88)
+			for tier in range(1, build.tier(slot) + 1):
+				var entry := _text(words, "%s: %s" % [Build.Evolutions.title(path, tier), Build.Evolutions.detail(path, tier)], BODY, 13.5, TEXT)
+				entry.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_text(column, "UPGRADES", HEADING, 17, MUTED)
 	if pieces.is_empty():
-		_text(column, "Nothing yet.", BODY, 22, MUTED)
-	var grid := GridContainer.new()
-	grid.columns = columns
-	grid.add_theme_constant_override("h_separation", _px(34))
-	grid.add_theme_constant_override("v_separation", 0)
-	column.add_child(grid)
-	var wide := 560.0 if columns == 2 else 410.0
+		_text(column, "Nothing yet.", BODY, 20, MUTED)
+	var grid := _grid(column, columns)
 	for id: String in pieces:
-		var line := HBoxContainer.new()
-		line.custom_minimum_size = Vector2(_px(wide), _px(tall))
-		line.add_theme_constant_override("separation", _px(14))
-		grid.add_child(line)
-		var symbol := Symbol.new(id, false, _build.level(id))
-		symbol.custom_minimum_size = Vector2.ONE * _px(minf(54.0, tall - 8.0))
-		symbol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		line.add_child(symbol)
-		var words := VBoxContainer.new()
-		words.alignment = BoxContainer.ALIGNMENT_CENTER
-		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		words.add_theme_constant_override("separation", 0)
-		line.add_child(words)
+		var level := build.level(id)
+		var most := Build.top_level(id)
+		var words := _line(grid, id, level, wide, tall)
 		var top := HBoxContainer.new()
 		top.add_theme_constant_override("separation", _px(10))
 		words.add_child(top)
-		_text(top, Build.title(id).to_upper(), HEADING, 20, Kit.WHITE)
-		var amount := _build.level(id) if Build.UPGRADES.has(id) else _build.count(id)
-		var most := Build.top_level(id) if Build.UPGRADES.has(id) else 0
+		_text(top, Build.title(id).to_upper(), HEADING, 18, Kit.WHITE)
 		if most > 1:
-			_text(top, "%d / %d" % [amount, most], BODY, 16, Kit.GOLD if amount == most else MUTED)
-		elif amount > 1:
-			_text(top, "×%d" % amount, BODY, 16, MUTED)
-		var detail := _text(words, Build.detail(id, amount), BODY, 16 if columns == 2 else 14.5, Color("d5dbe5"))
+			_text(top, "%d / %d" % [level, most], BODY, 15, Kit.GOLD if level == most else MUTED)
+		var detail := _text(words, Build.detail(id, level), BODY, 15 if columns == 2 else 13.5, TEXT)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+func _grid(parent: Control, columns: int) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = columns
+	grid.add_theme_constant_override("h_separation", _px(26))
+	grid.add_theme_constant_override("v_separation", 0)
+	parent.add_child(grid)
+	return grid
+
+# A picture with words beside it. Returns where the words go.
+func _line(grid: GridContainer, id: String, level: int, wide: float, tall: float) -> VBoxContainer:
+	var line := HBoxContainer.new()
+	line.custom_minimum_size = Vector2(_px(wide), _px(tall))
+	line.add_theme_constant_override("separation", _px(12))
+	grid.add_child(line)
+	var symbol := Symbol.new(id, false, level)
+	symbol.custom_minimum_size = Vector2.ONE * _px(clampf(tall - 8.0, 20.0, 50.0))
+	symbol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(symbol)
+	var words := VBoxContainer.new()
+	words.alignment = BoxContainer.ALIGNMENT_CENTER
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.add_theme_constant_override("separation", 0)
+	line.add_child(words)
+	return words
+
+func _space(parent: Control, points: float) -> void:
+	var gap := Control.new()
+	gap.custom_minimum_size.y = _px(points)
+	parent.add_child(gap)
 
 func _text(parent: Control, words: String, font: Font, points: float, tint: Color) -> Label:
 	var label := Label.new()

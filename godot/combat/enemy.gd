@@ -27,6 +27,8 @@ signal enraged_changed
 var archetype := ""
 var flying := false
 var agent := false
+# An Agent sent from the developer page. Beating it does not end the Space.
+var sparring := false
 # An Agent drops in from above. It cannot be hurt until it lands.
 const ARRIVAL := 1.7
 const FALL_TIME := 0.42
@@ -58,8 +60,9 @@ var hazards: Hazards
 var arena_bounds := AABB(Vector3(-20, 0, -60), Vector3(40, 32, 60))
 var marker_height := 3.2
 var is_fodder := false
-# Salvage this enemy drops during a run, by ID.
-var cargo := ""
+# Experience for the team. Only machines a wave called for are worth any, so
+# nobody can farm the ones that summon more.
+var worth := 0
 # Loitering enemies also chase players who stay in the air.
 var hunts_air := false
 var threat_label := ""
@@ -85,13 +88,20 @@ var _shove := Vector3.ZERO
 var _last_push := Vector3.ZERO
 var _stagger := 0.0
 var _stagger_rest := 0.0
-# Seconds left with its plating knocked loose, after a grapple strike.
-var cracked := 0.0
-const CRACK_TIME := 3.0
-const CRACK_STUN := 1.1
-const CRACK_DAMAGE := 1.5
-const CRACK_AGENT := 1.25
-static var _crack_paint: StandardMaterial3D
+# Slowed machines do everything at a share of their speed, attacks and their
+# warnings alike, so a warning still means what it says.
+const AGENT_RESIST := 0.5
+const MOST_SLOW := 0.7
+const SEIZE_REST := 1.5
+# How often a guest repeats a pull or a slow to the host.
+const CLAIM_GAP := 0.1
+var slowed := 0.0
+var slow_left := 0.0
+var seized := 0.0
+var _seize_rest := 0.0
+var _claim_rest: Dictionary[String, float] = {}
+static var _slow_paint: StandardMaterial3D
+static var _seize_paint: StandardMaterial3D
 # Display only. The simulation always sees the live pose.
 var _frozen := 0
 var _pose_parts: Array[Node3D] = []
@@ -166,40 +176,78 @@ func daze(seconds: float) -> void:
 		stand_down()
 		_stagger = seconds
 
-# Knock its plating loose. It is stunned, unless it is an Agent, and everything
-# hurts it more until the gold fades.
-func crack(seconds := CRACK_TIME) -> void:
-	if not open_to_harm() or is_fodder:
+# Slow it by a share of its speed. The strongest one counts, and Agents shake
+# off half of it.
+func slow(share: float, seconds: float) -> void:
+	if not open_to_harm():
+		return
+	if puppet and not _claimed_lately("slow"):
+		claimed.emit("slow", share, Vector3(seconds, 0, 0))
+	share = minf(share, MOST_SLOW) * (AGENT_RESIST if agent else 1.0)
+	var fresh := slow_left <= 0.0
+	slowed = maxf(share, slowed if not fresh else 0.0)
+	slow_left = maxf(slow_left, seconds)
+	if fresh:
+		_wear()
+
+# Stop it completely for a moment. Agents only slow down, and nothing can be
+# held for ever.
+func seize(seconds: float) -> void:
+	if not open_to_harm():
+		return
+	if agent:
+		slow(MOST_SLOW, seconds)
 		return
 	if puppet:
-		claimed.emit("crack", seconds, Vector3.ZERO)
-	cracked = maxf(cracked, seconds)
+		claimed.emit("seize", seconds, Vector3.ZERO)
+	elif _seize_rest > 0.0:
+		return
+	else:
+		stand_down()
+	seized = maxf(seized, seconds)
+	_seize_rest = seconds + SEIZE_REST
 	_wear()
-	if not agent and not puppet:
-		daze(CRACK_STUN)
+
+func _claimed_lately(kind: String) -> bool:
+	if elapsed < _claim_rest.get(kind, -1.0):
+		return true
+	_claim_rest[kind] = elapsed + CLAIM_GAP
+	return false
+
+func _fade_statuses(dt: float) -> void:
+	_seize_rest = maxf(0.0, _seize_rest - dt)
+	if slow_left <= 0.0 and seized <= 0.0:
+		return
+	slow_left = maxf(0.0, slow_left - dt)
+	seized = maxf(0.0, seized - dt)
+	if slow_left <= 0.0:
+		slowed = 0.0
+	if _flash <= 0.0:
+		_wear()
+
+static func _tint(color: Color) -> StandardMaterial3D:
+	var paint := StandardMaterial3D.new()
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	paint.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	paint.albedo_color = color
+	return paint
 
 # What a part wears when nothing has just hit it.
 func _plain_overlay() -> Material:
-	if cracked <= 0.0:
-		return null
-	if not _crack_paint:
-		_crack_paint = StandardMaterial3D.new()
-		_crack_paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_crack_paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_crack_paint.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		_crack_paint.albedo_color = Color(Kit.GOLD, 0.42)
-	return _crack_paint
+	if seized > 0.0:
+		if not _seize_paint:
+			_seize_paint = _tint(Color(0.75, 0.93, 1.0, 0.55))
+		return _seize_paint
+	if slow_left > 0.0:
+		if not _slow_paint:
+			_slow_paint = _tint(Color(0.20, 0.70, 1.0, 0.24))
+		return _slow_paint
+	return null
 
 func _wear() -> void:
 	for part in _flash_parts:
 		part.material_overlay = _plain_overlay()
-
-func _fade_crack(dt: float) -> void:
-	if cracked <= 0.0:
-		return
-	cracked = maxf(0.0, cracked - dt)
-	if _flash <= 0.0:
-		_wear()
 
 func middle() -> Vector3:
 	return global_position + (Vector3.ZERO if flying else Vector3.UP * marker_height * 0.5)
@@ -262,7 +310,11 @@ func reset() -> void:
 	_last_push = Vector3.ZERO
 	_stagger = 0.0
 	_stagger_rest = 0.0
-	cracked = 0.0
+	slowed = 0.0
+	slow_left = 0.0
+	seized = 0.0
+	_seize_rest = 0.0
+	_claim_rest.clear()
 	arriving = 0.0
 	warded = false
 	guarding = false
@@ -295,8 +347,6 @@ func damage(amount: int) -> bool:
 			return false
 	awake = true
 	dormant = false
-	if cracked > 0.0:
-		amount = roundi(amount * (CRACK_AGENT if agent else CRACK_DAMAGE))
 	if calls_guards and not enraged:
 		amount = mini(amount, maxi(1, hp - maximum / 2))
 	var before := hp
@@ -338,7 +388,8 @@ func shove(direction: Vector3, amount: float) -> void:
 # their footing, and Agents hold firm.
 func drag(toward: Vector3, speed: float) -> void:
 	if puppet:
-		claimed.emit("drag", speed, toward)
+		if not _claimed_lately("drag"):
+			claimed.emit("drag", speed, toward)
 		return
 	if hp > 0 and not agent:
 		if is_fodder:
@@ -538,7 +589,7 @@ func _thaw() -> void:
 func tick(dt: float, players: Array[Walker], fx: Effects, peaceful: bool) -> void:
 	_thaw()
 	_show_ward()
-	_fade_crack(dt)
+	_fade_statuses(dt)
 	if arriving > 0.0:
 		elapsed += dt
 		_advance_arrival(dt, fx)
@@ -578,6 +629,8 @@ func _advance(dt: float, players: Array[Walker], fx: Effects, peaceful: bool) ->
 	if _shove.length_squared() > 0.04:
 		move_and_collide(_shove * dt)
 		_shove *= exp(-9.0 * dt)
+	if seized > 0.0:
+		return
 	if _stagger > 0.0:
 		_stagger -= dt
 		return
@@ -585,7 +638,13 @@ func _advance(dt: float, players: Array[Walker], fx: Effects, peaceful: bool) ->
 	if not victim:
 		return
 	awake = true
-	think(dt, victim, fx)
+	if slow_left <= 0.0:
+		think(dt, victim, fx)
+		return
+	# Movement covers a full step inside think(), so take back the rest of it.
+	var from := position
+	think(dt * (1.0 - slowed), victim, fx)
+	position = from.lerp(position, 1.0 - slowed)
 
 func stand_down() -> void:
 	velocity = Vector3.ZERO

@@ -1,32 +1,39 @@
 extends ColorRect
 
 const Controls = preload("res://player/controls.gd")
-const Kit = preload("res://art/kit.gd")
 const Motion = preload("res://tuning/motion.gd")
 const Setup = preload("res://tuning/setup.gd")
 const Squads = preload("res://combat/squads.gd")
 const Build = preload("res://run/build.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Unlocks = preload("res://run/unlocks.gd")
+const Narrator = preload("res://run/narrator.gd")
+const HumanRun = preload("res://tools/human_run.gd")
 const DifficultyProfile = preload("res://tuning/difficulty.gd")
 const DISPLAY = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
 const TEXT = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
-const MUTED := Color("bdc3cc")
-const PANEL := Color("121c2d")
-const RAISED := Color("26344b")
-const HOVER := Color("1d2a40")
+# The title's colours. Page titles lean like the logo and everything else is
+# upright. The chosen thing is black on a white block.
+const SHADE := Color("070f13")
+const PAPER := Color("eef5f7")
+const BLACK := Color("121418")
+const MUTED := Color("aebcc2")
+const PANEL := Color("0f1b20")
+const RAISED := Color("22323a")
+const HOVER := Color("18272e")
+const TRACK := Color("3a4b53")
 # Shown at the bottom of the panel for the setting under the cursor or focus.
 const HINTS := {
+	"record_for_ai": "Saves every Solo run on this computer to train the AI pilot. Off again when you quit.",
 	"practice_mode": "Changing modes restarts the course when you resume.",
 	"steering": "How sharply you can turn in the air. Higher turns faster.",
 	"show_speed": "Shows current and peak horizontal speed above your weapon.",
-	"show_ghost": "Race a recording of your best Traversal Trial.",
 	"enemy_attacks": "Turn off to practice on passive targets.",
 	"immortal": "Take no damage. Solo runs will not be saved.",
 	"unlimited": "Never reload. Solo runs will not be saved.",
 	"unlimited_hover": "Hover as long as you like. Solo runs will not be saved.",
 	"instant_respawn": "Defeated targets return at once.",
-	"taunts": "Hear from the Landlord during a run and on the results screen.",
+	"taunts": "Hear the Oracle think aloud during a run and on the results screen.",
 	"practice_encounter": "The squad on the combat deck. Changing it restores all targets.",
 	"practice_tier": "Higher tiers attack faster and hit harder. Changing it restarts the fight.",
 	"all_solo_tiers": "Choose any Solo difficulty. Runs above your earned tier give no unlocks or records.",
@@ -36,10 +43,9 @@ const HINTS := {
 	"speed_fov": "Widens the view as you go faster.",
 	"shake": "How hard explosions, kills and damage shake the picture. Your aim never moves.",
 	"hit_pause": "Holds an enemy’s pose for an instant when you hit it.",
-	"bank": "How far the camera leans on swings and wall skims.",
+	"bank": "How far the camera leans on wall skims.",
 	"distance": "How far the camera sits behind you.",
 	"shoulder": "Moves the camera left or right of center.",
-	"toggle_hook": "Press once to grapple and again to release.",
 	"toggle_hover": "Press the Hover key once to hover and again to drop. Landing also ends it.",
 	"jump_hover": "Press and hold Jump in midair to hover. The Hover key works too.",
 	"pad_speed": "How fast the right stick turns the camera.",
@@ -50,19 +56,20 @@ const HINTS := {
 	"frame_limit": "Lower limits reduce heat and fan noise.",
 	"quality": "Low removes shadows, glow and fog.",
 	"render_scale": "Lower values run faster. Text stays sharp.",
+	"retro_picture": "Fewer lines and colours, like an old console. Text stays sharp.",
 	"vsync": "Prevents tearing and can add a little input delay.",
 	"hitmarkers": "The sound that confirms a hit.",
 	"impacts": "Bullets striking armor and walls.",
 }
 const KEY_HINT := "Select a control, then press a key or mouse button. A key already in use swaps places."
 const KEY_GROUPS := {
-	"Movement": ["Forward", "Back", "Left", "Right", "Jump", "Dodge", "Slide", "Hook", "Hover"],
-	"Weapons": ["Fire", "Reload", "Carbine", "Shotgun", "Locator", "Blaster", "Previous", "Cycle up", "Cycle down"],
+	"Movement": ["Forward", "Back", "Left", "Right", "Jump", "Dodge", "Slide", "Exploit", "Exploit 2", "Hover"],
+	"Weapons": ["Fire", "Reload", "Carbine", "Shotgun", "Bow", "Blaster", "Previous", "Cycle up", "Cycle down"],
 	"General": ["Build", "Reset", "Diagnostics"],
 }
 const KEY_NAMES := {
 	"Jump": "Jump / wall jump", "Dodge": "Dash",
-	"Slide": "Slide / dive", "Hook": "Grapple", "Previous": "Cycle weapons",
+	"Slide": "Slide / dive", "Exploit 2": "Exploit (second button)", "Previous": "Cycle weapons",
 	"Cycle up": "Previous weapon", "Cycle down": "Next weapon", "Build": "Look over your build", "Reset": "Restart"
 }
 const PATH := "user://practice.cfg"
@@ -71,18 +78,19 @@ const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1
 const LIMITS := [0, 30, 60, 120, 144, 240]
 const QUALITY_NAMES := ["Low", "Balanced", "High"]
 enum DisplayMode { BORDERLESS, WINDOWED }
-enum PracticeMode { FREE, TRAVERSAL, ARENA }
-const MODE_NAMES := ["Free Practice", "Traversal Trial", "Solo"]
-# Keep the original config IDs. The retired ID 0 falls back to Free Practice.
-const SAVED_MODE_IDS := [1, 2, 3]
-var show_ghost := true
+# Lines kept free for the text at the bottom.
+const HINT_LINES := 2
+enum PracticeMode { FREE, ARENA }
+const MODE_NAMES := ["Free Practice", "Solo"]
+# Keep the original config IDs. The retired IDs 0 and 2 fall back to Free Practice.
+const SAVED_MODE_IDS := [1, 3]
 var show_speed := false
 var enemy_attacks := true
 var taunts := true
 var hit_pause := true
 # Chosen on the Solo screen.
-const OPTIONS := ["show_ghost", "show_speed", "enemy_attacks", "taunts", "hit_pause", "immortal", "unlimited", "unlimited_hover", "instant_respawn", "practice_encounter",
-	"practice_tier", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale"]
+const OPTIONS := ["show_speed", "enemy_attacks", "taunts", "hit_pause", "immortal", "unlimited", "unlimited_hover", "instant_respawn", "practice_encounter",
+	"practice_tier", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale", "retro_picture"]
 const AUDIO := ["Master", "Hitmarkers", "Weapons", "Impacts", "Movement", "Enemies", "Ambience", "Music"]
 const AUDIO_KEYS := ["master", "hitmarkers", "weapons", "impacts", "movement", "enemies", "ambience", "music"]
 const SETTINGS := ["distance", "shoulder",
@@ -90,6 +98,7 @@ const SETTINGS := ["distance", "shoulder",
 signal resume
 signal main_menu_requested
 signal benchmark_requested
+signal pilot_requested
 # An action for the current Solo run, or a change to one upgrade's level.
 signal dev_requested(action: String, id: String, change: int)
 
@@ -110,6 +119,7 @@ var resolution := 1
 var frame_limit := 0
 var vsync := true
 var render_scale := 1.0
+var retro_picture := true
 var master := 85.0
 var hitmarkers := 100.0
 var weapons := 90.0
@@ -131,7 +141,6 @@ var main_button := Button.new()
 var close_button := Button.new()
 var mode_choice: OptionButton
 var tier_choice: OptionButton
-var circuit := VBoxContainer.new()
 var options := VBoxContainer.new()
 var enemy_attacks_row: Control
 var instant_respawn_row: Control
@@ -142,11 +151,18 @@ var tabs := TabContainer.new()
 var hint := Label.new()
 var defaults_button := Button.new()
 var _unit := 1.0
+# Record Solo runs for the imitation pilot. Not saved.
+var record_for_ai := false
+var _pilot_row: Control
 var _dev_note: Label
 var _dev_list := VBoxContainer.new()
 # Rows, section titles and level readouts on the developer page, by upgrade or family.
 var _dev_rows := {}
 var _dev_heads := {}
+var _dev_stats: Label
+# Evolution tiers for the weapon, the Exploit, movement and the passive.
+const PRESETS := [["Generalist", "1/1/1/1"], ["Weapon specialist", "3/1/0/0"], ["Exploit specialist", "1/3/0/0"],
+	["Movement specialist", "1/0/3/0"], ["Passive specialist", "0/1/0/3"], ["Hybrid", "2/2/0/0"], ["None", "0/0/0/0"]]
 var _dev_levels := {}
 # The highest earned tier. The developer switch only affects Solo.
 var solo_tier_limit := DifficultyProfile.MAX_TIER:
@@ -183,7 +199,7 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	_saves = load_saved
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	color = Color(0.02, 0.036, 0.065, 0.94)
+	color = Color(SHADE, .94)
 	theme = Theme.new()
 	hide()
 	for key: String in SETTINGS:
@@ -198,8 +214,9 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 	if load_saved:
 		config.load(PATH)
 	controls.restore_bindings(config)
-	# Older builds stored the default air steering setting in motion0.
-	motion.steering = config.get_value("motion", "steering", config.get_value("motion0", "steering", motion.steering))
+	# Older builds always wrote this down, so their default of 26 was not a choice.
+	var steering: float = config.get_value("motion", "steering", config.get_value("motion0", "steering", motion.steering))
+	motion.steering = config.get_value("motion", "air_steering", motion.steering if is_equal_approx(steering, 26.0) else steering)
 	for key: String in SETTINGS:
 		restore(tune, "setup", key)
 	for key: String in OPTIONS:
@@ -241,7 +258,7 @@ func _build_header() -> void:
 	column.add_child(header)
 	heading = label(header, "PAUSED")
 	heading.add_theme_font_override("font", DISPLAY)
-	heading.add_theme_color_override("font_color", Kit.WHITE)
+	heading.add_theme_color_override("font_color", PAPER)
 	_fit(func() -> void:
 		header.add_theme_constant_override("separation", _px(12))
 		heading.add_theme_font_size_override("font_size", _px(44)))
@@ -260,13 +277,16 @@ func _build_footer() -> void:
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.max_lines_visible = HINT_LINES
 	hint.add_theme_color_override("font_color", MUTED)
 	footer.add_child(hint)
 	defaults_button.text = "RESET TO DEFAULTS"
 	defaults_button.pressed.connect(func() -> void: restore_defaults(tabs.current_tab))
 	footer.add_child(defaults_button)
 	_fit(func() -> void:
-		footer.custom_minimum_size.y = _px(48)
+		# Room for two lines, so a longer hint never moves the menu.
+		var line := ceili(TEXT.get_height(maxi(14, _px(20))))
+		footer.custom_minimum_size.y = maxi(_px(48), line * HINT_LINES + hint.get_theme_constant("line_spacing") * (HINT_LINES - 1))
 		footer.add_theme_constant_override("separation", _px(24)))
 
 func _build_game(game: VBoxContainer) -> void:
@@ -275,8 +295,6 @@ func _build_game(game: VBoxContainer) -> void:
 	mode_choice.item_selected.connect(select_mode)
 	check(game, "Speed display", self, "show_speed")
 	slider(game, "Air steering", motion, "steering", 10, 65, 1, "%d m/s²")
-	game.add_child(circuit)
-	check(circuit, "Race your best ghost", self, "show_ghost")
 	game.add_child(options)
 	section(options, "Fight")
 	var tiers: Array[String] = []
@@ -296,13 +314,12 @@ func _build_game(game: VBoxContainer) -> void:
 	)
 	enemy_attacks_row = check(options, "Enemy attacks", self, "enemy_attacks")
 	instant_respawn_row = check(options, "Instant respawns", self, "instant_respawn")
-	taunts_row = check(options, "Landlord taunts", self, "taunts")
+	taunts_row = check(options, "Narration", self, "taunts")
 	section(options, "Practice aids")
 	check(options, "Invulnerable", self, "immortal")
 	check(options, "Unlimited ammunition", self, "unlimited")
 	check(options, "Unlimited hover", self, "unlimited_hover")
-	for list: Container in [circuit, options]:
-		_fit(func() -> void: list.add_theme_constant_override("separation", _px(4)))
+	_fit(func() -> void: options.add_theme_constant_override("separation", _px(4)))
 	restart.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_fit(func() -> void: restart.custom_minimum_size.y = _px(40))
 	options.add_child(restart)
@@ -326,7 +343,6 @@ func _build_camera(camera: VBoxContainer) -> void:
 
 func _build_controls(keys: VBoxContainer) -> void:
 	section(keys, "Hold or toggle")
-	check(keys, "Toggle grapple", controls, "toggle_hook")
 	check(keys, "Toggle hover", controls, "toggle_hover")
 	check(keys, "Hover with Jump", controls, "jump_hover")
 	check(keys, "Automatic hopping", controls, "auto_hop")
@@ -371,6 +387,7 @@ func _build_display(display: VBoxContainer) -> void:
 	section(display, "Performance")
 	choice(display, "Quality", QUALITY_NAMES, quality, "quality").item_selected.connect(change_option.bind("quality"))
 	slider(display, "3D resolution", self, "render_scale", 0.5, 1.0, 0.05, "%d%%", 100.0)
+	check(display, "Retro picture", self, "retro_picture")
 	choice(display, "Frame limit", ["Off", "30", "60", "120", "144", "240"], frame_limit, "frame_limit").item_selected.connect(change_option.bind("frame_limit"))
 	check(display, "Vertical sync", self, "vsync")
 	section(display, "Benchmark")
@@ -391,15 +408,12 @@ func _build_unlocks(list: VBoxContainer) -> void:
 		var shown := label(line, "")
 		shown.size_flags_horizontal = Control.SIZE_SHRINK_END
 		_unlock_states[id] = shown
-	if developer_tools():
-		var button := _dev_button(row(list, "Unlock everything", "Developer tool. Opens every unlock and Clearance Tier for good."), "UNLOCK", 200)
-		button.pressed.connect(func() -> void: dev_requested.emit("unlock", "", 0))
 
 func show_unlocks(unlocks: Unlocks) -> void:
 	for id: String in _unlock_states:
 		var open := unlocks.has(id)
 		_unlock_states[id].text = "Unlocked" if open else "Locked"
-		_unlock_states[id].add_theme_color_override("font_color", Kit.GOLD if open else MUTED)
+		_unlock_states[id].add_theme_color_override("font_color", PAPER if open else MUTED)
 
 static func developer_tools() -> bool:
 	return OS.is_debug_build() or "--dev-tools" in OS.get_cmdline_user_args()
@@ -407,19 +421,46 @@ static func developer_tools() -> bool:
 func _build_dev(dev: VBoxContainer) -> void:
 	section(dev, "Solo")
 	check(dev, "Allow all Solo difficulties", self, "all_solo_tiers")
+	_dev_button(row(dev, "Unlock everything", "Opens every unlock and Clearance Tier for good."), "UNLOCK", 200).pressed.connect(
+		func() -> void: dev_requested.emit("unlock", "", 0))
+	section(dev, "AI pilot")
+	var pilot := _dev_button(row(dev, "Watch the pilot play", "Starts new runs and replays old ones. F9 opens it from the title too."), "OPEN", 200)
+	pilot.pressed.connect(func() -> void: pilot_requested.emit())
+	_pilot_row = pilot.get_parent().get_parent()
+	remember(self, "record_for_ai")
+	check(dev, "Record for AI", self, "record_for_ai")
+	var folder := _dev_button(row(dev, "Recorded runs"), "OPEN FOLDER", 200)
+	folder.pressed.connect(func() -> void:
+		if not HumanRun.open_folder():
+			folder.text = "UNAVAILABLE")
+	section(dev, "Current run")
 	_dev_note = label(dev, "Start a Solo run for more tools.")
 	dev.add_child(_dev_list)
 	_fit(func() -> void: _dev_list.add_theme_constant_override("separation", _px(4)))
 	section(_dev_list, "This run")
 	for item: Array in [
 		["Offer an upgrade", "offer", "OFFER    F1", "Opens a choice of three. Using any of these tools stops the run from being saved."],
+		["Gain a level", "level", "+1 LEVEL", "The upgrade waits until the wave ends, as usual."],
+		["Gain ten levels", "level10", "+10 LEVELS", ""],
+		["Choose what is owed", "choose", "CHOOSE", "Opens every waiting upgrade and evolution now."],
+		["Evolution point", "point", "+1 POINT", "One more than the run would give."],
+		["Random build", "random", "RANDOM", "The picks and points this level would have, at random."],
+		["Send small machines", "group", "SEND 8", ""],
+		["Send large machines", "large", "SEND 3", ""],
+		["Send an Agent", "agent", "SEND 1", "It counts as a larger enemy, and beating it does not end the Space."],
 		["Refill health, hover and ammunition", "refill", "REFILL    F2", "Also gives back your air dash."],
 		["Defeat an Agent", "kill", "DEFEAT    F4", "The one you are fighting, or the closest."],
 		["Clear this Space", "clear", "CLEAR    F10", "Defeats every Agent, then moves on through the usual choices."],
 	]:
 		var button := _dev_button(row(_dev_list, item[0], item[3]), item[2], 200)
 		button.pressed.connect(func() -> void: dev_requested.emit(item[1], "", 0))
-	for family: String in ["Speed", "Tricks", "Blasts", "Shots", "Shock", "Carbine", "Shotgun", "Locator", "Blaster"]:
+	section(_dev_list, "Evolutions")
+	for preset: Array in PRESETS:
+		var pick := _dev_button(row(_dev_list, preset[0], "Weapon, Exploit, movement and passive."), preset[1], 200)
+		pick.pressed.connect(func() -> void: dev_requested.emit("tiers", preset[1], 0))
+	section(_dev_list, "Computed values")
+	_dev_stats = label(_dev_list, "")
+	for family: String in Build.FAMILIES:
 		section(_dev_list, family)
 		_dev_heads[family] = _dev_list.get_child(-1)
 		for id: String in Build.UPGRADES:
@@ -446,21 +487,31 @@ func _dev_button(line: HBoxContainer, text: String, width: int) -> Button:
 	line.add_child(button)
 	return button
 
-# List what the run's gun can use, at the levels it has. No build means no run.
-func show_dev(build: Build) -> void:
+# What the run's gun can use, at the levels it has, and what it adds up to.
+func show_dev(run) -> void:
+	var build: Build = run.build if run else null
 	if not _dev_note:
 		return
 	_dev_note.visible = build == null
 	_dev_list.visible = build != null
 	if not build:
 		return
-	for family: String in _dev_heads:
-		_dev_heads[family].visible = not Weapon.NAMES.has(family) or family == Weapon.NAMES[build.gun]
+	var lines: Array[String] = []
+	for stat: String in Build.Stats.TABLE:
+		lines.append("%s %s" % [Build.Stats.TABLE[stat][0], Build.Stats.show(stat, run.value(stat))])
+	var total := 0.0
+	for kind: int in run.ledger:
+		total += run.ledger[kind]
+	var parts: Array[String] = []
+	for kind: int in run.ledger:
+		parts.append("%s %d%%" % [run.Source.NAMES[kind], roundi(100.0 * run.ledger[kind] / maxf(1.0, total))])
+	_dev_stats.text = "  ·  ".join(lines) + "\n\nDamage %d, %d per second. %s" % [roundi(total), roundi(total / maxf(1.0, run.elapsed)), "  ·  ".join(parts)]
+	_dev_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	for id: String in _dev_rows:
 		_dev_rows[id].visible = build.fits(id)
 		var level := build.level(id)
 		_dev_levels[id].text = "%d / %d" % [level, Build.top_level(id)]
-		_dev_levels[id].add_theme_color_override("font_color", Kit.GOLD if level else MUTED)
+		_dev_levels[id].add_theme_color_override("font_color", PAPER if level else MUTED)
 		_dev_rows[id].set_meta("hint", ("Next: " if level and level < Build.top_level(id) else "") + Build.detail(id, level + 1))
 	if _active:
 		hint.text = _active.get_meta("hint")
@@ -477,8 +528,6 @@ func select_mode(index: int) -> void:
 	mode_choice.select(index)
 	var is_free := practice_mode == PracticeMode.FREE
 	var is_arena := practice_mode == PracticeMode.ARENA
-	options.visible = is_free or is_arena
-	circuit.visible = practice_mode == PracticeMode.TRAVERSAL
 	if enemy_attacks_row:
 		enemy_attacks_row.visible = is_free
 	if instant_respawn_row:
@@ -486,7 +535,7 @@ func select_mode(index: int) -> void:
 	if squad_row:
 		squad_row.visible = is_free
 	if taunts_row:
-		taunts_row.visible = is_arena
+		taunts_row.visible = is_arena and Narrator.written()
 	_lock_tiers()
 	restart.text = "RESTART RUN" if is_arena else "RESET TARGETS"
 
@@ -504,6 +553,9 @@ func open(from_home: bool) -> void:
 	close_button.text = "BACK    ESC" if from_home else "RESUME    ESC"
 	main_button.visible = not from_home
 	restart.visible = not from_home
+	# The pilot takes the place of the title, so it cannot start over a run.
+	if _pilot_row:
+		_pilot_row.visible = from_home
 	show()
 	_describe(null)
 	close_button.grab_focus()
@@ -544,7 +596,7 @@ func save() -> void:
 	if not _saves:
 		return
 	controls.save_bindings(config)
-	config.set_value("motion", "steering", motion.steering)
+	config.set_value("motion", "air_steering", motion.steering)
 	config.set_value("options", "practice_mode", SAVED_MODE_IDS[practice_mode])
 	if developer_tools():
 		config.set_value("dev", "all_solo_tiers", all_solo_tiers)
@@ -622,28 +674,28 @@ func _restyle() -> void:
 	_look = Theme.new()
 	_look.default_font = TEXT
 	for type in ["Button", "TabContainer", "TabBar"]:
-		_look.set_font("font", type, DISPLAY)
+		_look.set_font("font", type, TEXT)
 	_look.default_font_size = maxi(14, _px(20))
-	_look.set_color("font_color", "Label", Kit.WHITE)
+	_look.set_color("font_color", "Label", PAPER)
 	var focus := _box(Color.TRANSPARENT)
 	focus.draw_center = false
-	focus.border_color = Kit.GOLD
+	focus.border_color = PAPER
 	focus.set_border_width_all(maxi(1, _px(2)))
 	_look.set_type_variation("Primary", "Button")
 	for type in ["Button", "Primary"]:
-		var base := Kit.GOLD if type == "Primary" else RAISED
+		var base := PAPER if type == "Primary" else RAISED
 		_look.set_stylebox("normal", type, _box(base, 18, 7))
 		_look.set_stylebox("hover", type, _box(base.lightened(.14), 18, 7))
 		_look.set_stylebox("pressed", type, _box(base.darkened(.16), 18, 7))
 		_look.set_stylebox("disabled", type, _box(Color(base, .4), 18, 7))
 		_look.set_stylebox("focus", type, focus)
 		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
-			_look.set_color(state, type, Kit.INK if type == "Primary" else Kit.WHITE)
+			_look.set_color(state, type, BLACK if type == "Primary" else PAPER)
 		_look.set_color("font_disabled_color", type, Color(MUTED, .5))
-	# On gold, a gold outline would vanish.
-	var bright := focus.duplicate() as StyleBoxFlat
-	bright.border_color = Kit.WHITE
-	_look.set_stylebox("focus", "Primary", bright)
+	# On white, a white outline would vanish, so it stands clear of the block.
+	var apart := focus.duplicate() as StyleBoxFlat
+	apart.set_expand_margin_all(_px(4))
+	_look.set_stylebox("focus", "Primary", apart)
 	_restyle_tabs(focus)
 	_restyle_inputs(focus)
 	_restyle_scrollbar()
@@ -652,17 +704,19 @@ func _restyle() -> void:
 func _restyle_tabs(focus: StyleBox) -> void:
 	var idle := _box(Color.TRANSPARENT, 20, 9)
 	var over := _box(HOVER, 20, 9)
-	var chosen := _box(PANEL, 20, 9)
-	chosen.border_color = Kit.GOLD
-	chosen.border_width_top = _px(4)
+	var chosen := _box(PAPER, 20, 9)
+	# Shows on the white tab and against the dark around it.
+	var ring := focus.duplicate() as StyleBoxFlat
+	ring.border_color = Color("6f8c98")
+	ring.set_border_width_all(maxi(2, _px(3)))
 	for type in ["TabContainer", "TabBar"]:
 		_look.set_stylebox("tab_unselected", type, idle)
 		_look.set_stylebox("tab_hovered", type, over)
 		_look.set_stylebox("tab_selected", type, chosen)
-		_look.set_stylebox("tab_focus", type, focus)
-		_look.set_color("font_selected_color", type, Kit.WHITE)
+		_look.set_stylebox("tab_focus", type, ring)
+		_look.set_color("font_selected_color", type, BLACK)
 		_look.set_color("font_unselected_color", type, MUTED)
-		_look.set_color("font_hovered_color", type, Kit.WHITE)
+		_look.set_color("font_hovered_color", type, PAPER)
 		_look.set_font_size("font_size", type, maxi(14, _px(22)))
 	_look.set_constant("side_margin", "TabContainer", 0)
 	_look.set_stylebox("tabbar_background", "TabContainer", StyleBoxEmpty.new())
@@ -673,7 +727,7 @@ func _restyle_inputs(focus: StyleBox) -> void:
 	# from the left, and keep the text clear of it.
 	_look.set_constant("arrow_margin", "OptionButton", _px(14))
 	_look.set_icon("arrow", "OptionButton", _icon("""<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8">
-		<path d="M1.5 1.5 6 6l4.5-4.5" fill="none" stroke="#bdc3cc" stroke-width="2"/></svg>"""))
+		<path d="M1.5 1.5 6 6l4.5-4.5" fill="none" stroke="#aebcc2" stroke-width="2"/></svg>"""))
 	_look.set_font("font", "OptionButton", TEXT)
 	for state: String in ["normal", "hover", "pressed", "disabled"]:
 		var box := _box({"normal": RAISED, "hover": RAISED.lightened(.14), "pressed": RAISED.darkened(.16), "disabled": Color(RAISED, .4)}[state], 14, 6)
@@ -681,51 +735,51 @@ func _restyle_inputs(focus: StyleBox) -> void:
 		_look.set_stylebox(state, "OptionButton", box)
 	_look.set_stylebox("focus", "OptionButton", focus)
 	_look.set_font("font", "LineEdit", TEXT)
-	_look.set_color("font_color", "LineEdit", Kit.WHITE)
+	_look.set_color("font_color", "LineEdit", PAPER)
 	_look.set_color("font_placeholder_color", "LineEdit", MUTED)
-	_look.set_color("caret_color", "LineEdit", Kit.GOLD)
+	_look.set_color("caret_color", "LineEdit", PAPER)
 	_look.set_stylebox("normal", "LineEdit", _box(RAISED, 14, 6))
 	_look.set_stylebox("focus", "LineEdit", focus)
 	var popup := _box(RAISED, 4, 4)
-	popup.border_color = Color("465a7a")
+	popup.border_color = Color("50656f")
 	popup.set_border_width_all(1)
 	_look.set_stylebox("panel", "PopupMenu", popup)
-	_look.set_stylebox("hover", "PopupMenu", _box(Color("3a4d6c")))
+	_look.set_stylebox("hover", "PopupMenu", _box(Color("3b515b")))
 	_look.set_constant("item_start_padding", "PopupMenu", _px(10))
 	_look.set_constant("item_end_padding", "PopupMenu", _px(14))
 	_look.set_constant("v_separation", "PopupMenu", _px(8))
 	_look.set_font_size("font_size", "PopupMenu", _look.default_font_size)
-	_look.set_icon("unchecked", "CheckButton", switch_icon("4b5c75", 12))
-	_look.set_icon("checked", "CheckButton", switch_icon(Kit.GOLD.to_html(false), 32))
+	_look.set_icon("unchecked", "CheckButton", switch_icon(TRACK, MUTED, 4))
+	_look.set_icon("checked", "CheckButton", switch_icon(PAPER, BLACK, 24))
 	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
 		_look.set_stylebox(state, "CheckButton", StyleBoxEmpty.new())
 	_look.set_stylebox("focus", "CheckButton", focus)
-	var track := _box(Color("35445c"), 0, 2)
-	var filled := _box(Kit.GOLD, 0, 2)
+	var track := _box(TRACK, 0, 2)
+	var filled := _box(PAPER, 0, 2)
 	_look.set_stylebox("slider", "HSlider", track)
 	_look.set_stylebox("grabber_area", "HSlider", filled)
 	_look.set_stylebox("grabber_area_highlight", "HSlider", filled)
-	var knob := """<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18"><circle cx="9" cy="9" r="%s" fill="#fff4d6"/></svg>"""
-	_look.set_icon("grabber", "HSlider", _icon(knob % "7"))
-	_look.set_icon("grabber_highlight", "HSlider", _icon(knob % "9"))
+	var knob := """<svg xmlns="http://www.w3.org/2000/svg" width="18" height="20"><rect x="%s" width="%s" height="20" fill="#eef5f7"/></svg>"""
+	_look.set_icon("grabber", "HSlider", _icon(knob % [5, 8]))
+	_look.set_icon("grabber_highlight", "HSlider", _icon(knob % [3, 12]))
 
 func _restyle_scrollbar() -> void:
-	_look.set_stylebox("scroll", "VScrollBar", _box(Color("1a263a"), 3, 0))
-	_look.set_stylebox("scroll_focus", "VScrollBar", _box(Color("1a263a"), 3, 0))
-	_look.set_stylebox("grabber", "VScrollBar", _box(Color("465a7a")))
-	_look.set_stylebox("grabber_highlight", "VScrollBar", _box(Color("6079a0")))
-	_look.set_stylebox("grabber_pressed", "VScrollBar", _box(Kit.GOLD))
+	_look.set_stylebox("scroll", "VScrollBar", _box(Color("16242b"), 3, 0))
+	_look.set_stylebox("scroll_focus", "VScrollBar", _box(Color("16242b"), 3, 0))
+	_look.set_stylebox("grabber", "VScrollBar", _box(Color("50656f")))
+	_look.set_stylebox("grabber_highlight", "VScrollBar", _box(Color("7a929d")))
+	_look.set_stylebox("grabber_pressed", "VScrollBar", _box(PAPER))
 
 func _icon(svg: String) -> Texture2D:
 	var icon := Image.new()
 	icon.load_svg_from_string(svg, _unit)
 	return ImageTexture.create_from_image(icon)
 
-func switch_icon(track_color: String, knob_x: int) -> Texture2D:
+func switch_icon(track: Color, knob: Color, knob_x: int) -> Texture2D:
 	return _icon("""<svg xmlns="http://www.w3.org/2000/svg" width="44" height="24">
-		<rect width="44" height="24" rx="12" fill="#%s"/>
-		<circle cx="%d" cy="12" r="8.5" fill="#101b29"/>
-	</svg>""" % [track_color, knob_x])
+		<rect width="44" height="24" fill="#%s"/>
+		<rect x="%d" y="4" width="16" height="16" fill="#%s"/>
+	</svg>""" % [track.to_html(false), knob_x, knob.to_html(false)])
 
 # Light the row under a moving pointer, otherwise the row holding focus.
 func _process(_dt: float) -> void:
@@ -782,8 +836,7 @@ func section(parent: Control, title: String) -> void:
 	var margin := MarginContainer.new()
 	parent.add_child(margin)
 	var text := label(margin, title.to_upper())
-	text.add_theme_font_override("font", DISPLAY)
-	text.add_theme_color_override("font_color", Kit.GOLD)
+	text.add_theme_color_override("font_color", MUTED)
 	var first := margin.get_index() == 0 and parent != options
 	_fit(func() -> void:
 		margin.add_theme_constant_override("margin_left", _px(14))

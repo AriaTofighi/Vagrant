@@ -35,11 +35,9 @@ const SLANT := .24
 const LOW_HEALTH := 30
 const BANNER_SECONDS := 3.0
 const TECH_SECONDS := 1.5
-const Trial = preload("res://traversal_trial.gd")
 var _display := FontVariation.new()
 var _unit := 1.0
 var _recent_hp := 0.0
-var trial: Trial
 var wave_spawner: Node = null
 var run = null
 var show_speed := false
@@ -143,10 +141,6 @@ func track_tech(before: float, dt: float) -> void:
 	var previous := _last_tech
 	if player.skim_gain > 0.0:
 		_last_tech = "WALL SKIM"
-	elif player.hook.struck:
-		_last_tech = "GRAPPLE STRIKE"
-	elif player.hook.timed_release:
-		_last_tech = "SLINGSHOT"
 	elif player.slide_gain > 0.0:
 		_last_tech = "DIVE SLIDE"
 	else:
@@ -212,11 +206,6 @@ func warning_text(at: Vector2, title: String, color := DANGER) -> void:
 func stroke(a: Vector2, b: Vector2, color: Color, width := 2.0) -> void:
 	draw_line(a, b, SHADOW, width + 2.5, true)
 	draw_line(a, b, color, width, true)
-
-func clock(seconds: float) -> String:
-	# Round once so a time just below a minute cannot display as 00:60.00.
-	var hundredths := roundi(seconds * 100.0)
-	return "%02d:%02d.%02d" % [floori(hundredths / 6000.0), floori(hundredths / 100.0) % 60, hundredths % 100]
 
 func slab(rect: Rect2, tint: Color) -> void:
 	if rect.size.x < 1.0 or tint.a <= 0.0:
@@ -284,25 +273,65 @@ func draw_vitals(bottom: float) -> void:
 		words(Vector2(GUTTER + after, bottom - 23), "+%d" % run.healed, TITLE,
 			Color(Kit.WHITE, smoothstep(0.0, .3, run.healed_left)))
 	draw_dashes(Vector2(GUTTER + WIDTH, bottom - 31))
-	if player.hook.cooling:
-		var seconds := ceili(player.hook.cooldown_left * 10.0 - 0.00001) / 10.0
-		words(Vector2(GUTTER + WIDTH + 12, bottom - 25), "Hook %.1fs" % seconds, LABEL, MUTED)
-	elif combat_active:
-		draw_strike(Vector2(GUTTER + WIDTH + 28, bottom - 31))
+	if run:
+		draw_exploit(Vector2(GUTTER + WIDTH + 38, bottom - 20))
 
-# The bracket from around a machine. Gold while a grapple strike is ready.
-func draw_strike(at: Vector2) -> void:
-	var ready := player.hook.strike_ready
-	bracket((at * _unit).round(), 14.0, Kit.GOLD if ready else Color(MUTED, .55))
-	if ready:
-		draw_circle((at * _unit).round(), 6.5 * _unit, SHADOW)
-		draw_circle((at * _unit).round(), 5.0 * _unit, Kit.GOLD)
+# The Exploit's picture, with its cooldown around it and its key below. A full
+# gold ring means it is ready.
+func draw_exploit(at: Vector2) -> void:
+	var exploit = run.exploit
+	var middle := (at * _unit).round()
+	var radius := roundf(19.0 * _unit)
+	var ready: bool = exploit.charges > 0
+	draw_colored_polygon(Symbol.hexagon(middle, radius), Color(Symbol.PLATE, .8))
+	var id: String = run.build.part("Exploit")
+	Symbol.Glyphs.draw(self, id, middle, radius * .58, Symbol.ink(id) if ready else Color(MUTED, .55))
+	draw_arc(middle, radius + 3.0 * _unit, 0, TAU, 48, SHADOW, 5.0 * _unit, true)
+	var share: float = exploit.progress()
+	draw_arc(middle, radius + 3.0 * _unit, -PI * .5, -PI * .5 + TAU * share, 48, Kit.GOLD if share >= 1.0 else (Kit.WHITE if ready else MUTED), 3.0 * _unit, true)
+	var most: int = exploit.most()
+	if most > 1:
+		for i in most:
+			_diamond(middle + Vector2((i - (most - 1) * .5) * 13.0, -31) * _unit, 4.5 * _unit, Kit.GOLD if i < exploit.charges else Color(MUTED, .6))
+	if run.battery() > 0.0:
+		draw_arc(middle, radius - 3.0 * _unit, PI * .5, PI * .5 + TAU * run.battery(), 40, Symbol.tint("Synergy"), 2.5 * _unit, true)
+	words(at + Vector2(32, 6), controls.label("Exploit"), LABEL, Kit.WHITE if ready else MUTED)
 
-func bracket(at: Vector2, extent: float, tint: Color) -> void:
-	for i in 4:
-		var out := Vector2.ONE.rotated(i * PI / 2) * extent * _unit
-		stroke(at + out, at + out - Vector2(out.x * .5, 0), tint, 2.0)
-		stroke(at + out, at + out - Vector2(0, out.y * .5), tint, 2.0)
+# The team's level and how far the next one is, with a mark for each upgrade
+# that is waiting for the end of the wave.
+func draw_level(bottom: float) -> void:
+	var now = run.experience
+	var y := bottom - 86
+	var risen := smoothstep(0.0, .5, run.level_left)
+	words(Vector2(GUTTER, y), "Level %d" % now.level, LABEL, Kit.WHITE.lerp(Kit.GOLD, risen))
+	var bar := Rect2(Vector2(GUTTER, y + 7) * _unit, Vector2(WIDTH, 5) * _unit)
+	meter(bar, now.progress(), Kit.GOLD if now.full() else Symbol.TINTS["Exploit"])
+	if risen > 0.0:
+		slab(bar.grow(2.0 * _unit * risen), Color(Kit.GOLD, .65 * risen))
+	var due := mini(now.pending(), 8)
+	for i in due:
+		_diamond(Vector2(GUTTER + WIDTH - 5 - i * 14.0, y - 6) * _unit, 4.5 * _unit, Kit.GOLD)
+	if run.points() > 0:
+		var middle := Vector2(GUTTER + WIDTH - 9 - due * 14.0, y - 6) * _unit
+		draw_colored_polygon(Symbol.hexagon(middle, 7.5 * _unit), Symbol.RIMS["Epic"])
+
+# Marked enemies show through walls, so this ignores what is in the way.
+func draw_marks() -> void:
+	for enemy: Enemy in run.passive.shown():
+		var at: Vector3 = run.center(enemy)
+		if camera.is_position_behind(at):
+			continue
+		var spot := camera.unproject_position(at)
+		if not Rect2(Vector2.ZERO, size).has_point(spot):
+			continue
+		var tint: Color = Symbol.TINTS["Passive"]
+		var reach := (9.0 if enemy.is_fodder else 14.0) * _unit
+		# Two halves slightly out of step, like the picture for it.
+		for side: int in [-1, 1]:
+			var shift := Vector2(side * 2.5 * _unit, side * 1.5 * _unit)
+			var half := PackedVector2Array([spot + shift + Vector2(0, -reach), spot + shift + Vector2(side * reach, 0), spot + shift + Vector2(0, reach)])
+			draw_polyline(half, SHADOW, 4.0 * _unit, true)
+			draw_polyline(half, tint, 2.0 * _unit, true)
 
 # One arrow per dash you can use now. A spent dash leaves its outline.
 func draw_dashes(at: Vector2) -> void:
@@ -373,47 +402,11 @@ func draw_equipment(right: float, bottom: float) -> void:
 		words(Vector2(right, above - 28), "Peak %.1f" % peak_speed, LABEL, MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
 		words(Vector2(right - 112, above - 28), "%.1f m/s" % speed, TITLE, Kit.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 
-func draw_trial() -> void:
-	var n := trial.splits.size()
-	var total := Trial.Route.GATES.size()
-	var pb := "—" if trial.best.is_empty() else clock(trial.best[-1])
-	var reset := controls.label("Reset") + "   Restart"
-	var title := "TRAVERSAL   /   %02d OF %02d" % [n, total]
-	var detail := "Move to start     •     " + reset
-	if trial.finished:
-		title = "NEW PERSONAL BEST" if trial.record else "CIRCUIT COMPLETE"
-		detail = reset + ("     PB not saved" if trial.save_failed else "")
-	elif trial.started:
-		var to_gate: Vector3 = Trial.Route.START + Trial.Route.GATES[n] - player.position
-		var local := camera.global_basis.inverse() * to_gate
-		var angle := atan2(local.x, -local.z)
-		var turn := ""
-		if absf(angle) > .65:
-			turn = "LEFT   " if angle < 0.0 else "RIGHT   "
-		detail = "%s%s    %d m" % [turn, Trial.Route.NAMES[n], roundi(to_gate.length())]
-	var right := GUTTER + 344
-	words(Vector2(GUTTER, 46), title, 18, Kit.GOLD)
-	words(Vector2(GUTTER, 94), clock(trial.time), 44)
-	words(Vector2(right, 92), "PB   " + pb, 18, Kit.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
-	words(Vector2(GUTTER, 125), detail, 20)
-	if trial.finished:
-		for i in n:
-			var y := 168 + 26 * i
-			words(Vector2(GUTTER, y), Trial.Route.NAMES[i], 17)
-			words(Vector2(GUTTER + 232, y), clock(trial.splits[i]), 18, Kit.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
-			if trial.has_delta:
-				var gap := trial.differences[i]
-				words(Vector2(right, y), "%+.2f" % gap, 18, Kit.GOLD if gap <= 0 else DANGER, HORIZONTAL_ALIGNMENT_RIGHT)
-	elif n:
-		words(Vector2(GUTTER, 156), "Split %02d    %s" % [n, clock(trial.splits[-1])], 18, MUTED)
-		if trial.has_delta:
-			words(Vector2(right, 156), "%+.2f s" % trial.delta, 19, Kit.GOLD if trial.delta <= 0 else DANGER, HORIZONTAL_ALIGNMENT_RIGHT)
-
 # Three waves and then the Agent, filling up from left to right.
 func draw_hunt() -> void:
 	var stage: int = wave_spawner.stage
 	var count: int = wave_spawner.WAVE_COUNT
-	var final: bool = run.space >= run.SPACES
+	var final: bool = run.space >= run.last_space
 	var y := 40.0
 	if not final:
 		for i in count:
@@ -427,6 +420,19 @@ func draw_hunt() -> void:
 # What the run has picked up so far. The Build key says what each one does.
 func draw_build() -> void:
 	var at := Vector2(GUTTER + 14, 86)
+	# Evolutions first, on a line of their own.
+	var lines := 0
+	for slot: String in run.build.Evolutions.SLOTS:
+		var tier: int = run.build.tier(slot)
+		if tier == 0:
+			continue
+		var spot := (at + Vector2(lines * 42, 2)) * _unit
+		Symbol.draw_owned(self, run.build.path(slot), 0, spot, 18.0 * _unit)
+		for i in tier:
+			_diamond(spot + Vector2((i - (tier - 1) * .5) * 10.0, 23) * _unit, 3.4 * _unit, Symbol.tint(slot))
+		lines += 1
+	if lines > 0:
+		at.y += 48
 	var placed := 0
 	for id: String in run.build.upgrades:
 		var middle := (at + Vector2((placed % 8) * 33, floorf(placed / 8.0) * 40)) * _unit
@@ -545,7 +551,7 @@ func draw_run(area: Vector2) -> void:
 		if run.boss.warded:
 			_draw_ward(middle, top)
 		# Notches where the fight changes.
-		var parts := 4 if "phase" in run.boss else (2 if run.boss.calls_guards else 1)
+		var parts: int = run.boss.phases if "phases" in run.boss and run.boss.phases > 1 else (2 if run.boss.calls_guards else 1)
 		for i in range(1, parts):
 			var x: float = middle - 230 + 460.0 * i / parts
 			draw_line(Vector2(x + 2, top + 10) * _unit, Vector2(x - 1, top + 24) * _unit, SHADOW, 3.0 * _unit)
@@ -554,12 +560,9 @@ func draw_run(area: Vector2) -> void:
 		if _banner != "":
 			words(Vector2(middle, 186), _banner, LABEL, Color(Kit.GOLD, shown), HORIZONTAL_ALIGNMENT_CENTER)
 		words(Vector2(middle, 236), _banner_title, BANNER, Color(_banner_tint, shown), HORIZONTAL_ALIGNMENT_CENTER)
-	var loaded: String = run.loaded()
-	if loaded != "":
-		words(Vector2(middle, area.y - 74), loaded, LABEL, Kit.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	if run.landlord.line != "":
-		var fade := smoothstep(0.0, .3, run.landlord.left)
-		words(Vector2(GUTTER, area.y - 168), "“%s”" % run.landlord.line, LABEL, Color(Kit.PEARL, fade), HORIZONTAL_ALIGNMENT_LEFT, false)
+	if run.narrator.line != "":
+		var fade := smoothstep(0.0, .3, run.narrator.left)
+		words(Vector2(GUTTER, area.y - 176), "“%s”" % run.narrator.line, LABEL, Color(Kit.PEARL, fade), HORIZONTAL_ALIGNMENT_LEFT, false)
 	if run.notice_left > 0.0:
 		var alpha := smoothstep(0.0, .4, run.notice_left)
 		words(Vector2(GUTTER, area.y - 232), run.notice, TITLE, Color(Kit.GOLD, alpha))
@@ -636,7 +639,7 @@ func draw_contact(point: Vector2, enemy: Enemy, height: float) -> void:
 	if enemy.agent:
 		AgentSymbol.draw(self, point, 9.0 * _unit, DANGER)
 		return
-	var tint := Kit.CYAN if enemy.guarding else (Kit.GOLD if enemy.cargo != "" else DANGER)
+	var tint := Kit.CYAN if enemy.guarding else DANGER
 	# The three enemies that reserve attack tokens, plus wave leaders.
 	var elite := enemy.archetype in ["STRIDER", "KESTREL", "WARDEN"] or Catalog.is_agent(enemy.archetype)
 	var extent := (6.0 if elite else 3.5) * _unit
@@ -665,9 +668,7 @@ func _draw() -> void:
 	draw_edge_glow(maxf(danger, clampf(hurt / .24, 0.0, 1.0) * .5))
 	_unit = maxf(.8, minf(size.x / 1440.0, size.y / 810.0))
 	var area := size / _unit
-	if trial:
-		draw_trial()
-	elif wave_spawner:
+	if wave_spawner:
 		if wave_spawner.preparation_left > wave_spawner.COUNTDOWN_SECONDS:
 			return
 		draw_wave()
@@ -677,9 +678,12 @@ func _draw() -> void:
 			if not camera.current:
 				return
 	var bottom := area.y - 32
-	if _tech_left > 0.0 and not (trial and trial.finished):
+	if _tech_left > 0.0:
 		draw_tech(bottom)
 	draw_vitals(bottom)
+	if run:
+		draw_level(bottom)
+		draw_marks()
 	if player.spotted > 0.0:
 		draw_spotted(area)
 	if run and run.game.coop.active:
@@ -692,53 +696,12 @@ func _draw() -> void:
 		for enemy in enemies:
 			if enemy.visible and enemy.hp > 0:
 				mark_enemy(enemy)
-	var hook := player.hook
-	if hook.has_candidate and not camera.is_position_behind(hook.candidate):
-		var preview := camera.unproject_position(hook.candidate)
-		if Rect2(Vector2.ZERO, size).grow(-14).has_point(preview):
-			var tint := Kit.GOLD if hook.candidate_fresh else Kit.WHITE
-			for i in range(4):
-				var corner := Vector2.UP.rotated(i * PI / 2) * 11.0
-				stroke(preview + corner, preview + corner * 0.6 + corner.orthogonal() * 0.4, tint, 1.5)
-				stroke(preview + corner, preview + corner * 0.6 - corner.orthogonal() * 0.4, tint, 1.5)
-			if is_instance_valid(hook.marked):
-				# A second bracket marks an enemy, to tell it from a wall behind it.
-				for i in range(4):
-					var out := Vector2.ONE.rotated(i * PI / 2) * 13.0
-					stroke(preview + out, preview + out - Vector2(out.x * .5, 0), tint, 2.0)
-					stroke(preview + out, preview + out - Vector2(0, out.y * .5), tint, 2.0)
-			elif hook.candidate_fresh:
-				var dot := preview + Vector2.UP * 7.0
-				draw_circle(dot, 4.0, SHADOW)
-				draw_circle(dot, 3.0 if hook.launch_ready else 1.7, tint)
-	if is_instance_valid(hook.barred) and not hook.deployed:
-		var spent_on: Vector3 = hook.middle(hook.barred)
-		if not camera.is_position_behind(spent_on):
-			bracket(camera.unproject_position(spent_on), 13.0, Color(MUTED, .7))
-	if hook.flying and not camera.is_position_behind(hook.point):
-		var destination := camera.unproject_position(hook.point)
-		draw_arc(destination, 7, 0, TAU, 24, SHADOW, 4, true)
-		draw_arc(destination, 7, 0, TAU, 24, Kit.GOLD, 1.5, true)
-	if hook.active and not camera.is_position_behind(hook.point):
-		var anchor := camera.unproject_position(hook.point)
-		anchor = anchor.clamp(Vector2(22, 22), size - Vector2(22, 22))
-		var radius := 14.0 if hook.taut else 17.0
-		for i in range(4):
-			stroke(anchor + Vector2.UP.rotated(i * PI / 2) * radius,
-				anchor + Vector2.UP.rotated((i + 1) * PI / 2) * radius,
-				Kit.GOLD if hook.taut else Kit.WHITE)
 	draw_sight(c)
 	if diagnostics:
 		var state := player.movement_label()
-		var tension := "Taut" if hook.taut else "Slack"
-		if not hook.active:
-			tension = "Firing" if hook.flying else "Off"
-		var cable_length := player.cable_mount().distance_to(hook.tip) if hook.flying else hook.length
 		var hover_state := "Free" if player.hover_unlimited else ("Active" if player.hovering else ("Ready" if player.hover_charge >= motion.hover_min_start else "Locked"))
 		var lines := [
 			"%.1f m/s    %s" % [player.velocity.length(), state],
-			"Rope    %.1f m    %s" % [cable_length, tension],
-			"Release    %.2f → %.2f m/s" % [hook.speed_before, hook.speed_after],
 			"Hover    %d%%    %s    +%d%%/s" % [roundi(player.hover_charge * 100.0), hover_state, roundi(player.hover_recharge_rate * 100.0)],
 			"Frame    %.2f ms    %d FPS" % [frame_ms, Engine.get_frames_per_second()],
 			"Shots    %d    Mismatch    %d" % [weapon.shots, weapon.mismatches]
@@ -761,13 +724,22 @@ func draw_sight(c: Vector2) -> void:
 			var angle := (i + .5) * TAU / 8
 			draw_arc(c, radius_px, angle - .18, angle + .18, 10, SHADOW, 3.5 * _unit, true)
 			draw_arc(c, radius_px, angle - .18, angle + .18, 10, Kit.WHITE, 1.5 * _unit, true)
-	elif weapon.kind == Weapon.Kind.LOCATOR:
-		# Open corners. The darts only need a target near the middle.
+	elif weapon.kind == Weapon.Kind.BOW:
+		# Four marks close in with the draw, then turn gold when it is full.
+		var full := weapon.draw >= 1.0
+		var ink := Kit.GOLD if full else Kit.WHITE
+		var gap := lerpf(21.0, 9.0, weapon.draw) * _unit
 		for i in 4:
-			var out := Vector2.ONE.rotated(i * PI / 2) * 15 * _unit
-			var bracket := PackedVector2Array([c + out - Vector2(out.x * .5, 0), c + out, c + out - Vector2(0, out.y * .5)])
-			draw_polyline(bracket, SHADOW, 3.5 * _unit, true)
-			draw_polyline(bracket, Kit.WHITE, 1.5 * _unit, true)
+			var out := Vector2.RIGHT.rotated(i * PI / 2)
+			var from := c + out * gap
+			var to := from + out * (9.0 if full else 7.0) * _unit
+			draw_line(from, to, SHADOW, 4.5 * _unit, true)
+			draw_line(from, to, ink, 2.2 * _unit, true)
+		# One pip for each extra arrow on the string.
+		for i in weapon.nocked:
+			var pip := c + Vector2((i - (weapon.nocked - 1) * .5) * 9.0, 29.0) * _unit
+			draw_circle(pip, 4.2 * _unit, SHADOW, true, -1, true)
+			draw_circle(pip, 2.8 * _unit, Kit.GOLD, true, -1, true)
 		mark_locks()
 	elif weapon.kind == Weapon.Kind.BLASTER:
 		for i in 3:
@@ -776,15 +748,7 @@ func draw_sight(c: Vector2) -> void:
 			draw_arc(c, radius_px, angle - .62, angle + .62, 16, Kit.WHITE, 2 * _unit, true)
 		mark_locks()
 	var clearance := maxf(radius_px, 20.0 * _unit)
-	# Keep both bars below the spread ring.
-	var hook := player.hook
-	if hook.taut:
-		var center := c + Vector2.DOWN * (clearance + 12 * _unit)
-		for side: int in [-1, 1]:
-			var end := center + Vector2(side * 17, 0) * _unit
-			draw_line(end, end + Vector2(0, -5) * _unit, Kit.WHITE, 2.5 * _unit, true)
-			if hook.release_strength > 0.0:
-				draw_line(end, end.lerp(center, hook.release_strength), Kit.GOLD, 2.5 * _unit, true)
+	# Keep the bar below the spread ring.
 	if _hover_gauge_alpha > 0.01:
 		var gauge := Rect2(c + Vector2(-29 * _unit, clearance + 22 * _unit), Vector2(58, 4) * _unit)
 		draw_hover_meter(gauge, _hover_gauge_alpha * (1.0 if player.hovering or not player.is_on_floor() else .5))
@@ -804,7 +768,7 @@ func draw_sight(c: Vector2) -> void:
 			if weapon.armored and not weapon.weak:
 				stroke(tip - d.orthogonal() * 3, tip + d.orthogonal() * 3, hit_color, 2 * _unit)
 
-# A small diamond on each enemy that darts are chasing.
+# A small diamond on each enemy that something is chasing.
 func mark_locks() -> void:
 	var seen: Array[Node3D] = []
 	for item in rounds.rounds:
@@ -821,9 +785,8 @@ func mark_locks() -> void:
 		draw_polyline(diamond, SHADOW, 4 * _unit, true)
 		draw_polyline(diamond, Kit.CYAN, 2 * _unit, true)
 
-# Mark only what the player needs to find or answer: attacks, salvage and
-# larger enemies in view. Off-screen arrows are for attacks, salvage and the
-# last few enemies.
+# Mark only what the player needs to find or answer: attacks and larger enemies
+# in view. Off-screen arrows are for attacks and the last few enemies.
 func mark_enemy(enemy: Enemy) -> void:
 	var at := enemy.position + Vector3.UP * enemy.marker_height
 	var local := camera.to_local(at)
@@ -837,14 +800,13 @@ func mark_enemy(enemy: Enemy) -> void:
 	else:
 		var across := Vector2(local.x, -local.y)
 		pos = bounds.get_center() + (across.normalized() if across.length_squared() > 1e-6 else Vector2.DOWN) * size.length()
-	var cargo := enemy.cargo != ""
 	var boss: bool = run != null and enemy == run.boss
 	var color := Color(Kit.WHITE, .75)
 	if enemy.threat_urgent:
 		color = DANGER
 	elif enemy.guarding:
 		color = Kit.CYAN
-	elif (cargo and not enemy.agent) or enemy.threat_label != "":
+	elif enemy.threat_label != "":
 		color = Kit.GOLD
 	var top := pos
 	if on_screen:
@@ -866,7 +828,7 @@ func mark_enemy(enemy: Enemy) -> void:
 			meter(bar, float(enemy.hp) / enemy.maximum, color)
 			top = bar.position + Vector2(bar.size.x * .5, -4 * _unit)
 	else:
-		if not (enemy.threat_urgent or cargo or boss or enemy.agent or enemy.guarding or enemies.size() <= 4):
+		if not (enemy.threat_urgent or boss or enemy.agent or enemy.guarding or enemies.size() <= 4):
 			return
 		# Arrows ride an oval around the sight, clear of everything at the edges.
 		var middle := size * .5

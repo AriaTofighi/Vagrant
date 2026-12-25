@@ -1,10 +1,10 @@
 # Record Solo runs for AI training
 
 1. Start **Play Vagrant.cmd**. In an exported build, start the game with `-- --dev-tools`.
-2. Select **Solo** and switch **Record for AI** to **ON**. For a baseline, use a random seed, leave practice aids off and play as usual. Keep losses as well as wins.
+2. Open **Settings → Dev** and turn on **Record for AI**. Go back and select **Solo**. For a baseline, use a random seed, leave practice aids off and play as usual. Keep losses as well as wins.
 3. Choose **Start Run**. **AI REC + VIDEO** shows the run ID and elapsed time. The switch stays on for subsequent Solo runs until you turn it off or quit the game.
 4. After a win or loss, look for **AI DATA + VIDEO SAVED**. A reset, a return to the main menu or a normal quit also saves the attempt with its own end reason. Each retry gets a new ID.
-5. Use **Solo → Open folder** to see the files. The Windows location is `%APPDATA%\Godot\app_userdata\Vagrant\human_runs`.
+5. Use **Settings → Dev → Open folder** to see the files. The Windows location is `%APPDATA%\Godot\app_userdata\Vagrant\human_runs`.
 
 Only human Solo runs are recorded. Each attempt produces a pair of files with the same name. The `.jsonl` file contains game commands and state. The silent `.mp4` shows the game and its HUD, including upgrade choices and the pause menu. Desktop windows, microphone input and system audio are excluded. Both files stay on this computer. Recording does not change scores or unlocks. These files are separate from the AI Pilot replay list.
 
@@ -13,9 +13,9 @@ Only human Solo runs are recorded. Each attempt produces a pair of files with th
 Use the source checkout with Python 3.10 or later and PyTorch. A CPU installation is sufficient. The trainer uses two PyTorch CPU threads. Training reads the JSONL data. The optional MP4 is for visual review.
 
 1. Start **Play Vagrant.cmd** or run the main scene from the editor. The game starts a local monitor automatically. It checks for finished recordings at startup and every five seconds until the game closes. Exports can record runs, but only the source checkout starts training.
-2. Turn on **Solo → Record for AI**. Finish a run with a random seed. You can use **Allow all Solo difficulties** to play a tier you have not unlocked. The run is eligible for training but still cannot earn records or unlocks. Both wins and losses count. You can start another run immediately.
-3. Open **F9 → AI Pilot**, turn on **Imitate my play**, select **Experienced** and choose **Watch run**. The pilot loads the latest model when the attempt starts. A later training pass does not change an active attempt. A saved pilot replay uses its recorded commands and loadout.
-4. Compare several attempts with your own runs. Check the timing of turns, shots, jumps, dashes and grapples. A higher survival rate alone cannot show whether the pilot plays like you.
+2. Turn on **Settings → Dev → Record for AI**. Finish a run with a random seed. You can use **Allow all Solo difficulties** to play a tier you have not unlocked. The run is eligible for training but still cannot earn records or unlocks. Both wins and losses count. You can start another run immediately.
+3. Press **F9** on the title screen, turn on **Imitate my play**, select **Experienced** and choose **Watch run**. The pilot loads the latest model when the attempt starts. A later training pass does not change an active attempt. A saved pilot replay uses its recorded commands and loadout.
+4. Compare several attempts with your own runs. Check the timing of turns, shots, jumps and dashes. A higher survival rate alone cannot show whether the pilot plays like you.
 
 The monitor waits for each training pass to finish before starting another. It checks for new recordings again after each pass. A pass already in progress can finish after you close the game. The next launch picks up any missed recordings. Unfinished `.partial` files are ignored. Review `build/imitation/monitor.log` for activity, excluded attempts and errors. Set `VAGRANT_PYTHON` to the full path of the Python executable that has PyTorch installed if the default interpreter cannot find it.
 
@@ -46,7 +46,7 @@ For each weapon the pilot also learns pauses of up to one second between bursts.
 
 The pilot uses a delayed mouse controller for aiming. It does not reproduce individual mouse movements or train on the video. All three skill levels use the same recordings. They vary reaction time, turns, aim error and how long they hold movement keys.
 
-Card choices use how often you selected each option when offered. In **AI Pilot**, choose the weapon independently of the seed. If the model has no recordings for that weapon, it borrows habits from the other weapon in its pair (Carbine and Locator, or Shotgun and Blaster). If neither is available, it uses the first recorded profile. The pilot always equips the weapon you select. Command-line Imitation runs still rotate through recorded loadouts by seed, starting with seed 1.
+Card choices use how often you selected each option when offered. In **AI Pilot**, choose the weapon independently of the seed. If the model has no recordings for that weapon, it borrows habits from the other weapon in its pair (Carbine and Bow, or Shotgun and Blaster). If neither is available, it uses the first recorded profile. The pilot always equips the weapon you select. Command-line Imitation runs still rotate through recorded loadouts by seed, starting with seed 1.
 
 ## Video setup
 
@@ -77,7 +77,7 @@ Each line is a JSON object. One file contains one attempt.
 | --- | --- |
 | `start` | Run ID, game and engine versions, UTC start, seed, unlock pool, tier, weapon, initial settings, simulation rate, action columns and button order |
 | `frame` | Observation, first tick, up to eight consecutive commands and their outcome events |
-| `choice` | Upgrade IDs or contracts in display order, the text and values of each upgrade shown, current build and zero-based selection |
+| `choice` | Upgrade IDs, evolution paths or contracts in display order, the text and values of each upgrade shown, current build and zero-based selection |
 | `pause` | Break in gameplay for the pause menu or build sheet |
 | `end` | End reason, counts, final build, kills, damage, result statistics, assistance flag and video status |
 
@@ -87,6 +87,6 @@ The normal observation rate is 15 Hz. Each observation precedes the actions in i
 
 - Read action fields in `start.columns` order. Bit `i` of the button mask corresponds to `start.buttons[i]`. Movement is camera-relative. Turn and tilt are effective input changes in radians since the preceding simulation step. Angles include separate pitch and recoil fields. FOV is in degrees.
 - Positions are world XYZ in metres. Depth holds nine distances to architecture in screen order, capped at 80 m. Enemy and projectile visibility uses the camera frustum and a ray to a representative point. This approximation can miss partially visible objects. The radar is a separate source of information about nearby enemies behind cover.
-- Enemy rows contain ID, type, centre, urgent warning, guarding, warded, carrying salvage and health fraction when available. Radar rows contain ID, horizontal offsets X and Z, height band, Agent, guarding and salvage flags. Bolt rows contain pool slot, position and radius. Slots can be reused. Estimate motion from previous observations.
+- Enemy rows contain ID, type, centre, urgent warning, guarding, warded, slowed or stopped, and health fraction when available. Radar rows contain ID, horizontal offsets X and Z, height band, Agent, guarding, and slowed or stopped flags. Recordings from before levels used that last flag for machines carrying salvage. Bolt rows contain pool slot, position and radius. Slots can be reused. Estimate motion from previous observations.
 - Events start with the absolute tick and event name. `fire` carries the shot sequence, weapon, heading and sight target. `hit` carries the same sequence, target ID and counts by body, armour and core. One shot can land more than once. `damage` gives the enemy ID, health lost and health remaining, including effects and strikes. `hurt` gives player health lost and source. Keep events and end statistics out of the model inputs.
 - A run can end with `won`, `lost`, `reset`, `left` or `quit`. Only the first two settle the outcome. The `assisted` flag is for game records. New recordings also store `difficulty_override` at the start, `aided` on frames and choices, and `developer_changed` at the end.

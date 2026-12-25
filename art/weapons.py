@@ -372,7 +372,7 @@ def preview(rifle, shotgun, folder, name='weapons.png'):
     scene.camera.data.type = 'ORTHO'
     scene.camera.data.ortho_scale = 1.16
     scene.camera.rotation_euler = (1.5707963,0,0)
-    for gun in (rifle,shotgun):
+    for gun in filter(None, (rifle,shotgun)):
         for part in [gun,*gun.children]:
             part.hide_render = False
         gun.rotation_euler = (.06, .17 if gun == rifle else -.14, -1.86 if gun == rifle else 1.22)

@@ -1,6 +1,7 @@
 extends RefCounted
 
-const Catalogue = preload("res://run/catalogue.gd")
+const Evolutions = preload("res://run/evolutions.gd")
+const Source = preload("res://combat/source.gd")
 const Kit = preload("res://art/kit.gd")
 const Setup = preload("res://tuning/setup.gd")
 const Command = preload("res://player/command.gd")
@@ -8,12 +9,12 @@ const Target = preload("res://combat/target.gd")
 const COVER := 1
 const MASK := COVER | 2 | 4
 const SHOT_RANGE := 320.0
-enum Kind { CARBINE, SHOTGUN, LOCATOR, BLASTER }
-const NAMES: Array[String] = ["Carbine", "Shotgun", "Locator", "Blaster"]
+enum Kind { CARBINE, SHOTGUN, BOW, BLASTER }
+const NAMES: Array[String] = ["Carbine", "Shotgun", "Bow", "Blaster"]
 enum Zone { BODY, ARMOR, CORE }
 const ZONE_NAMES := ["body", "armor", "core"]
 enum Action { READY, SWITCHING, CYCLING, MAGAZINE, INSERTING, CHAMBERING }
-enum Cue { EQUIP, MAG_OUT, MAG_IN, BOLT, SHELL, LEVER_OPEN, LEVER_CLOSE }
+enum Cue { EQUIP, MAG_OUT, MAG_IN, BOLT, SHELL, LEVER_OPEN, LEVER_CLOSE, DRAW, FULL_DRAW, NOCK, SLACKEN }
 const BOLT_OPEN := .36
 const BOLT_CLOSED := .67
 const CYCLE := 0.72
@@ -28,25 +29,38 @@ const CARBINE_PRECISION := 1.25
 const CARBINE_FULL_RANGE := 38.0
 const CARBINE_FAR_RANGE := 72.0
 const CARBINE_FAR_SCALE := .40
-# The Locator trades damage for darts that steer themselves. See combat/rounds.gd.
-const LOCATOR_DAMAGE := 20.0
-const LOCATOR_SPEED := 95.0
-const LOCATOR_RATE := 12.0
-const LOCATOR_FULL_RANGE := 40.0
-const LOCATOR_FAR_RANGE := 70.0
-const FAR_LOCATOR := .40
+# Hold to draw the Bow and let go to shoot. The draw sets the damage, speed and
+# drop of the arrow, and only a full draw goes through enemies.
+const BOW_DAMAGE := 170.0
+const BOW_DRAW := .60
+const BOW_NOCK := .15
+# A quick tap still draws this far before the string goes.
+const BOW_LEAST := .10
+const BOW_WEAK := .15
+const BOW_PIERCE := 2
+const BOW_SPEED := 150.0
+const BOW_SLOW := 60.0
+const BOW_DROP := 22.0
+const BOW_FULL_RANGE := 50.0
+const BOW_FAR_RANGE := 85.0
+const BOW_FAR_SCALE := .50
+# Seconds of holding a full draw to add each extra arrow.
+const BOW_ADD := .06
 # The Blaster hits everything near the burst, down to this share at the edge.
 const BLASTER_DAMAGE := 110.0
 const BLASTER_SPEED := 85.0
 const BLASTER_CYCLE := .62
 const BLAST_RADIUS := 5.0
 const BLAST_EDGE := .30
-# What an evolution turns a gun into. Each belongs to one gun.
-enum Form { NONE, RAIL, RUNAWAY, SLUG, DOUBLE, SWARM, PARTY_LINE, SINKHOLE, BREAK_CLAUSE }
-const SLUG_DAMAGE := Catalogue.DATA["final_demand"].stats.damage[0]
-const SLUG_REACH := Catalogue.DATA["final_demand"].stats.range_m[0] / FULL_RANGE
-const MAX_PIERCED := 8
-const CAPACITY: Array[int] = [30, 8, 40, 8]
+# How an evolution changes the way a gun fires. SLUG is one projectile, which
+# the Shotgun's last tier adds to a blast.
+enum Form { NONE, SLUG, DOUBLE, VOLLEY, SINKHOLE }
+const SLUG_DAMAGE := Evolutions.DATA["shotgun"].tiers[2].stats.damage
+const SLUG_REACH := Evolutions.DATA["shotgun"].tiers[2].stats.range_m / FULL_RANGE
+const SLUG_PIERCE := 7
+# How far apart extra projectiles fly.
+const EXTRA_ANGLE := deg_to_rad(1.1)
+const CAPACITY: Array[int] = [30, 8, 12, 8]
 const MAG_TIME := 1.25
 const SHELL_TIME := .36
 const TILT_TIME := .20
@@ -65,6 +79,8 @@ class Impact:
 	var weak: bool:
 		get: return zone == Zone.CORE
 	var damage := 0.0
+	# Enemies this round had already gone through.
+	var passed := 0
 
 class Damage:
 	var raw := 0.0
@@ -74,6 +90,7 @@ class Damage:
 	var weak: bool:
 		get: return counts[Zone.CORE] > 0
 	var lethal := false
+	var critical := false
 
 # One sequence, cooldown and damage application per victim, even for a spread.
 class Shot:
@@ -83,12 +100,13 @@ class Shot:
 	var impacts: Array[Impact] = []
 	var hits: Dictionary[Target, Damage] = {}
 	var kind := Kind.CARBINE
+	# Where it came from, which decides what it can set off.
+	var source := Source.Kind.PRIMARY
 	# Every shot takes time to arrive. It keeps the bonuses it left with.
 	var number := 0
 	var base := 0.0
 	var scale := 1.0
-	var reach := 1.0
-	var fades := false # Loitering's carbine falloff.
+	var fades := false # A run's carbine falloff.
 	# Where the shooter's eyes were, and where the sight line starts beside them.
 	var eye := Vector3.ZERO
 	var sight := Vector3.ZERO
@@ -98,14 +116,24 @@ class Shot:
 	var front_multiplier := 1.0
 	var heading := Vector3.ZERO
 	var form := Form.NONE
-	# How much bigger a blast gets at the end of a long flight.
-	var growth := 0.0
-	var turn_scale := 1.0
-	var blast_scale := 1.0
-	# A trick loaded this shot, or it goes off when it hits.
-	var hot := false
-	var explosive := false
-	var last_call := false
+	# Enemies it goes through, and the damage each of them adds.
+	var pierce := 0
+	var pierce_bonus := 0.0
+	# A launched round can explode: the radius, then the base damage.
+	var payload := Vector2.ZERO
+	var missile := false
+	# How far the bow was drawn, from 0 to 1. Zero for anything but an arrow.
+	var draw := 0.0
+	# Extra arrows that leave with this one.
+	var nocked := 0
+
+	func can(right: int) -> bool:
+		return Source.can(source, right)
+
+	func pierces() -> int:
+		if kind == Kind.BOW and draw >= 1.0:
+			return pierce + BOW_PIERCE
+		return pierce + (SLUG_PIERCE if form == Form.SLUG else 0)
 
 	func add(impact: Impact, amount: float) -> void:
 		if not hits.has(impact.victim):
@@ -117,9 +145,45 @@ class Shot:
 	# A fresh record for what arrives, with the bonuses of the shot that left.
 	func landing() -> Shot:
 		var shot := Shot.new()
-		for property: String in ["shooter_id", "sequence", "kind", "number", "base", "scale", "reach", "fades",
-				"weak_multiplier", "front_multiplier", "heading", "form", "growth", "turn_scale", "blast_scale", "hot", "explosive", "last_call", "eye", "sight"]:
-			shot.set(property, get(property))
+		shot.shooter_id = shooter_id
+		shot.sequence = sequence
+		shot.kind = kind
+		shot.source = source
+		shot.number = number
+		shot.base = base
+		shot.scale = scale
+		shot.fades = fades
+		shot.weak_multiplier = weak_multiplier
+		shot.front_multiplier = front_multiplier
+		shot.heading = heading
+		shot.form = form
+		shot.pierce = pierce
+		shot.pierce_bonus = pierce_bonus
+		shot.payload = payload
+		shot.missile = missile
+		shot.draw = draw
+		shot.eye = eye
+		shot.sight = sight
+		return shot
+
+	# Another projectile beside this one, along the sight that was already traced.
+	func beside(index: int, share: float) -> Shot:
+		var shot := landing()
+		shot.source = Source.Kind.EXTRA
+		shot.number += index * 7
+		shot.scale *= share
+		# Left, right, then further out.
+		@warning_ignore("integer_division")
+		var turn := EXTRA_ANGLE * ((index + 1) / 2) * (1.0 if index % 2 else -1.0)
+		shot.heading = heading.rotated(Vector3.UP, turn)
+		for impact in impacts:
+			var next := Impact.new()
+			next.origin = impact.origin
+			next.point = sight + (impact.point - sight).rotated(Vector3.UP, turn)
+			next.normal = impact.normal
+			next.hit = impact.hit
+			next.aimed_at = impact.aimed_at
+			shot.impacts.append(next)
 		return shot
 
 	# Settle one bullet or pellet.
@@ -130,12 +194,14 @@ class Shot:
 		var amount := base
 		var distance := eye.distance_to(impact.point)
 		if kind == Kind.SHOTGUN:
-			var far := reach * (SLUG_REACH if form == Form.SLUG else 1.0)
+			var far := SLUG_REACH if form == Form.SLUG else 1.0
 			amount = (SLUG_DAMAGE if form == Form.SLUG else PELLET_DAMAGE) \
 				* lerpf(1.0, FAR_SCALE, smoothstep(FULL_RANGE * far, FAR_RANGE * far, distance))
+		elif kind == Kind.BOW:
+			amount *= lerpf(1.0, BOW_FAR_SCALE, smoothstep(BOW_FULL_RANGE, BOW_FAR_RANGE, distance))
 		elif fades:
 			amount *= lerpf(1.0, CARBINE_FAR_SCALE, smoothstep(CARBINE_FULL_RANGE, CARBINE_FAR_RANGE, distance))
-		amount *= scale
+		amount *= scale * (1.0 + pierce_bonus * impact.passed)
 		match impact.zone:
 			Zone.CORE:
 				amount *= weak_multiplier
@@ -162,9 +228,6 @@ var power := 1.0
 var cost := 1
 # Shots use no ammunition for now.
 var free := false
-var growth := 0.0
-var choke := 1.0
-var reach := 1.0
 # A run keeps the weapon it started with.
 var locked := false
 var _magazines: Array[int] = CAPACITY.duplicate()
@@ -211,6 +274,12 @@ var weak := false
 var armored := false
 var sight_spread := 0.0
 var lethal := false
+# The Bow: how far the string is back, and the arrows on it beyond the first.
+var draw := 0.0
+var nocked := 0
+var drawing := false
+var _pulled := 0.0
+var _loose := false
 var _cooldowns: Array[float] = [0.0, 0.0, 0.0, 0.0]
 var cooldown: float:
 	get: return _cooldowns[kind]
@@ -224,12 +293,12 @@ var damage_time := 0.0
 
 # Guns with a long gap between shots remember a press made just too early.
 var slow: bool:
-	get: return kind == Kind.SHOTGUN or kind == Kind.BLASTER
+	get: return kind != Kind.CARBINE
 
 func interval(tune: Setup) -> float:
 	match kind:
 		Kind.SHOTGUN: return CYCLE * cadence
-		Kind.LOCATOR: return cadence / LOCATOR_RATE
+		Kind.BOW: return (BOW_DRAW + BOW_NOCK) * cadence
 		Kind.BLASTER: return BLASTER_CYCLE * cadence
 	return cadence / tune.rate
 
@@ -239,18 +308,13 @@ func set_form(next := Form.NONE) -> void:
 	power = 1.0
 	cost = 1
 	match form:
-		Form.RAIL:
-			cadence = Catalogue.value("rail_order", "cadence")
-			power = Catalogue.value("rail_order", "power")
-			cost = 3
 		Form.DOUBLE:
-			cadence = Catalogue.value("both_barrels", "cadence")
-			power = Catalogue.value("both_barrels", "power")
+			cadence = Evolutions.value("shotgun", 1, "cadence")
+			power = Evolutions.value("shotgun", 1, "power")
 			cost = 2
-		Form.SWARM: power = 1.0 + Catalogue.value("swarm", "damage_pct") / 100.0
 		Form.SINKHOLE:
-			cadence = Catalogue.value("sinkhole", "cadence")
-			power = Catalogue.value("sinkhole", "power")
+			cadence = Evolutions.value("blaster", 2, "cadence")
+			power = Evolutions.value("blaster", 2, "power")
 
 # Put rounds back without touching a reload in progress.
 func refund(count: int) -> void:
@@ -259,9 +323,55 @@ func refund(count: int) -> void:
 func clear_requests() -> void:
 	_reload_queued = false
 	_pending_shot = false
+	_slacken()
 
 func wants_fire(cmd: Command) -> bool:
-	return cmd.fire or _pending_shot
+	return cmd.fire or _pending_shot or drawing
+
+# Nothing more to gain by holding on. Tools let go here.
+func fully_drawn() -> bool:
+	return draw >= 1.0 and nocked >= _most_nocked()
+
+func _most_nocked() -> int:
+	return int(Evolutions.value("bow", 3, "arrows")) if form == Form.VOLLEY else 0
+
+# Ease the string back without a shot.
+func _slacken() -> void:
+	if drawing:
+		cues.append(Cue.SLACKEN)
+	drawing = false
+	draw = 0.0
+	nocked = 0
+	_pulled = 0.0
+	_loose = false
+
+# The damage an arrow keeps. It rises late, so quick taps never beat a full draw.
+static func draw_power(amount: float) -> float:
+	return lerpf(BOW_WEAK, 1.0, amount * amount)
+
+func _pull_string(cmd: Command, dt: float) -> void:
+	if switching or reloading or ammo == 0:
+		if drawing:
+			_slacken()
+		return
+	if not drawing:
+		if not wants_fire(cmd) or action != Action.READY or cooldown > .000001:
+			return
+		drawing = true
+		_pending_shot = false
+		cues.append(Cue.DRAW)
+	_pulled += dt * haste
+	var before := draw
+	draw = minf(1.0, _pulled / BOW_DRAW)
+	if draw >= .99999:
+		draw = 1.0
+	if draw >= 1.0 and before < 1.0:
+		cues.append(Cue.FULL_DRAW)
+	var held := mini(_most_nocked(), floori(maxf(0.0, _pulled - BOW_DRAW) / BOW_ADD))
+	if held > nocked:
+		cues.append(Cue.NOCK)
+	nocked = held
+	_loose = not cmd.fire and _pulled >= BOW_LEAST
 
 # Put rounds straight into the current gun. A trick cancels any reload in
 # progress and leaves the gun ready to fire. Returns the rounds added.
@@ -345,6 +455,8 @@ func advance_action(cmd: Command, entered_pad: int, dt: float) -> void:
 		_begin_reload(resume_chamber)
 	if reloading:
 		_advance_reload(cmd, dt * handling)
+	if kind == Kind.BOW:
+		_pull_string(cmd, dt)
 	# A lever cycle can still be in progress when switching back to the shotgun.
 	if kind == Kind.SHOTGUN:
 		if action == Action.CHAMBERING:
@@ -455,7 +567,7 @@ func spread(shot: Shot, eye: Vector3, view: Transform3D, space: PhysicsDirectSpa
 		var count := ring * 4
 		for i in count:
 			var angle := TAU * i / count + (PI / 8.0 if ring == 2 else 0.0)
-			var offset := Vector2.from_angle(angle) * SPREAD * choke * ring * 0.5
+			var offset := Vector2.from_angle(angle) * SPREAD * ring * 0.5
 			shot.impacts.append(trace(space, eye, view, offset))
 
 # A shot carrying this gun's current damage and bonuses.
@@ -464,13 +576,35 @@ func load_shot(tune: Setup) -> Shot:
 	shot.kind = kind
 	shot.form = form
 	shot.number = shots
-	shot.base = tune.damage
+	shot.base = [float(tune.damage), float(PELLET_DAMAGE), BOW_DAMAGE, BLASTER_DAMAGE][kind]
 	shot.scale = damage_scale
-	shot.reach = reach
+	if kind == Kind.BOW:
+		shot.draw = draw
+		shot.nocked = nocked
+		shot.scale *= draw_power(draw)
 	shot.fades = carbine_falloff and kind == Kind.CARBINE
-	shot.growth = growth
 	shot.weak_multiplier = tune.weak_multiplier
 	shot.front_multiplier = tune.front_multiplier
+	return shot
+
+# A shot fired from somewhere else at a point, by a copy of the player.
+func shot_from(eye: Vector3, at: Vector3, tune: Setup, space: PhysicsDirectSpaceState3D) -> Shot:
+	var up := Vector3.RIGHT if absf(eye.direction_to(at).y) > .99 else Vector3.UP
+	var view := Transform3D(Basis.looking_at(eye.direction_to(at), up), eye)
+	var shot := load_shot(tune)
+	shot.source = Source.Kind.CLONE
+	if kind == Kind.BOW:
+		# A copy always takes the time for a full draw.
+		shot.draw = 1.0
+		shot.nocked = 0
+	shot.heading = -view.basis.z
+	shot.eye = eye
+	shot.sight = eye
+	shot.impacts.append(trace(space, eye, view, Vector2.ZERO))
+	if kind == Kind.SHOTGUN:
+		spread(shot, eye, view, space)
+	for impact in shot.impacts:
+		impact.origin = eye
 	return shot
 
 func apply_damage(shot: Shot) -> void:
@@ -508,16 +642,20 @@ func tick(dt: float, cmd: Command, shooter_id: int, eye: Vector3, view: Transfor
 		# Project the physical radius at the center hit onto the camera plane.
 		var depth := (view.origin - center.point).dot(view.basis.z)
 		var behind := maxf(0.0, (view.origin - eye).dot(view.basis.z))
-		sight_spread = (0.0 if form == Form.SLUG else SPREAD * choke) * clampf((depth - behind) / maxf(depth, .001), 0.0, 1.0)
+		sight_spread = SPREAD * clampf((depth - behind) / maxf(depth, .001), 0.0, 1.0)
 	focus = center.aimed_at
 	obstructed = focus != null and center.victim == null
 	if switching or reloading or ammo == 0 or not wants_fire(cmd):
 		_cooldowns[kind] = maxf(cooldown, 0.0)
 		return null
+	if kind == Kind.BOW and not _loose:
+		# Time spent drawing does not count towards the next arrow.
+		_cooldowns[kind] = maxf(cooldown, 0.0)
+		return null
 	if not ready_to_fire:
 		return null
 	_pending_shot = false
-	_cooldowns[kind] += interval(tune)
+	_cooldowns[kind] += BOW_NOCK * cadence if kind == Kind.BOW else interval(tune)
 	if not unlimited and not free:
 		_magazines[kind] -= mini(cost, ammo)
 	if kind == Kind.SHOTGUN:
@@ -533,7 +671,7 @@ func tick(dt: float, cmd: Command, shooter_id: int, eye: Vector3, view: Transfor
 	shot.impacts.append(center)
 	if obstructed:
 		mismatches += 1
-	if kind == Kind.SHOTGUN and form != Form.SLUG:
+	if kind == Kind.SHOTGUN:
 		spread(shot, eye, view, space)
 	# A close center hit must not move the other pellets away from the barrel.
 	var clear_path := Kit.ray(space, eye, muzzle, MASK).is_empty()
@@ -542,4 +680,7 @@ func tick(dt: float, cmd: Command, shooter_id: int, eye: Vector3, view: Transfor
 		var forward := travel.dot(-view.basis.z) > 0.0 and travel.dot(impact.point - eye) > 0.0
 		impact.origin = muzzle if clear_path and forward else eye
 	shot.barrel_clear = center.origin == muzzle
+	if kind == Kind.BOW:
+		drawing = false
+		_slacken()
 	return shot

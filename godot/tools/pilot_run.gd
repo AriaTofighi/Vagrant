@@ -33,12 +33,12 @@ var ticks := 0
 var shots := 0
 var hits := 0
 var damage := 0
+var exploits := 0
 var total := 0
 var result := ""
 var stats := {}
 var _last_kill := 0
 var _cleared_at := -1
-var _sling_until := -1
 var _path := ""
 var _expected := {}
 # What to credit when a shot in the air lands, by shot number.
@@ -46,7 +46,7 @@ var _flying := {}
 
 func record(base: String, style: String, variation: int, goal: int, tier: int, save: bool,
 		weapon_index := -1) -> bool:
-	if style not in PROFILES or goal < 1 or goal > Practice.Hunt.ROUNDS or tier < 0 or tier > 5:
+	if style not in PROFILES or goal < 1 or goal > Practice.Hunt.rounds() or tier < 0 or tier > 5:
 		return false
 	if weapon_index < -1 or weapon_index >= Weapon.NAMES.size():
 		error = "Choose a valid weapon."
@@ -81,6 +81,9 @@ func playback(base: String) -> bool:
 	if not tape.open_replay(base + ".bin"):
 		return false
 	_expected = metadata(base)
+	# The game no longer has the grapple that older recordings relied on.
+	if _expected.get("grapple", true):
+		return false
 	profile = str(_expected.get("profile", "Recorded"))
 	# Standard recordings made before weapon selection always used the Carbine.
 	starting_weapon = clampi(int(_expected.get("weapon", Weapon.Kind.CARBINE)), 0, Weapon.NAMES.size() - 1)
@@ -104,8 +107,6 @@ func begin(world: Practice) -> void:
 	game.shot_fired.connect(_on_shot)
 	game.rounds.landed.connect(_on_landed)
 	if not replay:
-		if style and not style.allows("strike"):
-			game.tune.reel_speed = 0.0
 		pilot = Pilot.new(game, tape.variation, Skill.DEFAULT if policy else profile, style)
 		pilot.imitation = policy
 		if policy:
@@ -124,10 +125,6 @@ func _on_shot(shot: Weapon.Shot) -> void:
 	var p := game.player
 	var weapon: String = Weapon.NAMES[shot.kind]
 	var move := p.movement_label()
-	if p.hook.timed_release or ticks < _sling_until:
-		move = "Slingshot"
-	elif p.hook.taut:
-		move = "Swing"
 	var keys := [weapon, weapon + "/" + move]
 	if pilot and pilot.aim:
 		keys.append(weapon + "/" + str(Aim.Attention.keys()[pilot.aim.attention]))
@@ -148,11 +145,11 @@ func step(dt: float) -> Command:
 		return Command.new()
 	if not replay and tape.file:
 		tape.write(cmd, pilot.mouse)
+	var charges := game.run.exploit.charges
 	game.step_local(cmd, dt)
+	exploits += int(cmd.exploit and game.run.exploit.charges < charges)
 	ticks += 1
 	var waves := game.wave_spawner
-	if game.player.hook.timed_release:
-		_sling_until = ticks + 40
 	damage = game.run.damage_taken
 	if total != waves.total_kills or game.run.state == game.run.State.CHOOSING:
 		_last_kill = ticks
@@ -191,7 +188,9 @@ func step(dt: float) -> Command:
 func summary() -> Dictionary:
 	var info := {"profile": profile, "weapon": starting_weapon, "seed": str(tape.variation), "tier": tape.tier, "goal": tape.goal,
 			"cleared": game.wave_spawner.cleared(), "ticks": ticks, "outcome": result, "kills": total,
-			"damage": damage, "shots": shots, "hits": hits, "stats": stats,
+			"damage": damage, "shots": shots, "hits": hits, "stats": stats, "exploits": exploits,
+			"grapple": false, "level": game.run.experience.level,
+			"upgrades": game.run.build.levels, "evolutions": game.run.build.tiers,
 			"checkpoint": str(_checkpoint()), "version": ProjectSettings.get_setting("application/config/version")}
 	if style:
 		info["style"] = style.values()

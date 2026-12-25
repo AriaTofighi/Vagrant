@@ -18,7 +18,6 @@ const BRUSH = preload("res://art/brushed_roughness.png")
 const GUNS := {
 	"Carbine finish": [preload("res://art/carbine_albedo.webp"), preload("res://art/carbine_surface.webp"), preload("res://art/carbine_normal.webp")],
 	"Shotgun finish": [preload("res://art/shotgun_albedo.webp"), preload("res://art/shotgun_surface.webp"), preload("res://art/shotgun_normal.webp")],
-	"Locator finish": [preload("res://art/locator_albedo.webp"), preload("res://art/locator_surface.webp"), preload("res://art/locator_normal.webp")],
 	"Blaster finish": [preload("res://art/blaster_albedo.webp"), preload("res://art/blaster_surface.webp"), preload("res://art/blaster_normal.webp")],
 }
 

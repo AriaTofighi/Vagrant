@@ -1,20 +1,15 @@
 extends Node
 
 const BANK := "res://audio/"
-const VARIANTS := {"carbine": 3, "shotgun": 3, "locator": 4, "blaster": 3,
+const VARIANTS := {"carbine": 3, "shotgun": 3, "bow": 3, "arrow": 3, "blaster": 3,
 	"shot": 6, "blast": 6, "action": 3, "echo": 3, "step": 4, "land": 3,
-	"hit": 6, "core": 4, "kill": 3, "burst": 3, "voice": 12}
-const BEDS := {"wind": -26.0, "air": -29.0, "strain": -23.0, "slide": -25.0}
+	"hit": 6, "core": 4, "kill": 3, "burst": 3}
+const BEDS := {"wind": -26.0, "air": -29.0, "slide": -25.0}
 # Extra parts of the score, in step with the main loop. One builds with speed
 # and one with danger. Both step back whenever an attack warning sounds.
 const LAYERS: Array[String] = ["slipstream_speed", "slipstream_danger"]
 const LAYER_DB: Array[float] = [1.0, 3.0]
 const WARNING_DUCK := 12.0
-# The Landlord, over the intercom. They talk faster, higher and less evenly the
-# further a run gets.
-const SPEECH_DB := -13.0
-const SPEECH_GAP := 0.145
-const SPEECH_LIMIT := 26
 const ARRIVAL_DB := {"descent": -21.5, "assemble": -19.5, "materialize": -12.5}
 # A machine made a sound in the world, for the other players in a co-op run.
 # Only what machines do themselves counts. The rest happens in every game.
@@ -31,6 +26,8 @@ var world: Array[AudioStreamPlayer3D] = []
 var beds: Dictionary[String, AudioStreamPlayer] = {}
 var markers: Dictionary[String, AudioStreamPlayer] = {}
 var warnings: Array[AudioStreamPlayer3D] = []
+# The bow creaks for as long as it is being drawn.
+var _creak := AudioStreamPlayer.new()
 var music := AudioStreamPlayer.new()
 # How much trouble the player is in, from 0 to 1. A run keeps this up to date.
 var danger := 0.0
@@ -39,11 +36,6 @@ var layers: Array[float] = [0.0, 0.0]
 var _score := AudioStreamSynchronized.new()
 var _speed := 0.0
 var _warned := 0.0
-var speech := AudioStreamPlayer.new()
-# Pitch of each syllable still to come. Zero is a pause.
-var syllables: Array[float] = []
-var _beat := 0.0
-var _pace := 1.0
 var breeze := AudioStreamPlayer.new()
 var in_game := false
 var _game_air := AudioStreamPlayer.new()
@@ -89,9 +81,8 @@ func _ready() -> void:
 		bed.stream = loop_clip(id)
 		bed.volume_db = -80
 		beds[id] = bed
-	add_child(speech)
-	speech.bus = &"Enemies"
-	speech.volume_db = SPEECH_DB
+	_creak.bus = &"Weapons"
+	add_child(_creak)
 	add_child(music)
 	add_child(breeze)
 	add_child(_game_air)
@@ -132,7 +123,6 @@ func start_background() -> void:
 # Runs while the world stands still too, so the layers settle during a choice.
 func _process(dt: float) -> void:
 	_warned = maxf(0.0, _warned - dt)
-	_talk(dt)
 	if music.playing:
 		blend_score(dt)
 		_blend_ambience(dt)
@@ -164,44 +154,6 @@ func blend_score(dt: float) -> void:
 		var rate := 1.1 if goals[i] > layers[i] else 0.35
 		layers[i] = lerpf(layers[i], goals[i], 1.0 - exp(-dt * rate))
 		_score.set_sync_stream_volume(i + 1, layer_db(i))
-
-# Say a line in the Landlord's own language. mood is the Space, from 1 to 5.
-func speak(line: String, mood := 1) -> void:
-	syllables.clear()
-	_beat = 0.0
-	var nerves := clampf((mood - 1) / 4.0, 0.0, 1.0)
-	_pace = 1.0 + 0.45 * nerves
-	var vowel := false
-	var letters := line.to_lower()
-	for i in letters.length():
-		var letter := letters[i]
-		var open := letter in "aeiouy"
-		if open and not vowel and syllables.size() < SPEECH_LIMIT:
-			var lilt := 0.05 * sin(syllables.size() * 1.7) + rng.randf_range(-1.0, 1.0) * lerpf(0.03, 0.13, nerves)
-			syllables.append(0.94 + 0.24 * nerves + lilt)
-		vowel = open
-		if letter in ".,!?" and not syllables.is_empty():
-			# Questions rise and shouts are higher. Everything else falls away.
-			if syllables[-1] > 0.0:
-				syllables[-1] *= {"?": 1.24, "!": 1.14}.get(letter, 0.88)
-			syllables.append(0.0)
-
-func hush() -> void:
-	syllables.clear()
-	speech.stop()
-
-func _talk(dt: float) -> void:
-	if syllables.is_empty():
-		return
-	_beat -= dt
-	if _beat > 0.0:
-		return
-	var pitch: float = syllables.pop_front()
-	_beat = SPEECH_GAP / _pace * (1.5 if pitch == 0.0 else 1.0)
-	if pitch > 0.0:
-		speech.stream = sample("voice")
-		speech.pitch_scale = pitch
-		speech.play()
 
 func layer_db(index: int) -> float:
 	if layers[index] < 0.01:
@@ -278,12 +230,29 @@ func confirm(weak: bool, lethal: bool) -> void:
 	marker.stream = sample(id)
 	marker.play()
 
-func launch(blaster: bool, empty: bool) -> void:
+func launch(empty: bool) -> void:
 	_combat = maxf(_combat, .7)
-	play("blaster" if blaster else "locator", -7.0 if blaster else -10.5, &"Weapons")
-	play("echo", -21 if blaster else -27, &"Weapons", .9 if blaster else 1.25)
+	play("blaster", -7.0, &"Weapons")
+	play("echo", -21, &"Weapons", .9)
 	if empty:
 		play("empty", -15, &"Weapons")
+
+func draw_bow(haste: float) -> void:
+	_creak.stream = clips["bow_draw"]
+	_creak.volume_db = -15.0
+	_creak.pitch_scale = clampf(haste, .5, 2.5)
+	_creak.play()
+
+func ease_bow() -> void:
+	_creak.stop()
+
+# A full draw cracks. A weak one only slaps.
+func loose(draw: float) -> void:
+	ease_bow()
+	_combat = maxf(_combat, .7)
+	play("bow", lerpf(-15.0, -5.5, draw), &"Weapons", lerpf(1.28, 1.0, draw))
+	if draw >= 1.0:
+		play("echo", -21, &"Weapons", 1.1)
 
 # Keep the muzzle report consistent on hits and misses.
 func fire(shotgun: bool, empty: bool) -> void:
@@ -314,7 +283,7 @@ func blend(id: String, amount: float, dt: float) -> void:
 	if not bed.playing:
 		bed.play()
 
-func motion(speed: float, taut: bool, thrust: float, pump: float, diving: bool, sliding: bool, dt: float, hover_thrust := 0.0) -> void:
+func motion(speed: float, diving: bool, sliding: bool, dt: float, hover_thrust := 0.0) -> void:
 	blend("slide", smoothstep(1, 29, speed) if sliding else 0.0, dt)
 	var wind := smoothstep(12, 47, speed)
 	if diving:
@@ -322,9 +291,7 @@ func motion(speed: float, taut: bool, thrust: float, pump: float, diving: bool, 
 		wind = 0.32 + 0.82 * smoothstep(0, 47, speed)
 	blend("wind", wind, dt)
 	# Keep the wind on a coast. Raise the air hiss with actual suit thrust.
-	blend("air", 0.45 * smoothstep(27, 56, speed) + 0.85 * maxf(thrust, hover_thrust), dt)
-	var strain := .22 + .78 * smoothstep(5, 41, speed) + .42 * pump
-	blend("strain", strain if taut else 0.0, dt)
+	blend("air", 0.45 * smoothstep(27, 56, speed) + 0.85 * hover_thrust, dt)
 	_speed = speed
 	_flyby_delay -= dt
 	_combat -= dt
@@ -348,7 +315,6 @@ func rest() -> void:
 		bed.volume_db = -80
 
 func clear() -> void:
-	hush()
 	_combat = 0
 	_flyby_delay = 0
 	for marker: AudioStreamPlayer in markers.values():
@@ -357,4 +323,5 @@ func clear() -> void:
 		voice.stop()
 	for source in world:
 		source.stop()
+	_creak.stop()
 	rest()

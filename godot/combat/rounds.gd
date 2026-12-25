@@ -1,18 +1,22 @@
 extends Node3D
 
-# Every round in the air. bullets.gd flies the Carbine's and the Shotgun's.
-# The Locator's darts steer towards enemies. The Blaster's orbs burst, and act like flak against anything in the air. Both
+# Every round in the air. bullets.gd flies the Carbine's, the Shotgun's and the
+# Bow's. Launched darts and arrows steer towards enemies. The Blaster's orbs burst, and act like flak against anything in the air. Both
 # keep the damage they left the barrel with, so changing guns or slowing down in
 # the meantime makes no difference.
 const Kit = preload("res://art/kit.gd")
 const Weapon = preload("res://combat/weapon.gd")
+const Source = preload("res://combat/source.gd")
 const Target = preload("res://combat/target.gd")
 const Enemy = preload("res://combat/enemy.gd")
 const Plate = preload("res://combat/plate.gd")
 const Bullets = preload("res://combat/bullets.gd")
 const Plasma = preload("res://art/plasma.gdshader")
 
-const DART_SPEED := Weapon.LOCATOR_SPEED
+const DART_SPEED := 95.0
+const DART_FULL_RANGE := 40.0
+const DART_FAR_RANGE := 70.0
+const DART_FAR_SCALE := .40
 const DART_LIFE := 1.0
 # Turning is limited, so a dart cannot reach a target far off the sight line
 # at close range. Aim still matters.
@@ -20,10 +24,12 @@ const DART_TURN := deg_to_rad(120.0)
 const SEEK_RANGE := 48.0
 const SEEK_CONE := deg_to_rad(7.0)
 # Each dart already chasing a target makes it look this much further off line,
-# which shares a burst across a crowd.
+# which shares a volley across a crowd.
 const CROWDING := deg_to_rad(5.0)
-const FOCUS_DARTS := 2
 const SEEK_EVERY := 4
+# Looser than the real limits, because an enemy's position is at its feet.
+const SEEK_FAR := SEEK_RANGE + 8.0
+const SEEK_NEAR := 8.0
 const DART_SPREAD := deg_to_rad(1.1)
 const ORB_SPEED := Weapon.BLASTER_SPEED
 const ORB_LIFE := 1.6
@@ -35,18 +41,14 @@ const FLAK_FUSE := 3.0
 const FLAK_CONE := deg_to_rad(8.0)
 const FLAK_TURN := deg_to_rad(35.0)
 const BLAST_LIFE := .36
-# Swarm darts circle the shooter until the trigger is let go or this many wait.
-const SWARM := 12
-const SWARM_RING := 1.35
-const SWARM_SPIN := 6.0
-# Seconds a dart takes to reach the ring, and to reach full speed on the way out.
-const SWARM_JOIN := .12
-const SWARM_RUSH := .12
 # A Sinkhole orb drags machines in for this long before it bursts.
 const WELL_TIME := .9
 const WELL_REACH := 11.0
 const WELL_PULL := 18.0
 const TRAIL := 12
+const MISSILE_SPEED := 62.0
+const MISSILE_SIZE := 2.6
+const MISSILE_TINT := Color("ffb84f")
 const DART_TINT := Color("35eaff")
 const ORB_TINT := Color("9465ff")
 
@@ -64,18 +66,15 @@ class Round:
 	var sighted := 0 # Instance ID of the target under the crosshair.
 	# An orb fired at a machine on the ground ignores anything flying past.
 	var flak := false
-	var held := false
-	# A swarm dart's place on the ring, and where it joined from, seen from the shooter.
-	var turn := 0.0
-	var joined := Vector3.INF
-	# On the way out: time left to full speed, where to, and the motion it leaves with.
-	var rush := 0.0
-	var goal := Vector3.ZERO
-	var prey: Target
-	var drift := Vector3.ZERO
 	var well := -1.0
+	# The enemy an orb hangs on, and where on it.
+	var host: Target
+	var grip := Vector3.ZERO
 	var trail: Array[Vector3] = []
 	var part: Node3D
+	# Enemies it has gone through, and the collision shapes to ignore.
+	var pierced := 0
+	var passed: Array[RID] = []
 	var orb: bool:
 		get: return shot.kind == Weapon.Kind.BLASTER
 
@@ -92,12 +91,13 @@ var rounds: Array[Round] = []
 var bullets := Bullets.new()
 var _darts: Array[Node3D] = []
 var _orbs: Array[Node3D] = []
+var _arrows: Array[Node3D] = []
 var _blasts: Array[Blast] = []
 var _ribbon := ImmediateMesh.new()
 var _ribbon_paint := StandardMaterial3D.new()
 var _drawn := false
-var _spin := 0.0
-var _carried := Vector3.INF
+# Darts on their way to each target, counted once per step.
+var _chasing: Dictionary[Target, int] = {}
 
 func _ready() -> void:
 	add_child(bullets)
@@ -186,20 +186,39 @@ func _make_blast() -> Blast:
 		add_child(part)
 	return blast
 
-func _take(pool: Array[Node3D], orb: bool) -> Node3D:
-	if pool.is_empty():
-		return _make_orb() if orb else _make_dart()
-	return pool.pop_back()
+# A launched arrow looks like the one that called it.
+func _make_arrow() -> Node3D:
+	var arrow := Node3D.new()
+	var part := MeshInstance3D.new()
+	part.mesh = Bullets.Bow.arrow_mesh()
+	part.scale = Vector3.ONE * Bullets.ARROW_SIZE
+	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	arrow.add_child(part)
+	add_child(arrow)
+	return arrow
+
+func _pool(item: Round) -> Array[Node3D]:
+	if item.orb:
+		return _orbs
+	return _arrows if item.shot.draw > 0.0 else _darts
+
+func _take(item: Round) -> Node3D:
+	var pool := _pool(item)
+	if not pool.is_empty():
+		return pool.pop_back()
+	if item.orb:
+		return _make_orb()
+	return _make_arrow() if item.shot.draw > 0.0 else _make_dart()
 
 # --- Firing --------------------------------------------------------------
 
 func fire(shot: Weapon.Shot, dt: float) -> void:
-	if shot.kind == Weapon.Kind.CARBINE or shot.kind == Weapon.Kind.SHOTGUN:
-		bullets.launch(shot, dt)
-	else:
+	if shot.kind == Weapon.Kind.BLASTER:
 		launch(shot, shot.heading)
+	else:
+		bullets.launch(shot, dt)
 
-func launch(shot: Weapon.Shot, forward: Vector3) -> void:
+func launch(shot: Weapon.Shot, forward: Vector3) -> Round:
 	var item := Round.new()
 	item.shot = shot
 	var start := shot.impacts[0]
@@ -217,93 +236,56 @@ func launch(shot: Weapon.Shot, forward: Vector3) -> void:
 		var lean := DART_SPREAD * sqrt(fposmod(shot.number * .618034, 1.0))
 		var side := heading.cross(Vector3.RIGHT if absf(heading.y) > .99 else Vector3.UP).normalized()
 		heading = heading.rotated(side.rotated(heading, turn), lean)
-		item.velocity = heading * DART_SPEED
-		item.ttl = DART_LIFE
-	if start.aimed_at:
+		item.velocity = heading * (MISSILE_SPEED if shot.missile else DART_SPEED)
+		item.ttl = DART_LIFE * (2.0 if shot.missile else 1.0)
+	# A dart that pierces starts again from a shot whose target may be long gone.
+	var aimed: Enemy
+	if is_instance_valid(start.aimed_at):
 		item.sighted = start.aimed_at.get_instance_id()
-	var aimed := start.aimed_at as Enemy
+		aimed = start.aimed_at as Enemy
 	item.flak = item.orb and (aimed == null or aimed.flying)
-	item.held = shot.form == Weapon.Form.SWARM
 	item.trail.append(item.position)
-	item.part = _take(_orbs if item.orb else _darts, item.orb)
+	item.part = _take(item)
 	_place(item)
 	item.part.reset_physics_interpolation()
+	item.part.scale = Vector3.ONE * (MISSILE_SIZE if shot.missile else 1.0)
 	item.part.show()
 	rounds.append(item)
+	return item
 
-# Hold the swarm in an even ring around the shooter, then send it where they
-# are looking. Returns how many darts left.
-func carry(at: Vector3, view: Transform3D, firing: bool, focus: Target, dt: float) -> int:
-	var waiting := rounds.filter(func(item: Round) -> bool: return item.held)
-	if waiting.is_empty():
-		_carried = Vector3.INF
-		return 0
-	var pace := (at - _carried) / dt if _carried.is_finite() else Vector3.ZERO
-	_carried = at
-	_spin = wrapf(_spin + SWARM_SPIN * dt, 0.0, TAU)
-	# A full ring leaves once its last dart is in place. Later ones start the next.
-	var full: bool = waiting.size() >= SWARM and waiting[SWARM - 1].age * dt >= SWARM_JOIN
-	var leaving := waiting.size() if not firing else (SWARM if full else 0)
-	var space := get_world_3d().direct_space_state
-	var goal := center(focus) if focus and _alive(focus) else view.origin - view.basis.z * SEEK_RANGE
-	for i in waiting.size():
-		var item: Round = waiting[i]
-		var place := TAU * i / waiting.size()
-		if not item.joined.is_finite():
-			item.joined = view.basis.inverse() * (item.position - at)
-			item.turn = place
-		# Everyone shuffles along to make room for a new dart.
-		item.turn = lerp_angle(item.turn, place, 1.0 - exp(-14.0 * dt))
-		var angle := item.turn + _spin
-		var slot := Vector3(cos(angle), sin(angle), 0) * SWARM_RING
-		var spot := at + view.basis * item.joined.lerp(slot, smoothstep(0.0, SWARM_JOIN, item.age * dt))
-		# Beside a wall, keep the dart on the shooter's side of it.
-		var wall := Kit.ray(space, at, spot, Weapon.COVER)
-		item.position = spot if wall.is_empty() else at.lerp(wall.position, .9)
-		item.velocity = item.position.direction_to(goal) * DART_SPEED
-		item.trail.clear()
-		if i < leaving:
-			item.held = false
-			item.sighted = focus.get_instance_id() if focus else 0
-			item.rush = SWARM_RUSH
-			item.ttl += SWARM_RUSH * .5
-			item.goal = goal
-			item.prey = focus
-			# Keep turning with the ring and moving with the shooter at first.
-			item.drift = pace + view.basis * Vector3(-sin(angle), cos(angle), 0) * SWARM_RING * SWARM_SPIN
-	return leaving
-
-# Swing out of the ring and pick up speed. Returns this step's movement.
-func _rush(item: Round, dt: float) -> Vector3:
-	item.rush = maxf(0.0, item.rush - dt)
-	if is_instance_valid(item.prey) and _alive(item.prey):
-		item.goal = center(item.prey)
-	var ahead := item.position.direction_to(item.goal)
-	if ahead != Vector3.ZERO:
-		item.velocity = ahead * DART_SPEED
-	var left := item.rush / SWARM_RUSH
-	return item.velocity * (1.0 - left) * (1.0 - left) + item.drift * left
-
-# Send a new dart from anywhere, with the bonuses of the shot behind it.
-func fork(source: Weapon.Shot, at: Vector3, heading: Vector3, number: int) -> void:
+# A new dart with the bonuses of the shot behind it.
+static func dart(source: Weapon.Shot, number: int, share := 1.0) -> Weapon.Shot:
 	var shot := Weapon.Shot.new()
-	shot.kind = Weapon.Kind.LOCATOR
+	shot.kind = Weapon.Kind.BOW
+	shot.draw = source.draw
+	shot.source = Source.Kind.SMART
 	shot.shooter_id = source.shooter_id
 	shot.sequence = source.sequence
 	shot.number = source.number + number
-	shot.scale = source.scale
-	shot.turn_scale = source.turn_scale
+	shot.base = source.base
+	shot.scale = source.scale * share
 	shot.weak_multiplier = source.weak_multiplier
 	shot.front_multiplier = source.front_multiplier
+	return shot
+
+# Send a dart from anywhere to one target. It can set out another way and turn.
+func fork(shot: Weapon.Shot, at: Vector3, prey: Target, way := Vector3.ZERO) -> void:
+	var heading := way if way != Vector3.ZERO else at.direction_to(center(prey))
+	if heading == Vector3.ZERO:
+		return
+	shot.heading = heading
 	var start := Weapon.Impact.new()
 	start.origin = at
 	start.point = at + heading * SEEK_RANGE
 	shot.impacts.append(start)
-	launch(shot, heading)
+	launch(shot, heading).aim = prey
 
 func _place(item: Round) -> void:
 	var up := Vector3.RIGHT if absf(item.velocity.normalized().y) > .99 else Vector3.UP
-	item.part.global_transform = Transform3D(Basis.looking_at(item.velocity, up), item.position)
+	var turned := Basis.looking_at(item.velocity, up)
+	if item.shot.missile:
+		turned = turned.scaled(Vector3.ONE * MISSILE_SIZE)
+	item.part.global_transform = Transform3D(turned, item.position)
 
 # --- Seeking -------------------------------------------------------------
 
@@ -325,13 +307,13 @@ static func _airborne(target: Target) -> bool:
 
 func seek(item: Round, targets: Array[Target], space: PhysicsDirectSpaceState3D) -> Target:
 	var heading := item.velocity.normalized()
-	var chasing: Dictionary[Target, int] = {}
-	for other in rounds:
-		if other != item and other.aim:
-			chasing[other.aim] = chasing.get(other.aim, 0) + 1
 	var best: Target
 	var score := INF
 	for target in targets:
+		# Most of a crowd is behind the dart or out of reach. Rule it out first.
+		var away := target.position - item.position if target is Enemy else Vector3.ZERO
+		if away.length_squared() > SEEK_FAR * SEEK_FAR or (away.dot(heading) < -SEEK_NEAR):
+			continue
 		if not _seekable(target):
 			continue
 		var sighted := target.get_instance_id() == item.sighted
@@ -343,10 +325,7 @@ func seek(item: Round, targets: Array[Target], space: PhysicsDirectSpaceState3D)
 		var angle := heading.angle_to(offset)
 		if angle > (FLAK_CONE if item.orb else SEEK_CONE) or offset.length() > SEEK_RANGE:
 			continue
-		# Reserve two darts for a direct aim before sharing the burst.
-		var count: int = chasing.get(target, 0)
-		if sighted and not item.orb:
-			count = maxi(0, count - (FOCUS_DARTS - 1))
+		var count: int = _chasing.get(target, 0)
 		var rank := (0.0 if sighted else angle) + CROWDING * mini(count, 6)
 		if rank < score and Kit.ray(space, item.position, center(target), Weapon.COVER).is_empty():
 			score = rank
@@ -363,7 +342,7 @@ func _steer(item: Round, dt: float) -> void:
 		return
 	if angle > .0005:
 		var axis := heading.cross(wanted).normalized()
-		item.velocity = heading.rotated(axis, minf(angle, (FLAK_TURN if item.orb else DART_TURN * item.shot.turn_scale) * dt)) * item.velocity.length()
+		item.velocity = heading.rotated(axis, minf(angle, (FLAK_TURN if item.orb else DART_TURN * (3.0 if item.shot.source == Source.Kind.SMART else 1.0)) * dt)) * item.velocity.length()
 
 # --- Fixed step ----------------------------------------------------------
 
@@ -372,13 +351,17 @@ func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
 	var space := get_world_3d().direct_space_state
 	var finished: Array[Round] = []
 	var hits: Array[Dictionary] = []
+	_chasing.clear()
 	for item in rounds:
-		if item.held:
-			item.age += 1
-			_place(item)
-			continue
+		if item.aim and _alive(item.aim):
+			_chasing[item.aim] = _chasing.get(item.aim, 0) + 1
+	for item in rounds:
 		if item.well >= 0.0:
 			item.well -= dt
+			if item.host and _alive(item.host):
+				item.position = center(item.host) + item.grip
+			else:
+				item.host = null
 			_pull(item, targets)
 			if item.well < 0.0:
 				finished.append(item)
@@ -387,11 +370,11 @@ func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
 		if item.aim and not _alive(item.aim):
 			item.aim = null
 		var motion := item.velocity
-		if item.rush > 0.0:
-			motion = _rush(item, dt)
-		elif not item.orb or item.flak:
+		if not item.orb or item.flak:
 			if not item.aim and item.age % SEEK_EVERY == 0:
 				item.aim = seek(item, targets, space)
+				if item.aim:
+					_chasing[item.aim] = _chasing.get(item.aim, 0) + 1
 			if item.aim:
 				_steer(item, dt)
 			motion = item.velocity
@@ -399,7 +382,7 @@ func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
 		item.ttl -= dt
 		var from := item.position
 		var to := from + motion * dt
-		var hit := Kit.ray(space, from, to, Weapon.MASK)
+		var hit := Kit.ray(space, from, to, Weapon.MASK) if item.passed.is_empty() else _ray_past(item, from, to, space)
 		var fused := Vector3.INF
 		if item.orb and Weapon.target_of(hit) == null:
 			fused = _fuse(item, from, hit.get("position", to), targets, space)
@@ -418,6 +401,7 @@ func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
 			if item.shot.form == Weapon.Form.SINKHOLE:
 				item.position += hit.get("normal", Vector3.ZERO) * .4
 				item.well = WELL_TIME
+				_cling(item, Weapon.target_of(hit), targets)
 				continue
 			finished.append(item)
 			hits.append(hit)
@@ -430,8 +414,47 @@ func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
 			_burst(finished[i], hits[i], targets, space)
 		elif not hits[i].is_empty():
 			_strike(finished[i], hits[i])
+		elif finished[i].shot.payload != Vector2.ZERO:
+			landed.emit(_settled(finished[i], _impact(finished[i], {})), finished[i].position)
 	_advance_blasts(dt)
 	_draw_trails(camera_position)
+
+func _ray_past(item: Round, from: Vector3, to: Vector3, space: PhysicsDirectSpaceState3D) -> Dictionary:
+	var query := PhysicsRayQueryParameters3D.create(from, to, Weapon.MASK, item.passed)
+	query.collide_with_areas = true
+	return space.intersect_ray(query)
+
+# A dart that pierces flies on from what it hit, and looks for the next one.
+func _carry_on(item: Round, victim: Target) -> void:
+	var next := launch(item.shot, item.velocity.normalized())
+	next.position = item.position
+	next.velocity = item.velocity
+	next.travelled = item.travelled
+	next.ttl = item.ttl
+	next.pierced = item.pierced + 1
+	next.passed = item.passed.duplicate()
+	next.passed.append(victim.get_rid())
+	for part: CollisionObject3D in victim.find_children("*", "CollisionObject3D", true, false):
+		next.passed.append(part.get_rid())
+	next.trail.assign([item.position])
+	_place(next)
+	next.part.reset_physics_interpolation()
+
+# An orb that reaches an enemy hangs on to it, so walking away does not help.
+func _cling(item: Round, struck: Target, targets: Array[Target]) -> void:
+	if not struck is Enemy:
+		struck = null
+		var nearest := FLAK_FUSE if item.flak else ORB_FUSE
+		for target in targets:
+			if not _alive(target) or not target is Enemy:
+				continue
+			var gap := center(target).distance_to(item.position) - (target as Enemy).marker_height * .3
+			if gap <= nearest:
+				nearest = gap
+				struck = target
+	if struck:
+		item.host = struck
+		item.grip = item.position - center(struck)
 
 func _pull(item: Round, targets: Array[Target]) -> void:
 	for target in targets:
@@ -471,13 +494,21 @@ func _strike(item: Round, hit: Dictionary) -> void:
 	var shot := _settled(item, impact)
 	if impact.victim:
 		impact.zone = impact.victim.hit_zone(hit, item.position - item.velocity) as Weapon.Zone
-		var amount := Weapon.LOCATOR_DAMAGE * item.shot.scale
-		amount *= lerpf(1.0, Weapon.FAR_LOCATOR, smoothstep(Weapon.LOCATOR_FULL_RANGE, Weapon.LOCATOR_FAR_RANGE, item.travelled))
+		var amount := item.shot.base * item.shot.scale * (1.0 + item.shot.pierce_bonus * item.pierced)
+		impact.passed = item.pierced
+		amount *= lerpf(1.0, DART_FAR_SCALE, smoothstep(DART_FULL_RANGE, DART_FAR_RANGE, item.travelled))
 		if impact.zone == Weapon.Zone.CORE:
 			amount *= item.shot.weak_multiplier
 		elif impact.zone == Weapon.Zone.ARMOR:
 			amount *= item.shot.front_multiplier
 		shot.add(impact, amount)
+		if item.pierced < item.shot.pierce and not impact.victim.collision_layer & Weapon.COVER:
+			_carry_on(item, impact.victim)
+			shot.follow_up = item.pierced > 0
+		elif item.shot.draw > 0.0:
+			bullets.stuck.stick(item.position, item.velocity.normalized(), impact.victim)
+	elif item.shot.draw > 0.0:
+		bullets.stuck.stick(item.position, item.velocity.normalized(), null)
 	landed.emit(shot, impact.point)
 
 # A blast reaches around armor. Only a direct hit can use a core.
@@ -486,10 +517,8 @@ func _burst(item: Round, hit: Dictionary, targets: Array[Target], space: Physics
 	impact.victim = _struck(hit)
 	var shot := _settled(item, impact)
 	var at := impact.point + impact.normal * .12
-	# Growing Concern adds 3% damage for every 5% of additional radius.
-	var growth := item.shot.growth * smoothstep(5.0, 30.0, item.travelled)
-	var strength := (Weapon.BLASTER_DAMAGE + Weapon.BLASTER_DAMAGE * growth * .6) * item.shot.scale
-	var radius := Weapon.BLAST_RADIUS * (1.0 + growth) * item.shot.blast_scale
+	var strength := item.shot.base * item.shot.scale
+	var radius := Weapon.BLAST_RADIUS
 	if impact.victim:
 		var amount := strength
 		if impact.victim.hit_zone(hit, item.position - item.velocity) == Weapon.Zone.CORE:
@@ -542,7 +571,7 @@ func _settled(item: Round, impact: Weapon.Impact) -> Weapon.Shot:
 
 func _retire(item: Round) -> void:
 	item.part.hide()
-	(_orbs if item.orb else _darts).append(item.part)
+	_pool(item).append(item.part)
 
 func show_blast(at: Vector3, radius := Weapon.BLAST_RADIUS) -> void:
 	var blast := _blasts[0]
@@ -590,7 +619,7 @@ func _draw_trails(camera_position: Vector3) -> void:
 	_ribbon.clear_surfaces()
 	_drawn = false
 	for item in rounds:
-		if item.trail.size() >= 2:
+		if item.trail.size() > (1 if item.orb or item.shot.missile else 2):
 			_drawn = true
 			break
 	if not _drawn:
@@ -598,11 +627,13 @@ func _draw_trails(camera_position: Vector3) -> void:
 	_ribbon.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for item in rounds:
 		var last := item.trail.size() - 1
-		var tint := ORB_TINT if item.orb else DART_TINT
-		var width := .20 if item.orb else .045
+		var tint := ORB_TINT if item.orb else (MISSILE_TINT if item.shot.missile or item.shot.payload != Vector2.ZERO else DART_TINT)
+		var width := .20 if item.orb else (.16 if item.shot.missile else .045)
 		var before: Array[Vector3] = []
 		var before_tint := tint
-		for i in last + 1:
+		# A dart is thin and nearly straight, so half the points look the same.
+		var gap := 1 if item.orb or item.shot.missile else 2
+		for i in range(0, last + 1, gap):
 			var point := item.trail[i]
 			var along := item.trail[maxi(0, i - 1)] - item.trail[mini(last, i + 1)]
 			var side := along.cross(camera_position - point).normalized()
@@ -626,12 +657,9 @@ func forget(target: Target) -> void:
 	for item in rounds:
 		if item.aim == target:
 			item.aim = null
-		if item.prey == target:
-			item.prey = null
 
 func clear() -> void:
 	bullets.clear()
-	_carried = Vector3.INF
 	for item in rounds:
 		_retire(item)
 	rounds.clear()

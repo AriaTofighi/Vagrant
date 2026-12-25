@@ -1,19 +1,22 @@
 extends Node3D
 
-# Carbine rounds and Shotgun pellets. They are fast, but they do travel. Each one
+# Carbine rounds, Shotgun pellets and arrows. They are fast, but they do travel. Each one
 # flies along the line of sight it was fired down, and only looks as if it left
 # the barrel, so whatever the crosshair covers is what gets hit.
 const Kit = preload("res://art/kit.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Target = preload("res://combat/target.gd")
 const Enemy = preload("res://combat/enemy.gd")
+const Bow = preload("res://art/bow.gd")
+const StuckArrows = preload("res://combat/stuck_arrows.gd")
 
-# By Weapon.Kind. The last two only draw a friend's darts and orbs in co-op.
-const SPEED: Array[float] = [360.0, 280.0, Weapon.LOCATOR_SPEED, Weapon.BLASTER_SPEED]
+# By Weapon.Kind. An arrow from the player's own bow flies as fast as it was drawn.
+# The last one only draws a friend's orbs in co-op.
+const SPEED: Array[float] = [360.0, 280.0, Weapon.BOW_SPEED, Weapon.BLASTER_SPEED]
 const WIDTH: Array[float] = [.11, .14, .09, .30]
 const LENGTH: Array[float] = [2.75, 2.8, .8, .8]
 # A round this close to the edge of a machine still hits its body, never its core.
-const CATCH: Array[float] = [.16, .09]
+const CATCH: Array[float] = [.16, .09, .22]
 const HEAVY_CATCH := .16
 const HEAVY_WIDTH := 1.8
 # The round has moved from the barrel onto the sight line by this distance.
@@ -25,6 +28,10 @@ const LOOK_AHEAD := 2.5
 # Pellets reach a machine a tick or two apart. Wait, then settle them as one hit.
 const GATHER := 2
 const COPY_LIFE := 1.0
+# An arrow is drawn larger than life in the air, with a wake behind it.
+const ARROW_SIZE := 1.5
+const WAKE := 7.5
+const WAKE_WIDTH := .085
 
 # One settled hit, or a miss that reached a surface.
 signal landed(shot: Weapon.Shot, at: Vector3)
@@ -46,6 +53,9 @@ class Bullet:
 	var travelled := 0.0
 	var limit := Weapon.SHOT_RANGE
 	var width := 1.0
+	var speed := 0.0
+	var drop := 0.0
+	var draw := 0.0
 	# The machine under the crosshair. The round keeps pace with it, so nobody
 	# has to lead a target to make up for the flight time.
 	var aim: Target
@@ -57,7 +67,10 @@ class Bullet:
 var bullets: Array[Bullet] = []
 var _volleys: Array[Volley] = []
 var _spare: Array[MeshInstance3D] = []
+var _spare_arrows: Array[MeshInstance3D] = []
+var stuck := StuckArrows.new()
 var _streak := ImmediateMesh.new()
+var _wake := ImmediateMesh.new()
 var _ball := SphereShape3D.new()
 
 func _ready() -> void:
@@ -65,8 +78,10 @@ func _ready() -> void:
 	# Both surfaces share one mesh across all the rounds in flight.
 	_streak_layer(.64, Color(Kit.INK, .28), Color(Kit.INK, .25), Color(Kit.INK, .03), true)
 	_streak_layer(.50, Color("fff8d0"), Color("ffb84f"), Color(1, .29, .04, .24), false)
+	_streak_layer(.5, Color(.9, 1, 1, .85), Color(.21, .92, 1, .55), Color(.1, .7, 1, 0), false, _wake)
+	add_child(stuck)
 
-func _streak_layer(radius: float, tip: Color, middle: Color, tail: Color, backing: bool) -> void:
+func _streak_layer(radius: float, tip: Color, middle: Color, tail: Color, backing: bool, onto := _streak) -> void:
 	var paint := StandardMaterial3D.new()
 	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	paint.vertex_color_use_as_albedo = true
@@ -76,20 +91,20 @@ func _streak_layer(radius: float, tip: Color, middle: Color, tail: Color, backin
 		paint.render_priority = -1
 	else:
 		paint.emission_enabled = true
-		paint.emission = Color(1.0, .44, .09)
+		paint.emission = Color(.1, .75, 1.0) if onto == _wake else Color(1.0, .44, .09)
 		paint.emission_energy_multiplier = 1.6
 	# Kit.span maps the nose to local -Z.
-	_streak.surface_begin(Mesh.PRIMITIVE_TRIANGLES, paint)
+	onto.surface_begin(Mesh.PRIMITIVE_TRIANGLES, paint)
 	for i in 6:
 		var a := Vector3.RIGHT.rotated(Vector3.BACK, i * TAU / 6) * radius
 		var b := a.rotated(Vector3.BACK, TAU / 6)
 		for nose: bool in [true, false]:
-			_streak.surface_set_color(tip if nose else tail)
-			_streak.surface_add_vertex(Vector3.FORWARD * (.5 if nose else -.5))
-			_streak.surface_set_color(middle)
-			_streak.surface_add_vertex(a + Vector3.FORWARD * .25)
-			_streak.surface_add_vertex(b + Vector3.FORWARD * .25)
-	_streak.surface_end()
+			onto.surface_set_color(tip if nose else tail)
+			onto.surface_add_vertex(Vector3.FORWARD * (.5 if nose else -.5))
+			onto.surface_set_color(middle)
+			onto.surface_add_vertex(a + Vector3.FORWARD * .25)
+			onto.surface_add_vertex(b + Vector3.FORWARD * .25)
+	onto.surface_end()
 
 # --- Firing --------------------------------------------------------------
 
@@ -103,12 +118,16 @@ func launch(shot: Weapon.Shot, dt: float) -> void:
 		bullet.kind = shot.kind
 		bullet.position = shot.sight
 		bullet.heading = shot.sight.direction_to(impact.point)
+		# The sight can start inside a machine, right on the point it hits.
+		if bullet.heading == Vector3.ZERO:
+			bullet.heading = shot.heading
 		bullet.offset = impact.origin - shot.sight
 		bullet.width = HEAVY_WIDTH if _heavy(shot) else 1.0
 		bullet.aim = shot.impacts[0].aimed_at
 		if bullet.aim:
 			bullet.aim_at = bullet.aim.global_position
-		bullet.part = _take()
+		_ready_flight(bullet, shot.draw)
+		bullet.part = _take(bullet.kind)
 		fresh.append(bullet)
 	volley.flying = fresh.size()
 	_volleys.append(volley)
@@ -127,13 +146,23 @@ func copy(from: Vector3, to: Vector3, kind: Weapon.Kind) -> void:
 	bullet.position = from
 	bullet.heading = from.direction_to(to)
 	bullet.limit = minf(from.distance_to(to), SPEED[kind] * COPY_LIFE)
-	bullet.part = _take()
+	_ready_flight(bullet, 1.0)
+	bullet.part = _take(kind)
 	bullets.append(bullet)
 
-static func _heavy(shot: Weapon.Shot) -> bool:
-	return shot.form == Weapon.Form.RAIL or shot.form == Weapon.Form.SLUG
+func _ready_flight(bullet: Bullet, draw: float) -> void:
+	bullet.speed = SPEED[bullet.kind]
+	if bullet.kind == Weapon.Kind.BOW:
+		bullet.draw = draw
+		bullet.speed = lerpf(Weapon.BOW_SLOW, Weapon.BOW_SPEED, draw)
+		bullet.drop = Weapon.BOW_DROP * (1.0 - draw)
 
-func _take() -> MeshInstance3D:
+static func _heavy(shot: Weapon.Shot) -> bool:
+	return shot.form == Weapon.Form.SLUG
+
+func _take(kind: Weapon.Kind) -> MeshInstance3D:
+	if kind == Weapon.Kind.BOW:
+		return _take_arrow()
 	if not _spare.is_empty():
 		return _spare.pop_back()
 	var part := MeshInstance3D.new()
@@ -145,9 +174,25 @@ func _take() -> MeshInstance3D:
 	add_child(part)
 	return part
 
+func _take_arrow() -> MeshInstance3D:
+	if not _spare_arrows.is_empty():
+		return _spare_arrows.pop_back()
+	var part := MeshInstance3D.new()
+	part.mesh = Bow.arrow_mesh()
+	var wake := MeshInstance3D.new()
+	wake.mesh = _wake
+	part.add_child(wake)
+	for piece: MeshInstance3D in [part, wake]:
+		piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		piece.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	part.hide()
+	add_child(part)
+	return part
+
 # --- Fixed step ----------------------------------------------------------
 
 func tick(dt: float) -> void:
+	stuck.tick(dt)
 	_advance(bullets.duplicate(), dt)
 	# A hit can clear everything, so check that each volley is still wanted.
 	for volley: Volley in _volleys.duplicate():
@@ -162,7 +207,9 @@ func _advance(moving: Array[Bullet], dt: float) -> void:
 	var space := get_world_3d().direct_space_state
 	for bullet in moving:
 		var going := true
-		var left := minf(SPEED[bullet.kind] * dt, bullet.limit - bullet.travelled)
+		var left := minf(bullet.speed * dt, bullet.limit - bullet.travelled)
+		if bullet.drop > 0.0:
+			bullet.heading = (bullet.heading * bullet.speed + Vector3.DOWN * bullet.drop * dt).normalized()
 		if bullet.volley:
 			_follow(bullet, space)
 			going = _fly(bullet, left, space)
@@ -191,7 +238,7 @@ func _follow(bullet: Bullet, space: PhysicsDirectSpaceState3D) -> void:
 		return
 	bullet.position += shift
 
-# Returns whether the round is still going. A rail round carries on through
+# Returns whether the round is still going. One that pierces carries on through
 # machines, but not through walls or anything that breaks like one.
 func _fly(bullet: Bullet, distance: float, space: PhysicsDirectSpaceState3D) -> bool:
 	while distance > 0.0:
@@ -214,10 +261,12 @@ func _fly(bullet: Bullet, distance: float, space: PhysicsDirectSpaceState3D) -> 
 		impact.victim = Weapon.target_of(hit)
 		if impact.victim:
 			impact.zone = impact.victim.hit_zone(hit, shot.eye) as Weapon.Zone
+		impact.passed = bullet.pierced
 		bullet.volley.found.append(impact)
 		bullet.pierced += 1
-		if shot.form != Weapon.Form.RAIL or not impact.victim or impact.victim.collision_layer & Weapon.COVER \
-				or bullet.pierced >= Weapon.MAX_PIERCED:
+		if not impact.victim or impact.victim.collision_layer & Weapon.COVER or bullet.pierced > shot.pierces():
+			if bullet.kind == Weapon.Kind.BOW:
+				stuck.stick(bullet.position, bullet.heading, impact.victim)
 			return false
 		bullet.passed.append(impact.victim.get_rid())
 		for part: CollisionObject3D in impact.victim.find_children("*", "CollisionObject3D", true, false):
@@ -286,13 +335,27 @@ func _draw_streak(bullet: Bullet) -> void:
 	var head := bullet.position + bullet.offset * (1.0 - smoothstep(0.0, MERGE, bullet.travelled))
 	var tail := bullet.position - bullet.heading * length \
 		+ bullet.offset * (1.0 - smoothstep(0.0, MERGE, bullet.travelled - length))
+	if bullet.kind == Weapon.Kind.BOW:
+		_draw_arrow(bullet, head)
+		return
 	Kit.span(bullet.part, tail, head, WIDTH[bullet.kind] * bullet.width)
+
+func _draw_arrow(bullet: Bullet, head: Vector3) -> void:
+	var up := Vector3.RIGHT if absf(bullet.heading.y) > .99 else Vector3.UP
+	bullet.part.global_transform = Transform3D(Basis.looking_at(bullet.heading, up).scaled(Vector3.ONE * ARROW_SIZE), head)
+	bullet.part.show()
+	# The child inherits the arrow's size.
+	var wake := bullet.part.get_child(0) as MeshInstance3D
+	var length := maxf(.01, minf(WAKE * (.25 + .75 * bullet.draw), bullet.travelled)) / ARROW_SIZE
+	var width := WAKE_WIDTH * (.35 + .65 * bullet.draw) / ARROW_SIZE
+	wake.transform = Transform3D(Basis.from_scale(Vector3(width, width, length)), Vector3(0, 0, length * .5))
 
 func _retire(bullet: Bullet) -> void:
 	bullet.part.hide()
-	_spare.append(bullet.part)
+	(_spare_arrows if bullet.kind == Weapon.Kind.BOW else _spare).append(bullet.part)
 
 func forget(target: Target) -> void:
+	stuck.forget(target)
 	for bullet in bullets:
 		if bullet.aim == target:
 			bullet.aim = null
@@ -302,6 +365,7 @@ func forget(target: Target) -> void:
 				impact.victim = null
 
 func clear() -> void:
+	stuck.clear()
 	for bullet in bullets:
 		_retire(bullet)
 	bullets.clear()

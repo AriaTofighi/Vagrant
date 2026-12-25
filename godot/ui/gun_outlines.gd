@@ -19,14 +19,13 @@ static var shotgun := PackedVector2Array([
 	Vector2(48, 18), Vector2(46, 15), Vector2(5, 15), Vector2(5, 11),
 	Vector2(0, 11)
 ])
-static var locator := PackedVector2Array([
-	Vector2(0, 9), Vector2(10, 6), Vector2(16, 6), Vector2(17, 8), Vector2(29, 8), Vector2(29, 2),
-	Vector2(35, 2), Vector2(35, 8), Vector2(41, 7), Vector2(56, 6), Vector2(62, 5), Vector2(63, 0),
-	Vector2(77, 0), Vector2(79, 5), Vector2(83, 5), Vector2(87, 1), Vector2(90, 1), Vector2(88, 7),
-	Vector2(101, 6), Vector2(104, 8), Vector2(104, 20), Vector2(101, 20), Vector2(100, 12), Vector2(86, 13),
-	Vector2(90, 27), Vector2(82, 28), Vector2(78, 16), Vector2(70, 16), Vector2(65, 30), Vector2(56, 28),
-	Vector2(61, 16), Vector2(44, 15), Vector2(35, 12), Vector2(35, 18), Vector2(29, 18), Vector2(29, 12),
-	Vector2(17, 12), Vector2(16, 14), Vector2(10, 14), Vector2(0, 11)
+static var bow := PackedVector2Array([
+	Vector2(2, 16), Vector2(4, 20), Vector2(16, 27), Vector2(34, 31), Vector2(47, 27), Vector2(57, 27),
+	Vector2(70, 31), Vector2(88, 27), Vector2(100, 20), Vector2(102, 16), Vector2(104, 14), Vector2(100, 13),
+	Vector2(96, 18), Vector2(86, 23), Vector2(70, 26), Vector2(57, 22), Vector2(54, 22), Vector2(54, 13),
+	Vector2(98, 13), Vector2(98, 11), Vector2(54, 11), Vector2(54, 8), Vector2(58, 8), Vector2(52, 0),
+	Vector2(46, 8), Vector2(50, 8), Vector2(50, 11), Vector2(6, 11), Vector2(6, 13), Vector2(50, 13),
+	Vector2(50, 22), Vector2(47, 22), Vector2(34, 26), Vector2(18, 23), Vector2(8, 18), Vector2(4, 13), Vector2(0, 14)
 ])
 static var blaster := PackedVector2Array([
 	Vector2(0, 4), Vector2(12, 3), Vector2(30, 3), Vector2(31, 6), Vector2(36, 6), Vector2(37, 3),
@@ -42,4 +41,4 @@ static var lever := PackedVector2Array([
 
 # In the order of Weapon.Kind.
 static func of(kind: int) -> PackedVector2Array:
-	return [carbine, shotgun, locator, blaster][kind]
+	return [carbine, shotgun, bow, blaster][kind]

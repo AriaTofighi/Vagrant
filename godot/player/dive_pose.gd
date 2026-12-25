@@ -50,7 +50,7 @@ func advance(body: Walker, velocity: Vector3, dt: float, other_pose: float, rais
 		weight = 0.0
 		sweep = 0.0
 		return
-	var active := body.diving and not body.hook.taut
+	var active := body.diving
 	_load = move_toward(_load, float(active), dt * (11.0 if active else 8.0))
 	weight = smoothstep(0.0, 1.0, _load) * (1.0 - other_pose)
 	if _load == 0.0:

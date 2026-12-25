@@ -93,7 +93,7 @@ func _finish_projection() -> void:
 func _frame(dt: float, feet: Vector3) -> void:
 	var t := clampf(_age / FLIGHT, 0.0, 1.0)
 	var travel := smoothstep(.11, 1.0, t)
-	# Hold the whole bowl briefly, then turn between the high sockets.
+	# Hold the whole bowl briefly, then turn.
 	# Interpolate distance logarithmically to slow the approach near the suit.
 	var distance := 5.0 * pow(38.0, 1.0 - travel)
 	var pitch := lerpf(deg_to_rad(-65.0), deg_to_rad(-9.0), travel)

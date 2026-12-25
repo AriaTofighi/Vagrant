@@ -2,47 +2,59 @@ extends "res://combat/wave_spawner.gd"
 
 # A Space is three waves of machines and then an Agent. A wave lands in groups,
 # each on several flanks. The next group starts arriving while most of the
-# previous group can still be alive. Clearing a wave pays an upgrade. After the third, the Agent drops in.
+# previous group can still be alive. After the third, the Agent drops in.
 # At half health it calls guards, and nothing hurts it until they fall, so the
-# small machines matter to the end. Eviction has only the Landlord.
-# Each Space has a rule of its own: standing still, being seen, going down, and
-# walls that move. The districts of a Space carry out the last two.
+# small machines matter to the end. The last Agent of a run has phases instead.
+# Machines pay experience, which the whole group shares. Each Space has a fixed
+# amount to give, split over the machines its waves call for by how hard they
+# are, so a bigger crowd or a longer fight never levels anyone faster.
+# Each Space also has a rule of its own, which its script in spaces/ carries out.
+# Standing still is an offence in all of them.
 const Districts = preload("res://combat/districts.gd")
 const Cache = preload("res://combat/cache.gd")
-const Constable = preload("res://combat/enemies/constable.gd")
-const Watchtower = preload("res://combat/watchtower.gd")
 const Coop = preload("res://network/coop.gd")
+const Levels = preload("res://run/levels.gd")
+const Rules = preload("res://spaces/rules.gd")
 enum Beat { WAVE, REST, AGENT, DONE }
 
 const WAVE_COUNT := 3
 # One letter per machine, and one string per group.
 const LETTERS := {"S": "SKITTERER", "W": "WEAVER", "T": "STRIDER", "K": "KESTREL", "D": "WARDEN"}
-# Solo totals by Space: 9/15/22, 18/24/31, 24/31/40 and 31/40/50.
 const SPACE_WAVES: Array[Array] = [
-	[["WSSSS", "WSSS"], ["WSSWSSS", "WSSSTSSS"], ["WSSWSSS", "TSSSWSSS", "WSKSWSS"]],
-	[["WSSSWSSSS", "WSSTSSWSS"], ["KSSSWSSS", "WSSSWSSS", "WSTSSWSS"], ["WSSTSSWSSS", "WSSKSSSWSSS", "DSWSSWSTSS"]],
-	[["WSSSWSSS", "WSTSSWSS", "WSTSSWSS"], ["WSSKSSWSSS", "WSTSSWSSWSS", "WSSDSSWSSS"], ["KSSWSSWSSS", "WSSTSSWSSS", "WSSKSSWSSS", "DSTSSWSWSS"]],
-	[["WSSTSSWSSS", "WSKSSWSSWSS", "WSSTSSWSSS"], ["DSSWSSWSSS", "WSTSSWSTSS", "WSSKSSWSSS", "TSKSSWSWSS"], ["WSSSTSSSWSSS", "DSSWSSKSSWSSS", "WSSTSSWSSWSS", "WSDSSWSKSSTSS"]],
-	[],
+	[["WSSSS", "WSSS", "WSSWSSS", "SSSWSSSS"],
+		["WSSWSSS", "WSSSTSSS", "SSSSWSSSS", "WSKSWSS", "WSSTSSWSS"],
+		["WSSWSSSS", "TSSSWSSS", "WSKSWSSS", "SSSSSWSSSS", "WSSTSSWSSS", "KSSWSSTSSS"]],
+	[["WSSSWSSSS", "WSSTSSWSS", "KSSSWSSSS", "WSSTSSWSSS", "SSSSSSWSSSS"],
+		["KSSSWSSSS", "WSSSWSSSTS", "WSTSSWSSSS", "WSSKSSWSSS", "DSSSWSSSS", "WSSTSSWSTSS"],
+		["WSSTSSWSSS", "WSSKSSSWSSS", "DSWSSWSTSS", "SSSSSSWSSSSS", "WSKSSWSTSSS", "WSSTSSWSSSS", "DSSWSSKSSS"]],
+	[["WSSTSSWSSS", "WSKSSWSSWSS", "WSSTSSWSTSS", "DSSWSSWSSS", "WSSKSSWSSTSS", "SSSSSSSWSSSSS"],
+		["DSSWSSWSSS", "WSTSSWSTSS", "WSSKSSWSSSS", "TSKSSWSWSSS", "SSSSSSSWSSSSS", "WSDSSWSSTSS", "KSSTSSWSSSS"],
+		["WSSSTSSSWSSS", "DSSWSSKSSWSSS", "WSSTSSWSSWSS", "SSSSSSSSWSSSSSS", "WSDSSWSKSSTSS", "WSSTSSWSTSSS", "KSSKSSWSSSS", "DSSDSSWSSSSS"]],
 ]
-# Who answers when an Agent calls for help.
-const GUARDS: Array[String] = ["WSSS", "WSSSW", "WWSSSW", "WWSSTT", ""]
+# Who answers when an Agent calls for help. The last Agent never does.
+const GUARDS: Array[String] = ["WSSSWS", "WWSSSWSS", ""]
 # Small machines that keep turning up during the last fight.
-const SUPPORT: Array[int] = [3, 4, 5, 6, 5]
+const SUPPORT: Array[int] = [4, 5, 6]
 const SUPPORT_GAP := 6.0
+# What each machine's share of the experience weighs.
+const WORTH := {"SKITTERER": 1, "WEAVER": 3, "STRIDER": 6, "KESTREL": 6, "WARDEN": 9}
 # Health by Space, for the Agent, larger machines and small ones.
-const AGENT_HEALTH: Array[float] = [1.0, 1.9, 3.0, 4.2, 4.0]
+const AGENT_HEALTH: Array[float] = [1.0, 2.6, 4.0]
 # Keep small targets quick to clear as the groups grow. Bosses scale separately.
-const LARGE_HEALTH: Array[float] = [0.90, 1.20, 1.50, 1.85, 1.85]
-const WEAVER_HEALTH: Array[float] = [0.70, 0.82, 1.0, 1.15, 1.15]
-const SMALL_HEALTH: Array[float] = [0.65, 0.75, 0.85, 1.0, 1.0]
+const LARGE_HEALTH: Array[float] = [0.90, 1.35, 1.85]
+const WEAVER_HEALTH: Array[float] = [0.70, 0.90, 1.15]
+const SMALL_HEALTH: Array[float] = [0.65, 0.80, 1.0]
 # Later Agents rest less between attacks.
-const AGENT_REST: Array[float] = [1.0, 0.95, 0.88, 0.8, 1.0]
+const AGENT_REST: Array[float] = [1.0, 0.9, 1.0]
 const HARD_REST := 0.8
 # The next group comes when this share of the last is left, or after a while.
 const REINFORCE_AT := 0.65
 const LANDING_ANGLES: Array[float] = [42.0, -52.0, 112.0]
 const GROUP_PATIENCE := 6.0
+# No group is called while more machines than this are standing, by Space, however
+# long the last one has been ignored. Every other player adds some.
+const CROWD_LIMIT: Array[int] = [16, 22, 28]
+const CROWD_PER_PLAYER := 4
 const DROP_GAP := 0.085
 const BREATH := 1.2
 # Guards who cannot be found do not keep an Agent safe for ever.
@@ -54,15 +66,17 @@ const LOITER_TIME := 4.0
 const LOITER_REPEAT := 7.0
 # Bolts fly this much faster at a spotted player.
 const SPOTTED_HASTE := 1.25
-# A roof overhead shakes off attention this many times faster.
-const SHELTER_FADE := 4.0
+# A machine that cannot get up or down to anyone is dropped in again, closer. This
+# is how far off their level it has to be, and for how long.
+const STRANDED_RISE := 4.5
+const STRANDED_TIME := 5.0
+const STRANDED_CHECK := 0.5
 
 # A wave is over, by its number.
 signal stage_cleared(stage: int)
 signal agent_woke(agent: Enemy)
 signal cache_opened(cache: Cache)
 signal caught
-signal spotted
 
 var districts: Districts
 # The player at this screen. The light and the loitering rule are
@@ -72,12 +86,10 @@ var me: Walker
 var guest := false
 # Players in the run. More of them means more health and a bigger crowd.
 var party := 1
-# Only Trespass and Eviction have one.
-var watch: Watchtower
 # Whether standing still is an offence here.
 var loitering := true
 # Set by the run before start().
-var agent_id := "CONSTABLE"
+var agent_id := "ADMINISTRATOR"
 var hard := false
 var extra_health := 1.0
 # Small machines added to every group.
@@ -90,6 +102,13 @@ var stage := 1
 var wave_size := 0
 var wave_down := 0
 var agents: Array[Enemy] = []
+# Everything the team has earned this run. It only goes up.
+var earned := 0
+# What the team will have by the end of this wave, and what is still due for
+# each machine in it. A machine that turned up on its own is due nothing.
+var _goal := 0
+var _unit := 0.0
+var _due: Dictionary[String, int] = {}
 # Seconds the player has stood around. Caught at LOITER_TIME.
 var idle := 0.0
 var exposed := false
@@ -109,6 +128,9 @@ var _flank := 1.0
 # A sustained run reveals the route. A single sidestep should not redirect a group.
 var _travel: Dictionary[int, Vector3] = {}
 var _awake: Dictionary[Enemy, bool] = {}
+# How long each machine has been on the wrong level, by its number.
+var _stranded: Dictionary[int, float] = {}
+var _stranded_check := 0.0
 var _links: Array[MeshInstance3D] = []
 var _lamp := SpotLight3D.new()
 var _shaft: MeshInstance3D
@@ -150,14 +172,7 @@ func _ready() -> void:
 func start(overview_seconds := 0.0) -> void:
 	super(overview_seconds)
 	districts.reset(run_seed)
-	if watch:
-		watch.reset()
-	if SPACE_WAVES[_index()].is_empty():
-		stage = WAVE_COUNT + 1
-		beat = Beat.REST
-		_rest = 0.0
-	else:
-		_begin_wave(1)
+	_begin_wave(1)
 
 # This Space as an index, for the tables above.
 func _index() -> int:
@@ -170,11 +185,13 @@ func stop() -> void:
 	_groups.clear()
 	_landings.clear()
 	_travel.clear()
+	_stranded.clear()
 	_flank = 1.0
 	beat = Beat.WAVE
 	stage = 1
 	wave_size = 0
 	wave_down = 0
+	_due.clear()
 	_rest = 0.0
 	_guards_due = 0
 	idle = 0.0
@@ -184,17 +201,20 @@ func stop() -> void:
 
 func dismiss(fx: Effects) -> void:
 	super(fx)
+	agents.clear()
+	_awake.clear()
 	active = false
 	beat = Beat.DONE
 	_hide_links()
 	_expose(false)
 
-# Everything a run asks for: four rounds in each Space, then the Landlord.
-const ROUNDS := 17
+# Everything a run asks for: three waves and an Agent in each Space.
+static func rounds() -> int:
+	return Levels.route().size() * (WAVE_COUNT + 1)
 
 # Waves and Agents behind the player so far.
 func cleared() -> int:
-	return (space - 1) * (WAVE_COUNT + 1) + (0 if SPACE_WAVES[_index()].is_empty() else stage - 1)
+	return (space - 1) * (WAVE_COUNT + 1) + stage - 1
 
 # How far through the current wave the player is, from 0 to 1.
 func progress() -> float:
@@ -208,14 +228,50 @@ func _begin_wave(number: int) -> void:
 	wave_down = 0
 	wave_size = 0
 	_groups.clear()
+	_tell_rules(number, false)
 	if guest:
 		return
 	var extra := extra_crowd + 2 * (party - 1)
+	_due.clear()
 	for group: String in SPACE_WAVES[_index()][number - 1]:
-		_groups.append("S".repeat(extra) + group)
-		wave_size += group.length() + extra
+		var letters := "S".repeat(extra) + group
+		_groups.append(letters)
+		wave_size += letters.length()
+		for letter in letters:
+			_due[LETTERS[letter]] = _due.get(LETTERS[letter], 0) + 1
+	_set_goal(number)
 	_group_size = 0
 	_group_age = 0.0
+
+# A wave's part of the Space's experience is its share of the weight, as written
+# in the table. More players add machines and split it further.
+func _set_goal(number: int) -> void:
+	var weights: Array[float] = []
+	for wave: Array in SPACE_WAVES[_index()]:
+		var weight := 0.0
+		for group: String in wave:
+			for letter in group:
+				weight += WORTH[LETTERS[letter]]
+		weights.append(weight)
+	var before: float = weights.slice(0, number).reduce(func(sum: float, each: float) -> float: return sum + each, 0.0)
+	var all: float = weights.reduce(func(sum: float, each: float) -> float: return sum + each, 0.0)
+	var budget := Levels.budget(space) * (1.0 - Levels.agent_share(space))
+	_goal = _space_start() + roundi(budget * before / all)
+	var shares := 0
+	for archetype in _due:
+		shares += _due[archetype] * WORTH[archetype]
+	_unit = float(maxi(0, _goal - earned)) / maxi(1, shares)
+
+func _space_start() -> int:
+	return Levels.needed(Levels.target(space - 1)) if space > 1 else 0
+
+# Pay whatever the Space still owes, once it is over.
+func settle() -> void:
+	earned = maxi(earned, _space_start() + Levels.budget(space))
+
+func _pay(enemy: Enemy) -> void:
+	earned += enemy.worth
+	enemy.worth = 0
 
 func _next_group(yaw: float, players: Array[Walker]) -> void:
 	_call_group(_groups.pop_front(), yaw, players)
@@ -268,6 +324,9 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 				else:
 					_begin_wave(stage)
 		Beat.AGENT: _run_agent(dt, players, fx, yaw)
+	_rescue_stranded(dt, players, fx)
+	if districts is Rules:
+		districts.everyone = players
 	districts.tick(dt, _mine(players), live_enemies.duplicate(), fx)
 	_hear_agents()
 	_draw_links()
@@ -277,7 +336,6 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 		_watch_player(dt, me, fx)
 	else:
 		_expose(false)
-		_turn_light(dt)
 	# In a group, anyone in the light speeds them up.
 	bolts_haste = SPOTTED_HASTE if players.any(func(each: Walker) -> bool: return each.spotted > 0.0) else 1.0
 	for cache in districts.caches:
@@ -294,12 +352,15 @@ func _run_wave(dt: float, players: Array[Walker], fx: Effects, yaw: float) -> vo
 		return
 	var left := alive()
 	if not _groups.is_empty():
-		if left <= floori(_group_size * REINFORCE_AT) or _group_age > GROUP_PATIENCE:
+		var room := left <= CROWD_LIMIT[_index()] + CROWD_PER_PLAYER * (party - 1)
+		if room and (left <= floori(_group_size * REINFORCE_AT) or _group_age > GROUP_PATIENCE):
 			_next_group(yaw, players)
 	elif left == 0:
 		beat = Beat.REST
 		_rest = BREATH
 		var done := stage
+		# Rounding, or a machine that never counted, must not cost a level.
+		earned = maxi(earned, _goal)
 		stage += 1
 		districts.wave_cleared(done)
 		if fx:
@@ -312,7 +373,8 @@ func _send_agent(walker: Walker, fx: Effects) -> void:
 	beat = Beat.AGENT
 	stage = WAVE_COUNT + 1
 	_support = SUPPORT_GAP * 0.6
-	var id := "LANDLORD" if SPACE_WAVES[_index()].is_empty() else agent_id
+	_tell_rules(stage, true)
+	var id := agent_id
 	var agent: Enemy = spawn_callback.call(id, districts.post(walker, Catalog.is_flying(id)))
 	agent.maximum = roundi(agent.maximum * AGENT_HEALTH[_index()] * extra_health * (1.0 + Coop.AGENT_HEALTH * (party - 1)))
 	agent.hp = agent.maximum
@@ -321,10 +383,6 @@ func _send_agent(walker: Walker, fx: Effects) -> void:
 	agent.rotation.y = atan2(-agent.facing.x, -agent.facing.z)
 	agent.calls_guards = GUARDS[_index()] != ""
 	agent.enraged_changed.connect(_call_guards.bind(agent))
-	if agent is Constable:
-		(agent as Constable).breakables = districts.barriers
-	if agent.has_signal("called"):
-		agent.connect("called", func(kind: String, amount: int) -> void: _send([kind], amount))
 	agent.arrive()
 	agents.append(agent)
 	live_enemies.append(agent)
@@ -338,7 +396,7 @@ func _run_agent(dt: float, players: Array[Walker], fx: Effects, yaw: float) -> v
 	var agent := agents[0]
 	if _guards_due > 0 and _queue.is_empty() and pending_count() == 0:
 		_call_group(GUARDS[_index()] + "S".repeat(party - 1), yaw, players)
-	# The Landlord looks after their own.
+	# The last Agent looks after itself.
 	if agent.warded and agent.calls_guards:
 		_guard_age += dt
 		var guards := live_enemies.any(func(each: Enemy) -> bool: return is_instance_valid(each) and each.guarding and each.hp > 0)
@@ -372,13 +430,75 @@ func _open_agent(agent: Enemy, fx: Effects) -> void:
 	if fx:
 		fx.audio.spatial("breakup", agent.position, -4, &"Enemies", 1.4)
 
+# Let the Space's rule know how far along the fight is.
+func _tell_rules(number: int, agent: bool) -> void:
+	if districts is Rules:
+		districts.enter_stage(number, agent)
+
+# Ground machines cannot climb after anyone who has left their level. Send each one
+# in again beside the nearest player, as hurt as it was.
+func _rescue_stranded(dt: float, players: Array[Walker], fx: Effects) -> void:
+	_stranded_check -= dt
+	if _stranded_check > 0.0:
+		return
+	_stranded_check = STRANDED_CHECK
+	for enemy in live_enemies:
+		if not is_instance_valid(enemy) or enemy.hp <= 0 or enemy.flying or enemy.agent or enemy.dormant:
+			continue
+		var victim := enemy.closest(players)
+		if not victim or absf(victim.position.y - enemy.position.y) < STRANDED_RISE:
+			_stranded.erase(enemy.get_instance_id())
+			continue
+		_stranded[enemy.get_instance_id()] = _stranded.get(enemy.get_instance_id(), 0.0) + STRANDED_CHECK
+		if _stranded[enemy.get_instance_id()] < STRANDED_TIME:
+			continue
+		var at := _near_level(victim.position)
+		var slot := _free_slot() if at.is_finite() else null
+		if not slot:
+			continue
+		_stranded.erase(enemy.get_instance_id())
+		_place_beacon(slot, enemy.archetype, at, 1.4)
+		slot.mover = enemy
+		beacon.emit(enemy.archetype, at, 1.4)
+		if fx:
+			fx.audio.spatial("anchor", at, -16, &"Enemies", 1.25)
+		# One at a time, so a crowd does not land all at once.
+		return
+
+# A place to land on the same level as someone, or INF if there is none.
+func _near_level(from: Vector3) -> Vector3:
+	var best := Vector3.INF
+	var best_score := INF
+	for at in ground_points:
+		var away := (at - from).slide(Vector3.UP).length()
+		if absf(at.y - from.y) > 3.0 or away < 11.0 or away > 60.0:
+			continue
+		var score := absf(away - 20.0) + _rng.randf_range(0.0, 8.0)
+		if score < best_score:
+			best_score = score
+			best = at
+	return best
+
 func _materialize(slot: PendingSpawn, fx: Effects) -> void:
+	if slot.mover:
+		# It is here already, only somewhere else.
+		var mover: Enemy = slot.mover if is_instance_valid(slot.mover) else null
+		_hide_slot(slot)
+		if mover and mover.hp > 0:
+			mover.position = slot.position
+			mover.velocity = Vector3.ZERO
+			mover.reset_physics_interpolation()
+			if fx:
+				fx.burst(slot.position + Vector3.UP, Vector3.UP, Kit.CORAL, 10)
+		return
 	var before := live_enemies.size()
 	super(slot, fx)
 	if live_enemies.size() == before:
 		return
 	var enemy: Enemy = live_enemies.back()
 	if enemy.agent:
+		# Its Space sends its own Agent another way.
+		enemy.sparring = true
 		return
 	var tough := LARGE_HEALTH[_index()]
 	if enemy.is_fodder:
@@ -387,6 +507,9 @@ func _materialize(slot: PendingSpawn, fx: Effects) -> void:
 		tough = 0.50 if space == 1 and stage == 1 else WEAVER_HEALTH[_index()]
 	enemy.maximum = roundi(enemy.maximum * tough * (1.0 + Coop.MACHINE_HEALTH * (party - 1)))
 	enemy.hp = enemy.maximum
+	if beat == Beat.WAVE and _due.get(enemy.archetype, 0) > 0:
+		_due[enemy.archetype] -= 1
+		enemy.worth = floori(_unit * WORTH[enemy.archetype])
 	if _guards_due > 0:
 		_guards_due -= 1
 		enemy.guarding = true
@@ -474,16 +597,15 @@ func _follow(dt: float, players: Array[Walker], fx: Effects) -> void:
 	for slot in _pending:
 		if slot.active and slot.remaining <= 0.0:
 			_hide_slot(slot)
-	# Only the Landlord changes the Space. The rest move on the host.
-	var movers := live_enemies.filter(func(each: Enemy) -> bool: return is_instance_valid(each) and "phase" in each)
-	districts.tick(dt, _mine(players), movers, fx)
+	if districts is Rules:
+		districts.everyone = players
+	districts.tick(dt, _mine(players), live_enemies.duplicate(), fx)
 	_hear_agents()
 	_draw_links()
 	if me and me.health > 0:
 		_watch_player(dt, me, fx)
 	else:
 		_expose(false)
-		_turn_light(dt)
 
 # A machine arrived on the host.
 func adopt(enemy: Enemy) -> void:
@@ -520,15 +642,18 @@ func skip_overview() -> void:
 
 # What the host says about the wave. The run hears about it as if it happened here.
 func status() -> Array:
-	return [stage, beat, wave_size, wave_down]
+	return [stage, beat, wave_size, wave_down, earned]
 
 func apply_status(now: Array) -> void:
 	var before := stage
 	var over: bool = before < now[0]
+	if over or beat != now[1]:
+		_tell_rules(now[0], now[1] == Beat.AGENT)
 	stage = now[0]
 	beat = now[1] as Beat
 	wave_size = now[2]
 	wave_down = now[3]
+	earned = maxi(earned, now[4])
 	if over:
 		for done in range(before, stage):
 			districts.wave_cleared(done)
@@ -543,6 +668,10 @@ func _send(kinds: Array, amount: int) -> void:
 	if beat == Beat.WAVE:
 		wave_size += amount
 
+# Extra machines for the Dev page, worth nothing.
+func dev_send(kind: String, amount: int) -> void:
+	_send([kind], amount)
+
 func _hear_agents() -> void:
 	for agent in agents:
 		if agent.arriving <= 0.0 and not _awake.has(agent):
@@ -551,23 +680,10 @@ func _hear_agents() -> void:
 
 func _watch_player(dt: float, walker: Walker, fx: Effects) -> void:
 	if walker.spotted > 0.0:
-		var roofed := Watchtower.roofed(walker.get_world_3d().direct_space_state, walker.chest())
-		walker.spotted = maxf(0.0, walker.spotted - dt * (SHELTER_FADE if roofed else 1.0))
+		walker.spotted = maxf(0.0, walker.spotted - dt)
 	bolts_haste = SPOTTED_HASTE if walker.spotted > 0.0 else 1.0
 	if loitering:
 		_watch_loitering(dt, walker, fx)
-	if watch:
-		watch.visible = districts.watching()
-	if watch and watch.visible and watch.tick(dt, walker):
-		if fx:
-			fx.audio.play("lock", -10, &"Enemies", 0.6)
-		spotted.emit()
-
-# The light keeps turning with nobody of ours to find.
-func _turn_light(dt: float) -> void:
-	if watch:
-		watch.visible = districts.watching()
-		watch.sweep(dt)
 
 func _watch_loitering(dt: float, walker: Walker, fx: Effects) -> void:
 	if walker.velocity.length() > LOITER_SPEED:
@@ -594,6 +710,11 @@ func _expose(on: bool) -> void:
 	_shaft.visible = on
 
 func _count(enemy: Enemy) -> void:
+	if not guest:
+		_pay(enemy)
+		if enemy.agent and agents.has(enemy):
+			# The Agent settles everything its Space still owed.
+			settle()
 	if agents.has(enemy):
 		agents.erase(enemy)
 		_awake.erase(enemy)

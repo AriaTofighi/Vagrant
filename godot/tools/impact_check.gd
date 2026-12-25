@@ -74,7 +74,7 @@ func begin() -> void:
 	expect(strider._stagger <= 0.0, "it cannot be held in place")
 	strider.shove(Vector3.FORWARD, 20)
 	game.remove_enemy(strider)
-	var boss := spawn("CONSTABLE", Vector3(0, .02, -30))
+	var boss := spawn("ADMINISTRATOR", Vector3(0, .02, -30))
 	boss.shove(Vector3.FORWARD, 4000)
 	expect(boss._stagger == 0.0 and boss._shove == Vector3.ZERO, "nothing pushes an Agent around")
 	game.remove_enemy(boss)

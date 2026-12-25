@@ -1,11 +1,10 @@
 extends SceneTree
 
-# Headless check that kills shorten the grapple cooldown and that sliding out
-# of a run is faster than running on, without stacking.
+# Headless check that sliding out of a run is faster than running on, without
+# stacking.
 const Practice = preload("res://practice.gd")
 const Pause = preload("res://ui/pause.gd")
 const Command = preload("res://player/command.gd")
-const Enemy = preload("res://combat/enemy.gd")
 const DT := 1.0 / 120.0
 
 var game: Practice
@@ -40,37 +39,11 @@ func begin() -> void:
 	pick.choice = 1
 	await step(pick)
 	game.wave_spawner.stop()
-	await check_kills()
 	await check_slides()
 	expect(finished, "ran to completion")
 	game.fx.audio.clear()
 	print("REWARD_CHECK ", "PASS" if failures == 0 else "FAIL")
 	quit(0 if failures == 0 else 1)
-
-func check_kills() -> void:
-	var hook := game.player.hook
-	var enemy: Enemy = game._spawn_wave_enemy("SKITTERER", Vector3(0, 0.02, -30))
-	hook.cooldown_left = 6.0
-	game.wave_spawner.enemy_defeated.emit(enemy)
-	expect(is_equal_approx(hook.cooldown_left, 5.0), "a kill takes a second off (%.2f)" % hook.cooldown_left)
-	enemy.struck_by = 7
-	game.wave_spawner.enemy_defeated.emit(enemy)
-	expect(is_equal_approx(hook.cooldown_left, 5.0), "someone else's kill does not")
-	enemy.struck_by = 0
-	for i in 8:
-		game.wave_spawner.enemy_defeated.emit(enemy)
-	expect(hook.cooldown_left == 0.0, "a crowd clears it and no further")
-	hook.cooldown_left = 6.0
-	hook.strike_ready = false
-	game._hook_strike(enemy)
-	expect(enemy.hp <= 0 and hook.cooldown_left == 0.0, "a strike that kills clears it")
-	expect(not hook.strike_ready, "but the strike still has to be earned")
-	var large: Enemy = game._spawn_wave_enemy("WARDEN", Vector3(0, 0.02, -30))
-	hook.cooldown_left = 6.0
-	game._hook_strike(large)
-	expect(large.hp > 0 and hook.cooldown_left == 6.0, "one that does not kill leaves it")
-	for each in game.enemies.duplicate():
-		game.remove_enemy(each)
 
 # Enter a slide at this speed and return the speed one step later.
 func slide_at(speed: float, rest := 0.0) -> float:

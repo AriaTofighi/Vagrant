@@ -22,6 +22,8 @@ class PendingSpawn:
 	var remaining := 0.0
 	var duration := 1.0
 	var active := false
+	# A machine that is already here and is being moved.
+	var mover = null
 	var pillar: MeshInstance3D
 	var ring: MeshInstance3D
 	var diamond: MeshInstance3D
@@ -30,8 +32,6 @@ class PendingSpawn:
 var theme := ""
 # Varies spawn order and placement between runs. Zero is the fixed test run.
 var run_seed := 0
-# Salvage IDs waiting for a carrier. The next larger enemies pick them up.
-var cargo: Array[String] = []
 var total_kills := 0
 # Machines still to come, on their way or standing.
 var remaining := 0
@@ -115,7 +115,6 @@ func stop() -> void:
 	active = false
 	preparation_left = 0.0
 	_queue.clear()
-	cargo.clear()
 	_spawn_cd = 0.0
 	remaining = 0
 	for slot in _pending:
@@ -328,8 +327,6 @@ func _materialize(slot: PendingSpawn, fx: Effects) -> void:
 	var enemy: Enemy = spawn_callback.call(archetype, pos)
 	if enemy == null:
 		return
-	if not cargo.is_empty() and not enemy.is_fodder and not Catalog.is_agent(archetype):
-		enemy.cargo = cargo.pop_front()
 	live_enemies.append(enemy)
 	enemy_spawned.emit(enemy)
 	if fx:
@@ -338,6 +335,7 @@ func _materialize(slot: PendingSpawn, fx: Effects) -> void:
 
 func _hide_slot(slot: PendingSpawn) -> void:
 	slot.active = false
+	slot.mover = null
 	slot.pillar.hide()
 	slot.ring.hide()
 	slot.diamond.hide()

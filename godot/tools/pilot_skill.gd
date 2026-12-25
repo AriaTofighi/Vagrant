@@ -21,8 +21,6 @@ var predict_seconds := 0.85
 var air_correction := 1.0
 var dash_at := 1
 var jump_at := 11
-var hook_interval := 1.0
-var release_delay := 0
 var reference := false
 
 func _init(profile: String) -> void:
@@ -40,5 +38,3 @@ func _init(profile: String) -> void:
 	air_correction = [0.48, 0.70, 0.87][i]
 	dash_at = [14, 8, 4][i]
 	jump_at = [34, 22, 15][i]
-	hook_interval = [1.60, 1.27, 1.08][i]
-	release_delay = [16, 9, 5][i]

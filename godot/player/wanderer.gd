@@ -1,13 +1,11 @@
 extends Node3D
 
 const Kit = preload("res://art/kit.gd")
-const GrappleLine = preload("res://art/grapple_line.gd")
 const Walker = preload("res://player/walker.gd")
 const Finishes = preload("res://art/finishes.gd")
 const Suit = preload("res://art/wanderer.glb")
 const RunPose = preload("res://player/run_pose.gd")
 const DashPose = preload("res://player/dash_pose.gd")
-const SwingPose = preload("res://player/swing_pose.gd")
 const DivePose = preload("res://player/dive_pose.gd")
 const SlidePose = preload("res://player/slide_pose.gd")
 const WallPose = preload("res://player/wall_pose.gd")
@@ -15,7 +13,7 @@ const MuzzleFlash = preload("res://art/muzzle_flash.gd")
 const Boosters = preload("res://art/boosters.gd")
 const ReloadPose = preload("res://player/reload_pose.gd")
 const Weapon = preload("res://combat/weapon.gd")
-const LocatorModel = preload("res://art/locator.glb")
+const Bow = preload("res://art/bow.gd")
 const BlasterModel = preload("res://art/blaster.glb")
 
 # How each gun moves in the hands, by Weapon.Kind.
@@ -38,7 +36,8 @@ class Handling:
 var _handling: Array[Handling] = [
 	Handling.new(.105, .062, .108, .15, .055, Vector3(0, .014, -1.0)),
 	Handling.new(.205, .095, .19, .54, .085, Vector3(0, .014, -1.0)),
-	Handling.new(.078, .034, .046, .15, .055, Vector3(0, .014, -.94)),
+	# The bow jumps forward out of the hand instead of back.
+	Handling.new(.30, -.055, .10, .50, .055, Vector3(0, .02, -.72)),
 	Handling.new(.31, .112, .15, .42, .055, Vector3(0, .018, -.89)),
 ]
 # Wrist positions on the gun, left then right, and how each hand turns to hold it.
@@ -48,6 +47,11 @@ const HOLDS: Array[Basis] = [
 	Basis(Vector3(-.25, .94, .18), Vector3(-.62, -.30, .72), Vector3(.73, .07, .66)),
 	Basis(Vector3(.86, 0, -.507), Vector3(.504, .135, .853), Vector3(.068, -.991, .116)),
 ]
+# The Bow swaps the hands. The right one holds it out, so the left can let go of
+# the string without dropping the weapon.
+const BOW_GRIP := Vector3(.060, -.015, -.435)
+const STRING_HAND := Vector3(-.075, -.005, .045)
+const STRING_HOLD := Basis(Vector3(.6, 0, .8), Vector3(-.8, 0, .6), Vector3(0, -1, 0))
 const PALM := Vector3(.018, -.070, 0)
 # Joint spacing of the model, in metres.
 const SOCKET := 0.106
@@ -124,8 +128,11 @@ var carbine: Node3D
 var shotgun: Node3D
 var guns: Array[Node3D] = []
 var held := Weapon.Kind.CARBINE
-var _gyro: Node3D
-var _gyro_speed := 0.0
+var bow := Bow.new()
+# What the Bow is doing. The weapon sets these, or a friend's game does.
+var draw := 0.0
+var nocked := 0
+var loaded := true
 var _rotor: Node3D
 var _rotor_goal := 0.0
 var _sleeve: Node3D
@@ -151,7 +158,6 @@ var forearms: Array[Node3D] = []
 var gloves: Array[Node3D] = []
 var _helpers: Array[Array] = []
 var _rests: Dictionary[Node3D, Basis] = {}
-var cable := GrappleLine.new()
 var stride := 0.0
 var flash := MuzzleFlash.new()
 var boosters := Boosters.new()
@@ -178,7 +184,6 @@ var _running := RunPose.new()
 var _stride_direction := Vector3.ZERO
 var _stride_length := 0.0
 var _last_pace := 0.0
-var _reach := 0.0
 var _dash := DashPose.new()
 var _takeoff_velocity := Vector3.ZERO
 var _land := 0.0
@@ -189,7 +194,6 @@ var _push_time := 0.0
 var _push_side := 0.0
 var _push_feet: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _flinch := 0.0
-var _cable_axis := Vector3.UP
 var _last_velocity := Vector3.ZERO
 var _shooting := 0.0
 var _aim_hold := 0.0
@@ -201,9 +205,6 @@ var _sprint := 0.0
 var _turn_bank := 0.0
 var _recent_travel := Vector3.ZERO
 var _plant_weight := 0.0
-var _swing := SwingPose.new()
-var _swing_weight := 0.0
-var _vibration := 0.0
 var _fade_parts: Array[GeometryInstance3D] = []
 var _camera_fade := 0.0
 var _preparing := 0
@@ -234,8 +235,7 @@ func _ready() -> void:
 	shotgun.reparent(gun, false)
 	lever = shotgun.get_node("Lever")
 	bolt = shotgun.get_node("Bolt")
-	guns = [carbine, shotgun, _add_gun(LocatorModel, "Locator"), _add_gun(BlasterModel, "Blaster")]
-	_gyro = guns[Weapon.Kind.LOCATOR].get_node("Gyro")
+	guns = [carbine, shotgun, _add_bow(), _add_gun(BlasterModel, "Blaster")]
 	_rotor = guns[Weapon.Kind.BLASTER].get_node("Rotor")
 	_sleeve = guns[Weapon.Kind.BLASTER].get_node("Sleeve")
 	_sleeve_rest = _sleeve.position.z
@@ -257,7 +257,6 @@ func _ready() -> void:
 	_helpers.append([joint("Neck"), torso, helmet])
 	gun.add_child(flash)
 	flash.position = _handling[held].muzzle
-	get_parent().add_child(cable)
 	for part: GeometryInstance3D in find_children("*", "GeometryInstance3D", true, false):
 		_fade_parts.append(part)
 
@@ -284,6 +283,19 @@ func _add_gun(source: PackedScene, title: String) -> Node3D:
 				_glow[lit[paint]] = paint.emission_energy_multiplier
 			part.set_surface_override_material(i, lit[paint])
 	return item
+
+func _add_bow() -> Node3D:
+	gun.add_child(bow.root)
+	bow.root.hide()
+	return bow.root
+
+func grip(i: int) -> Vector3:
+	if held != Weapon.Kind.BOW:
+		return GRIPS[i]
+	return BOW_GRIP if i == 1 else bow.nock() + STRING_HAND
+
+func hold(i: int) -> Basis:
+	return STRING_HOLD if held == Weapon.Kind.BOW and i == 0 else HOLDS[i]
 
 func fade_near_camera(distance: float) -> void:
 	var fade := 1.0 - smoothstep(1.05, 1.95, distance)
@@ -315,7 +327,9 @@ func equip(kind: Weapon.Kind) -> void:
 	for i in guns.size():
 		guns[i].visible = i == kind
 	flash.position = _handling[kind].muzzle
-	_gyro_speed = 0.0
+	draw = 0.0
+	nocked = 0
+	loaded = true
 	_rotor.rotation.z = _rotor_goal
 	_heat = 0.0
 	_shot_age = 1.0
@@ -330,9 +344,12 @@ func fire(barrel_clear: bool) -> void:
 	_shot_age = 0.0
 	_aim_hold = _handling[held].hold
 	_heat = 1.0
-	if held == Weapon.Kind.LOCATOR:
-		_gyro_speed = minf(34.0, _gyro_speed + 9.0)
-	elif held == Weapon.Kind.BLASTER:
+	if held == Weapon.Kind.BOW:
+		draw = 0.0
+		nocked = 0
+		loaded = false
+		return
+	if held == Weapon.Kind.BLASTER:
 		_rotor.rotation.z = _rotor_goal
 		_rotor_goal = wrapf(_rotor_goal + TAU / 6.0, 0.0, TAU)
 		if _rotor_goal < _rotor.rotation.z:
@@ -380,9 +397,6 @@ func apply_pose() -> void:
 func flinch() -> void:
 	_flinch = 1.0
 
-func snap_cable() -> void:
-	_vibration = 1.0
-
 func advance_mantle(body: Walker, dt: float, raised: float) -> void:
 	if dt == 0.0:
 		_climbing = false
@@ -408,10 +422,10 @@ func advance_mantle(body: Walker, dt: float, raised: float) -> void:
 		# A fast approach can cross the entire lip in one physics step.
 		_step_over = move_toward(_step_over, 1.0, dt * 22.0)
 	_climbing = body.mantling
-	var release := 18.0 if body.hook.active or body.dash_started or body.low else 7.5
+	var release := 18.0 if body.dash_started or body.low else 7.5
 	_mantle = move_toward(_mantle, float(_climbing), dt * (32.0 if _climbing else release))
 	_lower_weapon = _mantle * (1.0 - raised) * (1.0 - _spin_weight)
-	_brace = _mantle * (1.0 - _reach) * (1.0 - loading.weight)
+	_brace = _mantle * (1.0 - loading.weight)
 
 func advance_recoil(dt: float) -> void:
 	# The stock hits the shoulder before the muzzle reaches its highest point.
@@ -425,15 +439,14 @@ func advance_recoil(dt: float) -> void:
 	_muzzle_rise *= _handling[held].rise
 	_run_mechanism(dt)
 
-# The Locator's ring coasts down after a burst. The Blaster's outer barrel
+# The Bow follows its string. The Blaster's outer barrel
 # slams back at once, then the magnets turn as it returns.
 func _run_mechanism(dt: float) -> void:
 	_heat *= exp(-dt * 7.0)
 	for paint in _glow:
 		paint.emission_energy_multiplier = _glow[paint] * (.85 + 1.5 * _heat)
-	if held == Weapon.Kind.LOCATOR:
-		_gyro_speed = maxf(1.4, _gyro_speed * exp(-dt * 1.7))
-		_gyro.rotation.z = wrapf(_gyro.rotation.z - _gyro_speed * dt, -PI, PI)
+	if held == Weapon.Kind.BOW:
+		bow.pose(draw, _shot_age, nocked, loaded)
 	elif held == Weapon.Kind.BLASTER:
 		var back := smoothstep(0.0, .035, _shot_age) - smoothstep(.07, .40, _shot_age)
 		_sleeve.position.z = _sleeve_rest + .046 * back
@@ -457,7 +470,6 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 		_stride_direction = Vector3.ZERO
 		_stride_length = 0.0
 		_last_pace = 0.0
-		_reach = 0.0
 		_land = 0.0
 		_landing_depth = 0.0
 		_landing_time = 0.0
@@ -466,8 +478,6 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 		_flinch = 0.0
 		_sprint = 0.0
 		_turn_bank = 0.0
-		_swing.reset()
-		_vibration = 0.0
 		_shooting = 0.0
 		_aim_hold = 0.0
 		_brake = 0.0
@@ -479,7 +489,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 	_time += dt
 	_hover = move_toward(_hover, float(body.hovering), dt * (16.0 if body.hovering else 10.0))
 	var hover_jet := _hover * lerpf(0.35, 0.72, body.hover_charge)
-	boosters.update_jets(maxf(maxf(body.hook.boost_power, smoothstep(0.0, 0.17, body.dash_time)), hover_jet), _time)
+	boosters.update_jets(maxf(smoothstep(0.0, 0.17, body.dash_time), hover_jet), _time)
 	_dash.advance(body, basis, firing, dt)
 	var dash := _dash.weight
 	var air := dash
@@ -494,7 +504,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 		travel = (basis.inverse() * _takeoff_velocity).lerp(travel, entry)
 	_sprint = lerpf(_sprint, float(body.sprinting), 1.0 - exp(-dt * 15.0))
 	# Only a fresh sprint with forward acceleration starts the push.
-	if (body.sprinting and not _was_sprinting and body.is_on_floor() and not body.hook.active
+	if (body.sprinting and not _was_sprinting and body.is_on_floor()
 			and not body.mantling and travel.z < 0.0
 			and travel.length_squared() > _last_pace * _last_pace):
 		_sprint_push = 0.42
@@ -518,15 +528,9 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 	_shooting = move_toward(_shooting, float(aiming), dt * (12.0 if aiming else 3.8))
 	var shoulder_aim := smoothstep(0.0, 1.0, _shooting)
 	var raised_weight := 1.0 if _aim_hold > 0.0 else shoulder_aim
-	_vibration = move_toward(_vibration, 0.0, dt * 4.6) if body.hook.taut else 0.0
-	_swing.advance(body, basis, _last_velocity, raised_weight, dt)
-	var reaching := body.hook.deployed
-	if reaching:
-		_cable_axis = body.chest().direction_to(body.hook.point)
-	_reach = move_toward(_reach, float(reaching), dt * 12)
 	_hang = move_toward(_hang, float(not body.is_on_floor()), dt * 9.0)
 	advance_mantle(body, dt, raised_weight)
-	var busy := maxf(maxf(raised_weight, _spin_weight), maxf(loading.weight, _reach))
+	var busy := maxf(maxf(raised_weight, _spin_weight), loading.weight)
 	if firing:
 		busy = 1.0
 	_dive.advance(body, local_velocity, dt, maxf(dash, _mantle), busy)
@@ -537,13 +541,12 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 	var skim := _wall.skim
 	_skim_hand = skim * (1.0 - busy)
 	var brace := _wall.weight
-	_swing_weight = _hang * _swing.weight * (1.0 - maxf(maxf(dash, _mantle), maxf(slide, maxf(brace, 0.55 * dive))))
 	var hover_pose := _hover * (1.0 - maxf(maxf(dash, dive), maxf(_mantle, maxf(slide, brace))))
 	var wall_turn := _wall.frame.get_euler().y
 	var wall_carry := brace * (1.0 - busy)
 	var gait := _run * (1.0 - _hang) * (1.0 - dash) * (1.0 - slide)
-	var free_run := gait * (1.0 - _reach)
-	_running.advance(_stride_direction, gait, aiming or reaching, dt)
+	var free_run := gait
+	_running.advance(_stride_direction, gait, aiming, dt)
 	var legs_yaw := _running.legs
 	var chest_yaw := _running.chest
 	legs_yaw = lerp_angle(legs_yaw, wall_turn + 1.44 * _wall.away, brace)
@@ -604,7 +607,6 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 	tilt = lerpf(tilt, .18 + .35 * _slide.lean, seated)
 	hip_turn = lerpf(hip_turn, .22 + _slide.turn, seated)
 	hip_roll = lerpf(hip_roll, .46 * _slide.bank, seated)
-	hip_turn += _swing.hip_turn * _swing_weight
 	belt.rotation = Vector3(tilt, hip_turn - 0.16 * swing + turn, hip_roll - turn * 0.07)
 	var lean := -0.16 * gait - 0.13 * _sprint * gait - 0.035 * compression
 	lean -= (0.155 + 0.085 * _sprint + 0.032 * sin(2.0 * stride - 0.2)) * drive
@@ -634,7 +636,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 		0.028 * weight + 0.04 * rock - turn * lean * 0.42 + 0.6 * sprint_bank)
 	torso.position = spine.transform * Vector3(0, 0.21, 0)
 	var across := travel.rotated(Vector3.UP, -chest_yaw).x
-	var bank := -clampf(across * 0.009, -0.32, 0.32) * (1.0 - shoulder_aim * gait) * (1.0 - _swing_weight)
+	var bank := -clampf(across * 0.009, -0.32, 0.32) * (1.0 - shoulder_aim * gait)
 	bank += -0.035 * weight + 0.125 * rock + _flinch * 0.15
 	bank += sprint_bank
 	bank = lerpf(bank, (.33 - .32 * _wall.extension) * _wall.away, wall_carry)
@@ -646,12 +648,11 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 	chest_turn -= .54 * _dive.twist * dive
 	chest_turn += .29 * _wall.skim_away.x * _skim_hand
 	chest_turn += (.18 * _slide.turn - .12) * slide
-	chest_turn += _swing.chest_turn * _swing_weight
 	# Lead with the support shoulder to leave room for the stock and forearm.
 	var mount := shoulder_aim * (1.0 - maxf(dash, maxf(loading.weight, _spin_weight)))
-	chest_turn -= .40 * mount
+	chest_turn += (.34 + .16 * draw if held == Weapon.Kind.BOW else -.40) * mount
 	bank = lerpf(bank, _slide.bank * (1.0 - .55 * raised_weight), slide)
-	torso.rotation = Vector3(lean, chest_turn + 0.18 * _reach + twist,
+	torso.rotation = Vector3(lean, chest_turn + twist,
 		lerpf(bank, 0.0, dash) - turn * lean * 0.57)
 	torso.rotation.z += 0.16 * _brace + _dive.bank * dive * (1.0 - raised_weight)
 	helmet.position = torso.transform * Vector3(0, 0.39, 0)
@@ -663,7 +664,6 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 	look = lerp_angle(look, wall_turn - .54 * _wall.away, wall_carry)
 	helmet.rotation = Vector3(nod,
 		look + 0.035 * breath + turn * 0.13, torso.rotation.z * (0.65 - 0.36 * free_run))
-	var hang := hang_from_cable()
 	var lowered := (1.0 - raised_weight) * 0.09
 	lowered += (0.17 + 0.025 * _sprint + 0.085 * cos(stride - 0.25)) * carry_weight
 	var weapon_frame := aim.rotated(aim.x, _muzzle_rise - lowered + lever.rotation.x * .09)
@@ -683,8 +683,6 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 		chest.y += .60 * (1.0 - slide)
 	gun.global_transform = Transform3D(weapon_frame, chest + basis.x * (0.212 - 0.24 * bank) +
 		aim.z * (0.05 + setback) + Vector3.UP * bob)
-	# A gun that is not aimed hangs with the arm that carries it.
-	gun.transform = Transform3D.IDENTITY.interpolate_with(hang, 1.0 - raised_weight) * gun.transform
 	for i in range(2):
 		pose_leg(i, step_direction, gait, stride_scale, body.is_on_floor(), dt)
 		var side := -1.0 if i == 0 else 1.0
@@ -694,11 +692,6 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 			var lift := _wall.hand * (1.0 - _wall.release)
 			shoulder.z += side * .58 * lift
 			socket.y += .035 * lift
-		if i == 0:
-			# The shoulder rides up when the cable pulls the arm overhead.
-			var overhead := maxf(0.0, (torso.basis.inverse() * basis.inverse() * _cable_axis).y) * _reach * _hang
-			shoulder.z += side * .42 * overhead
-			socket.y += .03 * overhead
 		clavicles[i].transform = torso.transform * Transform3D(Basis.from_euler(shoulder), socket)
 	var stock_position := torso.transform * Vector3(0.182, 0.217, 0.016)
 	gun.position = gun.position.lerp(stock_position + gun.basis.z * setback, gait)
@@ -728,17 +721,17 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 		var holding := 1 - _wall.limb
 		var carry_frame := _wall.frame * Basis.from_euler(Vector3(-.46, -.21 * _wall.away, -.23 * _wall.away))
 		var carry_grip := shoulder_position(holding) + _wall.frame * Vector3(.075 * _wall.away, -.25, -.27)
-		var carry_pose := Transform3D(carry_frame, carry_grip - carry_frame * GRIPS[holding])
+		var carry_pose := Transform3D(carry_frame, carry_grip - carry_frame * grip(holding))
 		gun.transform = gun.transform.interpolate_with(carry_pose, wall_carry)
 	if loading.weight > 0.0:
-		var grip := gun.transform * GRIPS[1]
+		var held_at := gun.transform * grip(1)
 		var cant := Vector3(.68, -.31, loading.cant * .78) * loading.weight
 		gun.basis *= Basis.from_euler(cant)
-		gun.position = grip - gun.basis * GRIPS[1] + Vector3(-.04, .07, .04) * loading.weight
+		gun.position = held_at - gun.basis * grip(1) + Vector3(-.04, .07, .04) * loading.weight
 	# Keep a little bend in the support arm even when looking up or down.
 	# Move the rifle before solving either arm so both grips stay attached.
-	var support := gun.transform * GRIPS[0] - shoulder_position(0)
-	var free_hand := maxf(_reach, maxf(_slide.brace, _dive.sweep))
+	var support := gun.transform * grip(0) - shoulder_position(0)
+	var free_hand := maxf(_slide.brace, _dive.sweep)
 	free_hand = maxf(free_hand, _skim_hand)
 	gun.position += (support.limit_length(0.565) - support) * (1.0 - _hang) * (1.0 - free_hand)
 	if air > 0.0:
@@ -751,33 +744,10 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool) -> void
 	if _spin_weight > 0.0:
 		var palm := shoulder_position(1) + Vector3(.19, -.18 + .05 * sin(_spin_angle), -.32)
 		gun.transform = twirl(gun.transform, palm)
-	var cable_direction := basis.inverse() * _cable_axis
 	for i in range(2):
-		pose_arm(i, cable_direction, free_run, carry_weight)
+		pose_arm(i, free_run, carry_weight)
 	apply_pose()
 	_last_velocity = body.velocity
-	draw_cable(body, gloves[0].to_global(PALM))
-
-# Swing the hips, spine and head around the chest. Returns the same motion, so
-# whatever the body carries can move with it.
-func hang_from_cable() -> Transform3D:
-	if _swing_weight <= 0.0:
-		return Transform3D.IDENTITY
-	var turn := Basis.IDENTITY.slerp(_swing.trunk, _swing_weight)
-	var chest := torso.transform * Vector3(0, 0.2, 0)
-	var frame := Transform3D(turn, chest - turn * chest)
-	for part: Node3D in [belt, spine, torso]:
-		part.transform = frame * part.transform
-	# Curl the spine a little, so the hips follow the chest instead of a stiff board.
-	var trail := Basis.IDENTITY.slerp(_swing.legs, _swing_weight)
-	belt.basis = belt.basis.slerp(trail * turn.inverse() * belt.basis, 0.45)
-	spine.basis = spine.basis.slerp(trail * turn.inverse() * spine.basis, 0.2)
-	spine.position = torso.position - spine.basis * Vector3(0, 0.21, 0)
-	belt.position = spine.position
-	# Keep the eyes close to level, as anyone watching where they are going would.
-	helmet.position = torso.transform * Vector3(0, 0.39, 0)
-	helmet.basis = Basis.IDENTITY.slerp(turn, 0.45) * helmet.basis
-	return frame
 
 # Solve a two-link limb with fixed segment lengths and a preferred bend direction.
 func limb(upper: Node3D, lower: Node3D, start: Vector3, end: Vector3,
@@ -834,7 +804,7 @@ func update_plant(body: Walker, dt: float) -> void:
 	# still loads the next foot. Looking around alone cannot trigger a plant.
 	var current := body.velocity.slide(Vector3.UP)
 	if (dt <= 0.0 or not body.is_on_floor() or body.mantling
-			or body.hook.active or _dash.weight > 0.0 or _hang > 0.0):
+			or _dash.weight > 0.0 or _hang > 0.0):
 		_recent_travel = current
 		_plant_weight = 0.0 if dt <= 0.0 else move_toward(_plant_weight, 0.0, dt * 14.0)
 		return
@@ -979,13 +949,6 @@ func pose_leg(i: int, travel: Vector3, gait: float, stride_scale: float, grounde
 	air.y += (0.14 - side * 0.07) * _jump
 	air.z += 0.15 * _jump
 	var pole := heading * Vector3(side * 0.12 + travel.x * gait * 0.52, 0, -1)
-	var hang := Basis.IDENTITY
-	if _swing_weight > 0.0:
-		# Stretch out under load and tuck the knees again as the weight comes off.
-		hang = Basis.IDENTITY.slerp(_swing.legs, _swing_weight) * Basis(Vector3.UP, _swing.hip_turn * _swing_weight)
-		var drop := Vector3(side * 0.03, lerpf(-0.60, -0.755, _swing.strain) + side * 0.05, 0.05 + side * lerpf(0.17, 0.10, _swing.strain))
-		air = air.lerp(hip + hang * drop, _swing_weight)
-		pole = hang * pole
 	foot = foot.lerp(air, _hang)
 	pitch += -0.38 * _hang
 	var hover_leg := _hover * (1.0 - maxf(maxf(_dash.weight, _dive.weight), maxf(_mantle, maxf(_slide.weight, _wall.weight))))
@@ -1033,7 +996,7 @@ func pose_leg(i: int, travel: Vector3, gait: float, stride_scale: float, grounde
 		var trail := Vector3(.16, .22, .38).lerp(Vector3(.16, .31, .13), _step_over)
 		foot = foot.lerp(lead_boot if i == 0 else trail, _mantle)
 		pitch = lerpf(pitch, -.32 * (1.0 - _press) if i == 0 else -.75, _mantle)
-	var boot_frame := hang * slope.slerp(Basis.IDENTITY, transition) * Basis.from_euler(Vector3(pitch, yaw, 0))
+	var boot_frame := slope.slerp(Basis.IDENTITY, transition) * Basis.from_euler(Vector3(pitch, yaw, 0))
 	if _slide.weight > 0.0:
 		var key_pose := _slide.step(side)
 		var turn := Basis(Vector3.UP, _slide.turn)
@@ -1136,14 +1099,14 @@ func wall_sole() -> Vector3:
 func shoulder_position(i: int) -> Vector3:
 	return clavicles[i].transform * Vector3((SHOULDER - SOCKET) * (-1.0 if i == 0 else 1.0), 0.015, 0)
 
-func pose_arm(i: int, cable_direction: Vector3, free_run: float, carry_weight: float) -> void:
+func pose_arm(i: int, free_run: float, carry_weight: float) -> void:
 	var side := -1.0 if i == 0 else 1.0
 	var shoulder := shoulder_position(i)
-	var wrist := gun.transform * GRIPS[i]
+	var wrist := gun.transform * grip(i)
 	if i == 0:
 		wrist = wrist.lerp(gun.transform * loading.grip, loading.hand)
 		wrist = wrist.lerp(shoulder + Vector3(-.08, -.32, -.25), _spin_weight)
-	var grip_frame := (gun.basis * HOLDS[i]).orthonormalized()
+	var grip_frame := (gun.basis * hold(i)).orthonormalized()
 	if i == 1 and shotgun.visible:
 		wrist = gun.transform * (lever.transform * (GRIPS[i] - lever.position))
 	if _spin_weight > 0.0:
@@ -1156,8 +1119,6 @@ func pose_arm(i: int, cable_direction: Vector3, free_run: float, carry_weight: f
 		wrist = wrist.lerp(shoulder + _dive.hand(), _dive.sweep)
 	if i == 0 and _slide.brace > 0.0:
 		wrist = wrist.lerp(_slide.palm(shoulder), _slide.brace)
-	if i == 0 and _reach > 0:
-		wrist = wrist.lerp(shoulder + cable_direction * 0.57, _reach)
 	if i == 0 and _brace > 0.0:
 		var release := shoulder + Vector3(-.12, -.47, .12)
 		var contact := _local_palm.lerp(release, _step_over)
@@ -1196,7 +1157,7 @@ func pose_arm(i: int, cable_direction: Vector3, free_run: float, carry_weight: f
 		var loose := above.basis.orthonormalized() * _rests[above].inverse() * _rests[part]
 		part.basis = Basis(Quaternion(-loose.y, -part.basis.y.normalized())) * loose
 		above = part
-	var free := maxf(_reach, _brace) if i == 0 else 0.0
+	var free := _brace if i == 0 else 0.0
 	if i == 0:
 		free = maxf(free, maxf(_skim_hand, maxf(_dive.sweep, _slide.brace)))
 	if i == 0:
@@ -1211,17 +1172,3 @@ func pose_arm(i: int, cable_direction: Vector3, free_run: float, carry_weight: f
 		var aligned := Basis(Quaternion(plant.y, forearms[i].basis.y.normalized())) * plant
 		aligned = aligned.slerp(plant, _wall.hand * (1.0 - _wall.release) * .82)
 		gloves[i].basis = gloves[i].basis.slerp(aligned, _wall.weight * (1.0 - _shooting))
-
-func draw_cable(body: Walker, wrist: Vector3) -> void:
-	var hook := body.hook
-	if not hook.deployed:
-		cable.hide()
-		return
-	var flight := hook.point - hook.tip if hook.flying else Vector3.ZERO
-	var sag := 0.0
-	if hook.active and not hook.taut:
-		# Measure physical slack independently of the animated wrist and camera.
-		var distance := body.cable_mount().distance_to(hook.tip)
-		var slack := maxf(0.0, hook.length - distance)
-		sag = minf(.45 * sqrt(slack * (hook.length + distance)), .75 + slack * .5)
-	cable.place(wrist, hook.tip, hook.normal, flight, sag, _vibration if hook.taut else 0.0, body.pump_strength)

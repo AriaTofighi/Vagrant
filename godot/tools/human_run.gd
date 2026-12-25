@@ -11,9 +11,10 @@ const Observation = preload("res://tools/human_observation.gd")
 const Video = preload("res://tools/human_video.gd")
 const DIRECTORY := "user://human_runs"
 const STRIDE := 8
+# The grapple's two keep their places, always up, to match older recordings.
 const BUTTONS := ["jump", "jump_held", "sprint", "dash_pressed", "auto_hop",
 	"hook", "hook_pressed", "fire", "fire_pressed", "reload_pressed", "slide_pressed",
-	"slide_held", "hover", "hover_pressed", "jump_hover"]
+	"slide_held", "hover", "hover_pressed", "jump_hover", "exploit"]
 
 signal status(message: String, failed: bool)
 
@@ -105,7 +106,8 @@ func start(game) -> void:
 		"chosen_seed": game.chosen_code != "", "invulnerable": game.menu.immortal,
 		"unlimited_ammo": game.menu.unlimited, "unlimited_hover": game.menu.unlimited_hover,
 		"pad_assist": game.controls.pad_assist, "pad_speed": game.controls.pad_speed,
-		"toggle_hook": game.controls.toggle_hook, "toggle_hover": game.controls.toggle_hover,
+		"grapple": false, "class": game.run.build.class_id,
+		"toggle_hover": game.controls.toggle_hover,
 		"assisted": _assisted, "hz": Engine.physics_ticks_per_second, "stride": STRIDE,
 		"buttons": BUTTONS, "columns": ["move_x", "move_y", "buttons", "yaw", "pitch",
 			"recoil", "weapon_slot", "weapon_steps", "turn", "tilt", "pad", "ms"]}, true)
@@ -148,14 +150,6 @@ func after_step(game) -> void:
 			_events.append([_tick, "jump", Walker.Jump.keys()[p.jump_number]])
 		if p.dash_started:
 			_events.append([_tick, "ground_dash" if p.dash_grounded else "air_dash"])
-		if p.hook.launched:
-			_events.append([_tick, "launch", p.hook.quarry.get("entity_id") if is_instance_valid(p.hook.quarry) else null])
-		if p.hook.attached:
-			_events.append([_tick, "attach", Observation.xyz(p.hook.point)])
-		if p.hook.released:
-			_events.append([_tick, "release", p.hook.timed_release])
-		if is_instance_valid(p.hook.struck):
-			_events.append([_tick, "strike", p.hook.struck.get("entity_id")])
 		_tick += 1
 		_stepping = false
 		if _actions.size() >= STRIDE or game.run.halted() or _state.has("resumed"):
@@ -178,7 +172,19 @@ func _choice(game, index: int) -> void:
 		kind = "contract"
 		cards = []
 		for card in run.contracts:
-			cards.append({"agent": card.agent, "hard": card.hard, "salvage": card.salvage})
+			cards.append({"agent": card.agent, "hard": card.hard, "focus": card.focus})
+	elif run.evolving:
+		# Only what the build could still take. Keeping the points is always open.
+		kind = "evolution"
+		cards = []
+		var picked: String = Build.Evolutions.SLOTS[index - 1] if index <= Build.Evolutions.SLOTS.size() else "keep"
+		for slot in Build.Evolutions.SLOTS:
+			if run.build.can_evolve(slot):
+				cards.append("evolve/" + slot)
+		cards.append("evolve/keep")
+		index = cards.find("evolve/" + picked) + 1
+		if index == 0:
+			return
 	if index > cards.size():
 		return
 	if kind == "upgrade":
@@ -187,7 +193,7 @@ func _choice(game, index: int) -> void:
 	_choices += 1
 	_write({"type": "choice", "tick": _tick, "ms": _ms(), "space": run.space, "kind": kind,
 		"aided": run.practice_aids(),
-		"levels": run.build.levels, "salvage": run.build.salvage, "hp": game.player.health,
+		"levels": run.build.levels, "tiers": run.build.tiers, "level": run.experience.level, "hp": game.player.health,
 		"options": cards, "cards": shown, "selected": index - 1}, true)
 
 func track(enemy: Enemy) -> void:
@@ -247,7 +253,7 @@ func finish(game, reason: String) -> void:
 		"elapsed": run.elapsed, "hp": game.player.health, "kills": run.kills,
 		"damage_dealt": _damage, "damage_taken": run.damage_taken, "killer": run.killer,
 		"shots": game.weapon.shots, "hits": run.shots_hit, "cores": run.core_hits,
-		"levels": run.build.levels, "salvage": run.build.salvage}, true)
+		"levels": run.build.levels, "tiers": run.build.tiers, "level": run.experience.level}, true)
 	if not active():
 		return
 	_file.close()

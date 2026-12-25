@@ -1,18 +1,16 @@
 extends SceneTree
 
-# Headless checks for the Locator and the Blaster: how darts choose and reach
-# targets, how a blast spreads, how orbs catch fliers, and how the guns compare.
+# Headless checks for the Bow and the Blaster: what a draw is worth, how a blast spreads, how orbs catch fliers, and how the guns compare.
 const Practice = preload("res://practice.gd")
 const Pause = preload("res://ui/pause.gd")
 const Command = preload("res://player/command.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Enemy = preload("res://combat/enemy.gd")
 const Target = preload("res://combat/target.gd")
-const Barrier = preload("res://combat/barrier.gd")
 const DT := 1.0 / 120.0
 const STAND := Vector3(0, .02, 20)
 # Each test runs to completion, so a script error cannot look like a pass.
-const TESTS := ["selection", "model", "damage_rates", "seeking", "crowd", "blast", "flak", "cover", "flight", "kills"]
+const TESTS := ["selection", "model", "damage_rates", "draw", "crowd", "blast", "flak", "cover", "flight", "kills"]
 
 var game: Practice
 var failures: Array[String] = []
@@ -93,10 +91,11 @@ func step(cmd := Command.new(), look := Vector3.INF) -> void:
 	game.step_local(cmd, DT)
 	await physics_frame
 
+# Hold the trigger. A Bow lets go each time it is full, as a player would.
 func shoot(look: Vector3, seconds: float) -> void:
 	for i in roundi(seconds / DT):
 		var cmd := Command.new()
-		cmd.fire = true
+		cmd.fire = not game.weapon.fully_drawn()
 		cmd.fire_pressed = i == 0
 		await step(cmd, look)
 
@@ -132,25 +131,25 @@ func test_selection() -> void:
 			game.step_local(Command.new(), DT)
 			await physics_frame
 		expect(gun.kind == pad.kind, "%s pad" % Weapon.NAMES[pad.kind])
-	for profile: PackedVector2Array in [preload("res://ui/gun_outlines.gd").locator, preload("res://ui/gun_outlines.gd").blaster]:
+	for profile: PackedVector2Array in [preload("res://ui/gun_outlines.gd").bow, preload("res://ui/gun_outlines.gd").blaster]:
 		expect(not Geometry2D.triangulate_polygon(profile).is_empty(), "the HUD icon can be drawn")
 	finished += 1
 
 func test_model() -> void:
-	for kind: Weapon.Kind in [Weapon.Kind.LOCATOR, Weapon.Kind.BLASTER]:
+	for kind: Weapon.Kind in [Weapon.Kind.BOW, Weapon.Kind.BLASTER]:
 		await arm(kind)
 		var gun := game.weapon
 		var tip := game.model.muzzle()
-		expect(tip.distance_to(game.model.gun.global_position) > .8, "%s muzzle sits at the end of the barrel" % Weapon.NAMES[kind])
-		var ring := game.model._gyro.rotation.z
+		expect(tip.distance_to(game.model.gun.global_position) > (.6 if kind == Weapon.Kind.BOW else .8), "%s muzzle sits at the end of the barrel" % Weapon.NAMES[kind])
+		var string := game.model.bow.nock().z
 		var rotor := game.model._rotor_goal
-		await shoot(STAND + Vector3(0, 6, -40), .5)
-		expect(game.model._gyro.rotation.z != ring if kind == Weapon.Kind.LOCATOR else game.model._rotor_goal != rotor, "%s mechanism runs" % Weapon.NAMES[kind])
+		await shoot(STAND + Vector3(0, 6, -40), 1.2)
+		expect(game.model.bow.nock().z > string + .1 if kind == Weapon.Kind.BOW else game.model._rotor_goal != rotor, "%s mechanism runs" % Weapon.NAMES[kind])
 		expect(gun.ammo < gun.capacity, "%s uses ammunition" % Weapon.NAMES[kind])
 		var rest: Vector3 = game.model.loading._rests[kind]
 		var cmd := Command.new()
 		cmd.reload_pressed = true
-		await wait(.7)
+		await wait(1.0)
 		await step(cmd)
 		await wait(.55)
 		expect(gun.reloading and game.model.loading.magazine.position.distance_to(rest) > .1, "%s magazine drops out" % Weapon.NAMES[kind])
@@ -176,36 +175,51 @@ func test_damage_rates() -> void:
 		rates[kind] = (before - target.hp) / 3.0
 		game.menu.unlimited = false
 	print("  damage a second on one target: ", rates)
-	expect(rates[Weapon.Kind.LOCATOR] < rates[Weapon.Kind.CARBINE], "the Locator is weaker on one target")
+	expect(rates[Weapon.Kind.BOW] < rates[Weapon.Kind.CARBINE], "careless body shots favour the Carbine")
 	expect(rates[Weapon.Kind.SHOTGUN] > rates[Weapon.Kind.CARBINE] * 1.4, "the shotgun wins up close")
-	expect(is_equal_approx(rates[Weapon.Kind.LOCATOR], 240.0), "the Locator deals 240 body damage per second")
+	expect(rates[Weapon.Kind.BOW] > rates[Weapon.Kind.CARBINE] * .75, "but the Bow stays close")
 	expect(rates[Weapon.Kind.BLASTER] < rates[Weapon.Kind.CARBINE] * .8, "the Blaster gives up single-target damage for splash")
 	finished += 1
 
-func hits_at(offset: float, distance: float, kind := Weapon.Kind.LOCATOR) -> float:
-	await arm(kind)
-	var at := STAND + Vector3(0, 0, -distance)
-	var target := pin("STRIDER", at)
-	target.hp = 100000
-	var middle := game.rounds.center(target)
-	var look := game.player.chest() + (middle - game.player.chest()).rotated(Vector3.UP, deg_to_rad(offset))
-	var before := game.weapon.shots
-	await shoot(look, 1.0)
-	await wait(1.1)
-	var struck := landed.filter(func(shot: Weapon.Shot) -> bool: return shot.hits.has(target)).size()
-	return float(struck) / (game.weapon.shots - before)
+# Pull for a while, let go and wait for the arrow.
+func loose(look: Vector3, seconds: float) -> void:
+	for i in maxi(1, roundi(seconds / DT)):
+		var cmd := Command.new()
+		cmd.fire = true
+		cmd.fire_pressed = i == 0
+		await step(cmd, look)
+	for i in 100:
+		await step(Command.new(), look)
 
-func test_seeking() -> void:
-	var near_line: float = await hits_at(3.0, 25.0)
-	var carbine: float = await hits_at(3.0, 25.0, Weapon.Kind.CARBINE)
-	var loose: float = await hits_at(5.0, 25.0)
-	var wide: float = await hits_at(15.0, 25.0)
-	var close: float = await hits_at(38.0, 6.0)
-	print("  dart hits: %.0f%% at 3 degrees off, %.0f%% at 5 degrees, %.0f%% at 15 degrees, %.0f%% at 38 degrees up close" % [near_line * 100, loose * 100, wide * 100, close * 100])
-	expect(near_line > .85, "darts curve into a target near the sight")
-	expect(carbine == 0.0, "the same aim misses with the carbine")
-	expect(loose > .5, "the wider cone picks up a target five degrees off")
-	expect(wide == 0.0 and close == 0.0, "aim still matters")
+func test_draw() -> void:
+	var dealt: Array[int] = []
+	for seconds: float in [DT, .3, .7]:
+		await arm(Weapon.Kind.BOW)
+		var target := pin("STRIDER", STAND + Vector3(0, 0, -15))
+		target.hp = 100000
+		target.core.collision_layer = 0
+		await step(Command.new(), game.rounds.center(target))
+		await loose(game.rounds.center(target), seconds)
+		expect(game.weapon.shots == 1, "one press, one arrow (%d)" % game.weapon.shots)
+		expect(game.rounds.bullets.stuck.count() == 1, "it stays in what it hit")
+		dealt.append(100000 - target.hp)
+	print("  arrow damage at a tap, half and full draw: ", dealt)
+	expect(dealt[0] > 0 and dealt[1] > dealt[0] * 1.5 and dealt[2] == 170, "a longer draw hits harder")
+	# Tapping as fast as the string allows must lose to full draws.
+	expect(dealt[0] / (Weapon.BOW_LEAST + Weapon.BOW_NOCK) < dealt[2] / (Weapon.BOW_DRAW + Weapon.BOW_NOCK) * .75, "tapping is no substitute")
+	# Holding costs nothing, and a reload eases the string back.
+	await arm(Weapon.Kind.BOW)
+	for i in 180:
+		var cmd := Command.new()
+		cmd.fire = true
+		await step(cmd)
+	expect(game.weapon.shots == 0 and game.weapon.draw == 1.0, "a full draw can be held")
+	game.weapon._magazines[Weapon.Kind.BOW] = 5
+	var reload := Command.new()
+	reload.fire = true
+	reload.reload_pressed = true
+	await step(reload)
+	expect(game.weapon.reloading and game.weapon.draw == 0.0 and game.weapon.shots == 0, "a reload puts the arrow away")
 	finished += 1
 
 func tally() -> Dictionary[Target, int]:
@@ -215,33 +229,17 @@ func tally() -> Dictionary[Target, int]:
 			struck[victim] = struck.get(victim, 0) + 1
 	return struck
 
+# A line of machines, without any upgrades.
 func test_crowd() -> void:
-	await arm(Weapon.Kind.LOCATOR)
-	for i in 5:
-		pin("SKITTERER", STAND + Vector3((i - 2) * 1.6, 0, -24)).hp = 100000
-	await shoot(STAND + Vector3(0, 1, -24), 1.5)
-	await wait(.8)
-	var still := tally()
-	var held := landed.size()
-	landed.clear()
-	# A loose sweep, over their heads and never on target.
-	for i in 180:
-		var cmd := Command.new()
-		cmd.fire = true
-		await step(cmd, STAND + Vector3(lerpf(-5.0, 5.0, i / 179.0), 2.0, -24))
-	await wait(.8)
-	var swept := tally()
-	print("  darts on each machine: %s held on one, %s in a sweep" % [still.values(), swept.values()])
-	expect(still.size() >= 2, "a held burst can spill over to a neighbor")
-	expect(still.get(game.enemies[2], 0) * 2 >= held, "at least half the burst stays on the target in the sights")
-	expect(swept.size() == 5, "a sweep reaches the whole crowd")
-	# A sleeping Agent is left alone unless the player aims at it.
-	await arm(Weapon.Kind.LOCATOR)
-	var agent := pin("CONSTABLE", STAND + Vector3(6, 0, -30))
-	agent.dormant = true
-	await shoot(STAND + Vector3(0, 8, -30), .6)
-	await wait(1.0)
-	expect(agent.dormant, "darts do not wake an Agent")
+	for seconds: float in [.3, .7]:
+		await arm(Weapon.Kind.BOW)
+		for i in 4:
+			pin("STRIDER", STAND + Vector3(0, 0, -9 - i * 5)).hp = 100000
+		# Aim along the line, not down at the first machine's feet.
+		await step(Command.new(), game.rounds.center(game.enemies[3]))
+		await loose(game.rounds.center(game.enemies[3]), seconds)
+		var struck := tally().size()
+		expect(struck == (3 if seconds > .5 else 1), "a %.1f second draw reaches %d in a line" % [seconds, struck])
 	finished += 1
 
 func test_blast() -> void:
@@ -296,7 +294,7 @@ func test_flak() -> void:
 	finished += 1
 
 func test_cover() -> void:
-	for kind: Weapon.Kind in [Weapon.Kind.LOCATOR, Weapon.Kind.BLASTER]:
+	for kind: Weapon.Kind in [Weapon.Kind.BOW, Weapon.Kind.BLASTER]:
 		await arm(kind)
 		var wall := StaticBody3D.new()
 		game.add_child(wall)
@@ -308,18 +306,6 @@ func test_cover() -> void:
 		await wait(.8)
 		expect(not landed.is_empty() and target.hp == 1000, "%s cannot reach through a wall" % Weapon.NAMES[kind])
 		wall.queue_free()
-	# A breakable block takes the hit itself.
-	await arm(Weapon.Kind.BLASTER)
-	var block := Barrier.new()
-	game.add_child(block)
-	block.build(STAND + Vector3(0, 0, -16), 0.0, [] as Array[AABB])
-	game.targets.append(block)
-	await physics_frame
-	await shoot(block.position + Vector3.UP, 2.0)
-	await wait(.6)
-	expect(not block.standing(), "orbs break a barrier")
-	game.targets.erase(block)
-	block.queue_free()
 	finished += 1
 
 func test_flight() -> void:
@@ -330,6 +316,7 @@ func test_flight() -> void:
 	game.weapon.damage_scale = 2.0
 	var shot := Weapon.Shot.new()
 	shot.kind = Weapon.Kind.BLASTER
+	shot.base = Weapon.BLASTER_DAMAGE
 	shot.scale = 2.0
 	var aim := Weapon.Impact.new()
 	aim.origin = STAND + Vector3(0, 1.4, -2)
@@ -340,36 +327,40 @@ func test_flight() -> void:
 	await wait(1.2)
 	expect(10000 - target.hp == 220, "an orb keeps the bonus it left with (%d)" % (10000 - target.hp))
 	# A target removed in flight, then a restart, leave nothing behind.
-	await arm(Weapon.Kind.LOCATOR)
+	await arm(Weapon.Kind.BOW)
 	var gone := pin("STRIDER", STAND + Vector3(0, 0, -40))
-	await shoot(game.rounds.center(gone), .3)
-	expect(game.rounds.rounds.any(func(item: Object) -> bool: return item.aim == gone), "darts lock on")
+	await shoot(game.rounds.center(gone), .62)
+	expect(not game.rounds.bullets.bullets.is_empty(), "an arrow is on its way")
+	expect(game.rounds.rounds.is_empty(), "arrows from the string do not seek")
 	pinned.erase(gone)
 	game.remove_enemy(gone)
 	await wait(.2)
 	game.reset()
-	expect(game.rounds.rounds.is_empty(), "a restart clears rounds in the air")
+	expect(game.rounds.rounds.is_empty() and game.rounds.bullets.bullets.is_empty() and game.rounds.bullets.stuck.count() == 0, "a restart clears rounds in the air")
 	finished += 1
 
 func test_kills() -> void:
-	for kind: Weapon.Kind in [Weapon.Kind.LOCATOR, Weapon.Kind.BLASTER]:
+	for kind: Weapon.Kind in [Weapon.Kind.BOW, Weapon.Kind.BLASTER]:
 		await arm(kind)
 		for i in 3:
 			pin("SKITTERER", STAND + Vector3((i - 1) * 1.4, 0, -18))
 		var before := game.run.shots_hit
+		for enemy in game.enemies.duplicate():
+			if kind == Weapon.Kind.BOW:
+				await shoot(game.rounds.center(enemy), .8)
 		await shoot(STAND + Vector3(0, .6, -18), 2.6)
 		await wait(.8)
 		expect(game.enemies.all(func(enemy: Enemy) -> bool: return enemy.hp == 0), "%s clears a pack" % Weapon.NAMES[kind])
 		expect(game.run.shots_hit > before, "%s hits count towards the run" % Weapon.NAMES[kind])
 	# Upgrades that read a hit also work when it arrives late.
-	await arm(Weapon.Kind.LOCATOR)
-	for id in ["split_round", "bank_shot"]:
+	await arm(Weapon.Kind.BOW)
+	for id in ["bank_shot"]:
 		game.run.build.add(id)
 	var first := pin("STRIDER", STAND + Vector3(0, 0, -16))
 	var second := pin("WEAVER", STAND + Vector3(2, 9, -26))
 	first.hp = 5000
 	second.hp = 5000
-	await shoot(game.rounds.center(first), .3)
+	await shoot(game.rounds.center(first), .8)
 	await wait(.5)
-	expect(first.hp < 5000 and second.hp < 5000, "darts carry shot upgrades")
+	expect(first.hp < 5000 and second.hp < 5000, "arrows carry shot upgrades")
 	finished += 1

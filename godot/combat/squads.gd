@@ -1,15 +1,14 @@
 extends RefCounted
 
 # The Free Practice squads, in menu order. Each member is an ID from the enemy
-# catalog and a spawn point relative to course.combat_offset. The settings
+# catalog and a spawn point relative to Course.FIGHT, the middle of the pool. The settings
 # file saves the index, so add new squads at the end.
 enum Squad { FULL_TRIAD, STRIDER, KESTREL, WARDEN, CROSSFIRE }
 
-const STRIDER := ["STRIDER", Vector3(-10, 0.01, -86)]
-const WARDEN := ["WARDEN", Vector3(8, 0.01, -98)]
-# Far enough back to keep clear of the crown arch.
-const KESTREL := ["KESTREL", Vector3(0, 16.0, -110)]
-const SECOND_KESTREL := ["KESTREL", Vector3(-18, 18.0, -80)]
+const STRIDER := ["STRIDER", Vector3(-10, 0.01, 9)]
+const WARDEN := ["WARDEN", Vector3(8, 0.01, -3)]
+const KESTREL := ["KESTREL", Vector3(0, 16.0, -15)]
+const SECOND_KESTREL := ["KESTREL", Vector3(-18, 18.0, 15)]
 const SQUADS := [
 	{"name": "Full Triad", "members": [STRIDER, KESTREL, WARDEN]},
 	{"name": "Strider (Solo)", "members": [STRIDER]},

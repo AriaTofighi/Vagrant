@@ -1,4 +1,4 @@
-"""Render the Locator and Blaster sounds. Run python art/arsenal_audio.py.
+"""Render the Blaster's sounds and the legacy darts. Run python art/arsenal_audio.py.
 
 Shares the layers in weapon_audio.py, with its own seed, so neither script
 changes the other's output.
