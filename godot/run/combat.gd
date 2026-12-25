@@ -77,6 +77,7 @@ class Pool:
 	var amount := 0.0
 	var radius := POOL_RADIUS
 	var tint := Kit.GOLD
+	var orb := false
 
 class Blast:
 	var at := Vector3.ZERO
@@ -85,6 +86,7 @@ class Blast:
 	var depth := 0
 	var left := 0.0
 	var echo := false
+	var orb := false
 	# A charge that travels with whatever it was planted on.
 	var on: Enemy
 
@@ -726,7 +728,7 @@ func _gun_hit(enemy: Enemy, dealt: Weapon.Damage, shot: Weapon.Shot, struck: Arr
 			_arrow_hit(enemy, dealt, shot, struck)
 		Weapon.Kind.BLASTER:
 			if tier > 2 and enemy.hp > 0 and not _blasts.any(func(next: Blast) -> bool: return next.on == enemy):
-				_fuse(from, build.evolved("Weapon", "radius", 3), build.evolved("Weapon", "damage", 3), 1, build.evolved("Weapon", "delay", 3))
+				_fuse(from, build.evolved("Weapon", "radius", 3), build.evolved("Weapon", "damage", 3), 1, build.evolved("Weapon", "delay", 3), false, true)
 				_blasts.back().on = enemy
 
 func _arrow_hit(enemy: Enemy, dealt: Weapon.Damage, shot: Weapon.Shot, struck: Array[Enemy]) -> void:
@@ -804,9 +806,9 @@ func burst(shot: Weapon.Shot, at: Vector3) -> void:
 	if build.tier("Weapon") > 0:
 		for i in 4:
 			var out := Vector3.RIGHT.rotated(Vector3.UP, TAU * (i + 0.5) / 4.0)
-			_fuse(at + out * 4.0 + Vector3.UP * 0.5, 4.5, build.evolved("Weapon", "damage", 1), 1, 0.16 + 0.05 * i)
+			_fuse(at + out * 4.0 + Vector3.UP * 0.5, 4.5, build.evolved("Weapon", "damage", 1), 1, 0.16 + 0.05 * i, false, true)
 	if build.has("afterglow"):
-		add_pool(at, POOL_RADIUS, build.stat("afterglow", "damage") * effect_power(), POOL_TIME, Rounds.ORB_TINT)
+		add_pool(at, POOL_RADIUS, build.stat("afterglow", "damage") * effect_power(), POOL_TIME, Rounds.ORB_TINT, true)
 	if build.has("raise_the_roof"):
 		var away: Vector3 = p.chest() - at
 		if away.length() < LAUNCH_REACH and Kit.ray(game.get_world_3d().direct_space_state, at, p.chest(), Weapon.COVER).is_empty():
@@ -935,13 +937,14 @@ func _run_fires(dt: float) -> void:
 			_deal(enemy, effect_power() * build.stat("heating_bill", "damage"), Vector3.ZERO, Source.Kind.STATUS)
 
 # amount is damage per second, with every bonus already in it.
-func add_pool(at: Vector3, radius: float, amount: float, seconds: float, tint := Kit.GOLD) -> void:
+func add_pool(at: Vector3, radius: float, amount: float, seconds: float, tint := Kit.GOLD, orb := false) -> void:
 	var pool := Pool.new()
 	pool.at = at
 	pool.radius = radius
 	pool.amount = amount
 	pool.left = seconds
 	pool.tint = tint
+	pool.orb = orb
 	_pools.append(pool)
 
 func _run_pools(dt: float) -> void:
@@ -950,14 +953,14 @@ func _run_pools(dt: float) -> void:
 		pool.next -= dt
 		if pool.next <= 0.0:
 			pool.next += POOL_GAP
-			shock.ring(pool.at, pool.radius, pool.tint)
+			shock.ring(pool.at, pool.radius, pool.tint, false, pool.orb)
 			for enemy in within(pool.at, pool.radius):
 				if _budget > 0:
 					_deal(enemy, pool.amount * POOL_GAP, Vector3.ZERO, Source.Kind.STATUS)
 		if pool.left <= 0.0:
 			_pools.erase(pool)
 
-func _fuse(at: Vector3, radius: float, amount: float, depth: int, delay: float, echo := false) -> void:
+func _fuse(at: Vector3, radius: float, amount: float, depth: int, delay: float, echo := false, orb := false) -> void:
 	var next := Blast.new()
 	next.at = at
 	next.radius = radius
@@ -965,6 +968,7 @@ func _fuse(at: Vector3, radius: float, amount: float, depth: int, delay: float, 
 	next.depth = depth
 	next.left = delay
 	next.echo = echo
+	next.orb = orb
 	_blasts.append(next)
 
 func _run_blasts(dt: float) -> void:
@@ -978,7 +982,7 @@ func _run_blasts(dt: float) -> void:
 				next.on = null
 		if next.left <= 0.0:
 			_blasts.erase(next)
-			blast(next.at, next.radius, next.amount, next.depth, next.echo)
+			blast(next.at, next.radius, next.amount, next.depth, next.echo, next.orb)
 
 # --- Damage --------------------------------------------------------------
 
@@ -1046,11 +1050,11 @@ func _deal(enemy: Enemy, amount: float, push: Vector3, kind: Source.Kind, depth 
 		_charged[enemy] = build.stat("static_charge", "duration")
 
 # A round blast from the player. Damage falls to half at the edge.
-func blast(at: Vector3, radius: float, amount: float, depth := 0, echo := false) -> void:
+func blast(at: Vector3, radius: float, amount: float, depth := 0, echo := false, orb := false) -> void:
 	if build.has("aftershock") and not echo:
-		_fuse(at, radius, amount * build.percent("aftershock", "damage_pct"), depth, 0.4, true)
+		_fuse(at, radius, amount * build.percent("aftershock", "damage_pct"), depth, 0.4, true, orb)
 	amount *= effect_power()
-	shock.ring(at, radius)
+	shock.ring(at, radius, Kit.GOLD, false, orb)
 	game.fx.burst(at, Vector3.UP, Kit.GOLD, 16, true)
 	game.fx.audio.spatial("blast", at, -13, &"Weapons", 1.25)
 	for enemy in within(at, radius):
