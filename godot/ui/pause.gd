@@ -10,8 +10,8 @@ const Unlocks = preload("res://run/unlocks.gd")
 const Narrator = preload("res://run/narrator.gd")
 const HumanRun = preload("res://tools/human_run.gd")
 const DifficultyProfile = preload("res://tuning/difficulty.gd")
-const DISPLAY = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
-const TEXT = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
+const DISPLAY = preload("res://art/fonts/Tomorrow-ExtraBoldItalic.ttf")
+const TEXT = preload("res://art/fonts/Tomorrow-Medium.ttf")
 # The title's colours. Page titles lean like the logo and everything else is
 # upright. The chosen thing is black on a white block.
 const SHADE := Color("070f13")
@@ -295,7 +295,9 @@ func _build_footer() -> void:
 	footer.add_child(defaults_button)
 	_fit(func() -> void:
 		# Room for two lines, so a longer hint never moves the menu.
-		var line := ceili(TEXT.get_height(maxi(14, _px(20))))
+		var hint_size := maxi(14, _px(18))
+		hint.add_theme_font_size_override("font_size", hint_size)
+		var line := ceili(TEXT.get_height(hint_size))
 		footer.custom_minimum_size.y = maxi(_px(48), line * HINT_LINES + hint.get_theme_constant("line_spacing") * (HINT_LINES - 1))
 		footer.add_theme_constant_override("separation", _px(24)))
 
@@ -690,7 +692,7 @@ func _restyle() -> void:
 	_look = Theme.new()
 	_look.default_font = TEXT
 	for type in ["Button", "TabContainer", "TabBar"]:
-		_look.set_font("font", type, TEXT)
+		_look.set_font("font", type, preload("res://art/fonts/Tomorrow-SemiBold.ttf"))
 	_look.default_font_size = maxi(14, _px(20))
 	_look.set_color("font_color", "Label", PAPER)
 	var focus := _box(Color.TRANSPARENT)

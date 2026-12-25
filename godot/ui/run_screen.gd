@@ -4,8 +4,8 @@ extends ColorRect
 # underneath. Pick with the mouse, the number keys, or arrows and Enter.
 const Kit = preload("res://art/kit.gd")
 # The HUD's typeface, so the screens read as part of the same display.
-const HEADING = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
-const BODY = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
+const HEADING = preload("res://art/fonts/Tomorrow-ExtraBoldItalic.ttf")
+const BODY = preload("res://art/fonts/Tomorrow-Medium.ttf")
 const Build = preload("res://run/build.gd")
 const Symbol = preload("res://ui/upgrade_symbol.gd")
 const AgentSymbol = preload("res://ui/agent_symbol.gd")
@@ -111,6 +111,8 @@ var _armed := -1
 # In a group, until everyone else has chosen.
 var _waiting := false
 var _guard := 0.0
+var _heading_font := _tight(HEADING)
+var _numbers := _tight(preload("res://art/fonts/Tomorrow-BoldItalic.ttf"))
 var _selected := 0
 var _cards: Array[Button] = []
 var _families: Array[String] = []
@@ -123,6 +125,12 @@ var _rebuild: Callable
 var _unit := 1.0
 # Which way the left stick leans, so one push moves one card.
 var _tilt := 0
+
+static func _tight(face: Font) -> FontVariation:
+	var font := FontVariation.new()
+	font.base_font = face
+	font.spacing_glyph = -1
+	return font
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -290,7 +298,7 @@ func _text(parent: Control, words: String, points: float, tint := Kit.WHITE, bol
 	var label := Label.new()
 	label.text = words.to_upper() if bold else words
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_override("font", HEADING if bold else BODY)
+	label.add_theme_font_override("font", _heading_font if bold else BODY)
 	label.add_theme_font_size_override("font_size", maxi(13, _px(points)))
 	label.add_theme_color_override("font_color", tint)
 	parent.add_child(label)
@@ -529,11 +537,13 @@ func _fill_card(body: VBoxContainer, index: int, id: String, owned: int) -> void
 	symbol.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	body.add_child(symbol)
 	var top := Build.top_level(id)
-	var title := _text(body, Build.title(id) + (" " + Build.numeral(owned + 1) if top > 1 else ""), 32, Kit.WHITE, true)
+	var title := _text(body, Build.title(id) + (" " + Build.numeral(owned + 1) if top > 1 else ""), 28, Kit.WHITE, true)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_rich(body, Build.preview(id, owned, "#" + Kit.GOLD.to_html(false), "#" + QUIET.to_html(false)), 20)
 	var extra := Build.bonus(id, owned)
 	if extra != "":
+		# Keep bonus text inside the card without shrinking the description.
+		body.add_theme_constant_override("separation", _px(7))
 		_rich(body, "[color=#%s]%s[/color]" % [Kit.GOLD.to_html(false), extra], 18)
 	_spring(body)
 	var footer := HBoxContainer.new()
@@ -665,7 +675,7 @@ func _result_summary(column: Control, run, won: bool) -> void:
 		rule.color = Color("52647c")
 		rule.custom_minimum_size.y = _px(2)
 		cell.add_child(rule)
-		_text(cell, stat[1], 40, Kit.WHITE, true)
+		_text(cell, stat[1], 40).add_theme_font_override("font", _numbers)
 		_text(cell, stat[0], 19, MUTED)
 	_gap(column, 10)
 	var rewards := PackedStringArray()
@@ -735,7 +745,7 @@ func _action(parent: Control, caption: String, primary: bool, event: Signal) -> 
 	var button := Button.new()
 	button.text = caption.to_upper()
 	button.focus_mode = Control.FOCUS_NONE
-	button.add_theme_font_override("font", HEADING)
+	button.add_theme_font_override("font", preload("res://art/fonts/Tomorrow-SemiBold.ttf"))
 	button.add_theme_font_size_override("font_size", maxi(14, _px(22)))
 	for state in ["normal", "hover", "pressed"]:
 		var box := StyleBoxFlat.new()

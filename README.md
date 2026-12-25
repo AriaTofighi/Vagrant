@@ -212,7 +212,7 @@ Open `godot/project.godot` in Godot 4.8 stable, press **F5**, then select **Solo
 
 ## License and credits
 
-The [MIT license](LICENSE) covers the original code and assets. [Chakra Petch](godot/art/fonts/OFL.txt) and [Barlow Semi Condensed](godot/art/fonts/Barlow-OFL.txt) use the SIL Open Font License. Online co-op uses [webrtc-native](https://github.com/godotengine/webrtc-native) 1.2.2 under the MIT license. Its license and those of its libraries are in `godot/addons/webrtc_native`. The following Freesound excerpts in `art/foley` are CC0.
+The [MIT license](LICENSE) covers the original code and assets. [Chakra Petch](godot/art/fonts/OFL.txt), [Tomorrow](godot/art/fonts/Tomorrow-OFL.txt) and [Barlow Semi Condensed](godot/art/fonts/Barlow-OFL.txt) use the SIL Open Font License. Online co-op uses [webrtc-native](https://github.com/godotengine/webrtc-native) 1.2.2 under the MIT license. Its license and those of its libraries are in `godot/addons/webrtc_native`. The following Freesound excerpts in `art/foley` are CC0.
 
 - [Ar15-Real Recording.wav by SuperPhat](https://freesound.org/people/SuperPhat/sounds/432366/) supplied report.wav (75–135 ms). This is the first attack of the processed rifle burst.
 - [carbine single.wav by cognito perceptu](https://freesound.org/people/cognito%20perceptu/sounds/46655/) supplied carbine.wav (400–1400 ms) for the crack and outdoor reflections.

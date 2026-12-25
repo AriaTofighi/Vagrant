@@ -12,7 +12,8 @@ const AgentSymbol = preload("res://ui/agent_symbol.gd")
 const Hunt = preload("res://combat/hunt.gd")
 const Controls = preload("res://player/controls.gd")
 const Motion = preload("res://tuning/motion.gd")
-const DISPLAY = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
+const DISPLAY = preload("res://art/fonts/Tomorrow-BoldItalic.ttf")
+const HEADLINE = preload("res://art/fonts/Tomorrow-ExtraBoldItalic.ttf")
 const SHADOW := Color(0, 0, 0, .94)
 const MUTED := Color("bdc3cc")
 const TRACK := Color(.05, .07, .12, .55)
@@ -76,6 +77,7 @@ func _ready() -> void:
 	# Tabular digits keep the clock and counters steady as values change.
 	var tabular := TextServerManager.get_primary_interface().name_to_tag("tnum")
 	_display.base_font = DISPLAY
+	_display.spacing_glyph = -1
 	_display.opentype_features = {tabular: 1}
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -181,26 +183,28 @@ func font_pixels(points: int) -> int:
 	return maxi(14, roundi(points * _unit))
 
 func label_width(title: String, points: int) -> float:
-	return _display.get_string_size(title.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_pixels(points)).x / _unit
+	var font: Font = HEADLINE if points == BANNER else _display
+	return font.get_string_size(title.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_pixels(points)).x / _unit
 
 func words(at: Vector2, title: String, points: int, color := Kit.WHITE, align := HORIZONTAL_ALIGNMENT_LEFT, caps := true) -> void:
 	viewport_text(at * _unit, title, points, color, align, caps)
 
 func viewport_text(at: Vector2, title: String, points: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT, caps := true) -> void:
 	var pixels := font_pixels(points)
+	var font: Font = HEADLINE if points == BANNER else _display
 	if caps:
 		title = title.to_upper()
 	if align != HORIZONTAL_ALIGNMENT_LEFT:
-		var width := _display.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+		var width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
 		at.x -= width if align == HORIZONTAL_ALIGNMENT_RIGHT else width * .5
 	at = at.round()
 	# Drop small shadows straight down so they leave the letter spacing clear.
 	var drift := smoothstep(20.0, 34.0, points)
 	var offset := Vector2(pixels * .035 * drift, maxf(1.6 * _unit, pixels * .055)).round()
-	draw_string(_display, at + offset, title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, Color(SHADOW, .78 * color.a))
+	draw_string(font, at + offset, title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, Color(SHADOW, .78 * color.a))
 	if bright:
-		draw_string_outline(_display, at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, roundi(maxf(4.0, pixels * .2)), Color(Kit.INK, color.a))
-	draw_string(_display, at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
+		draw_string_outline(font, at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, roundi(maxf(4.0, pixels * .2)), Color(Kit.INK, color.a))
+	draw_string(font, at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
 
 func warning_text(at: Vector2, title: String, color := DANGER) -> void:
 	var w := label_width(title, 20) * _unit

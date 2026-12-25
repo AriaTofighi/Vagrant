@@ -6,7 +6,7 @@ extends VBoxContainer
 const Classes = preload("res://run/classes.gd")
 const Evolutions = preload("res://run/evolutions.gd")
 const Symbol = preload("res://ui/upgrade_symbol.gd")
-const TEXT = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
+const TEXT = preload("res://art/fonts/Tomorrow-Medium.ttf")
 const SLOTS: Array[String] = ["Exploit", "Movement", "Passive"]
 
 const PAPER := Color("eef5f7")

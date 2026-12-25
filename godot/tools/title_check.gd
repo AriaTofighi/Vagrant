@@ -259,7 +259,7 @@ func frame(tag: String, window: Vector2) -> void:
 	expect(window.y * .5 - 90 * unit - logo.y > 0, tag + " logo fits above the list")
 	var shown := home._logo.get_image()
 	expect(shown.get_pixel(int(logo.x * .03), int(logo.y * .4)).a > .5 and shown.get_pixel(0, 0).a == 0.0, tag + " logo has ink on a clear background")
-	var lit := shown.get_pixel(int(logo.x * .604), int(logo.y * .77))
+	var lit := shown.get_pixel(int(logo.x * .639), int(logo.y * .77))
 	expect(lit.r > .9 and lit.b < .4, tag + " and a gold door in the second A")
 	expect(window.y * .5 + 260 * unit < window.y, tag + " details stay on screen")
 	# The options cover the list, and its highlight, on the Solo page.
