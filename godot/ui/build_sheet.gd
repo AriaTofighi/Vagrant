@@ -46,20 +46,18 @@ class Spot extends Control:
 			var edge := px(3)
 			draw_rect(Rect2(Vector2.ONE * edge * 0.5, size - Vector2.ONE * edge), Kit.WHITE, false, edge)
 
-# An upgrade: its model on its family's color, and a mark for each level.
+# An upgrade: its model on its family's color, with its level in the corner.
 class Tile extends Spot:
 	func _draw() -> void:
 		draw_texture_rect_region(atlas.get_texture(), Rect2(Vector2.ZERO, size), atlas.area(what))
-		var most := Build.top_level(what)
-		if most > 1:
-			var tall := px(maxf(5.0, size.y / unit * 0.1))
-			var gap := px(2)
-			var wide := floorf((size.x - gap * (most + 1)) / most)
-			draw_rect(Rect2(0, size.y - tall - gap * 2, size.x, tall + gap * 2), Color("0a0e16"))
-			var full := build.top(what)
-			for i in most:
-				draw_rect(Rect2(gap + i * (wide + gap), size.y - tall - gap, wide, tall),
-					(Kit.GOLD if full else Kit.WHITE) if i < build.level(what) else Color("465468"))
+		if Build.top_level(what) > 1:
+			var level := Build.numeral(build.level(what))
+			var points := maxi(11, roundi(size.y * 0.2))
+			var wide := HEADING.get_string_size(level, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+			var plate := Vector2(ceilf(wide + points * 0.7), ceilf(points * 1.25))
+			draw_rect(Rect2(size - plate, plate), Color("0a0e16"))
+			draw_string(HEADING, Vector2(size.x - plate.x + points * 0.3, size.y - points * 0.27).round(), level,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, points, Kit.GOLD if build.top(what) else Kit.WHITE)
 		ring()
 
 # A weapon, Exploit, dash or passive, with a diamond for each evolution.
@@ -82,12 +80,10 @@ class Gun extends Spot:
 	func _draw() -> void:
 		var fit := minf(size.x / Outlines.SIZE.x, size.y / Outlines.SIZE.y)
 		var place := Transform2D(0.0, Vector2.ONE * fit, 0.0, Vector2(0, roundf((size.y - Outlines.SIZE.y * fit) * 0.5)))
-		var ink := Kit.WHITE if lit else Color("dfe5ee")
+		var ink := Kit.GOLD if lit else Color("dfe5ee")
 		if build.gun == Weapon.Kind.SHOTGUN:
 			draw_polyline(place * Outlines.lever, ink, 3.0 * fit, true)
 		draw_colored_polygon(place * Outlines.of(build.gun), ink)
-		if lit:
-			draw_rect(Rect2(0, size.y - px(3), size.x, px(3)), Kit.WHITE)
 
 var _unit := 1.0
 var _run
@@ -205,7 +201,7 @@ func _fill_alone(page: Control, build: Build) -> void:
 	while side > 34.0 and _tall(groups, wide, side) > 640.0:
 		side -= 2.0
 	for family: String in groups:
-		var band := _panel(families, Picture.FIELDS[family])
+		var band := _panel(families)
 		var inside := HBoxContainer.new()
 		band.add_child(inside)
 		var title := _text(inside, FAMILY_NAMES[family].to_upper(), HEADING, 22, Symbol.tint(family))
@@ -259,7 +255,7 @@ func _fill_group(page: Control, everyone: Array) -> void:
 		var build: Build = each[1]
 		var mine: bool = build == _run.build
 		var tint: Color = _run.game.coop.TINTS[number - 1]
-		var band := _panel(page, tint)
+		var band := _panel(page)
 		band.custom_minimum_size.y = _px(tall)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", _px(20))
@@ -292,12 +288,10 @@ func _stack(parent: Control, wide: float, gap: float) -> VBoxContainer:
 	parent.add_child(column)
 	return column
 
-func _panel(parent: Control, edge: Color) -> PanelContainer:
+func _panel(parent: Control) -> PanelContainer:
 	var panel := PanelContainer.new()
 	var style := StyleBoxFlat.new()
 	style.bg_color = PANEL
-	style.border_color = edge
-	style.border_width_left = _px(5)
 	style.set_content_margin_all(_px(10))
 	style.content_margin_left = _px(20)
 	panel.add_theme_stylebox_override("panel", style)

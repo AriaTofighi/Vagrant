@@ -80,9 +80,9 @@ func _place(id: String) -> void:
 	add_child(field)
 	var model := MeshInstance3D.new()
 	model.mesh = Art.mesh(id, tint)
-	# Wide models shrink to fit the square, above the marks for its level.
+	# Wide models shrink to fit the square, clear of the level in the corner.
 	var turn := _view().inverse() * Basis(Vector3.UP, Picture.REST)
 	var bounds := Transform3D(turn, Vector3.ZERO) * model.mesh.get_aabb()
-	var fit := minf(1.5, REACH * minf(0.92 / bounds.size.x, 0.76 / bounds.size.y))
-	model.transform = Transform3D(turn.scaled(Vector3.ONE * fit), middle + Vector3.UP * REACH * 0.07 - bounds.get_center() * fit)
+	var fit := minf(1.5, REACH * minf(0.92 / bounds.size.x, 0.84 / bounds.size.y))
+	model.transform = Transform3D(turn.scaled(Vector3.ONE * fit), middle + Vector3.UP * REACH * 0.03 - bounds.get_center() * fit)
 	add_child(model)
