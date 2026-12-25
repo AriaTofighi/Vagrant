@@ -29,6 +29,7 @@ var _since := 0.0
 var _rng := RandomNumberGenerator.new()
 var _multi_mesh: MultiMesh
 var _dirty := false
+var _active_count := 0
 
 func _ready() -> void:
 	var mesh := PrismMesh.new()
@@ -50,6 +51,7 @@ func _ready() -> void:
 		_bits.append(Bit.new())
 
 func throw(at: Vector3, amount: int) -> void:
+	var overflow := 0
 	for i in amount:
 		var bit := _bits[0]
 		for each in _bits:
@@ -59,18 +61,27 @@ func throw(at: Vector3, amount: int) -> void:
 			if each.age > bit.age:
 				bit = each
 		if bit.age >= 0.0:
-			collected.emit(1)
+			overflow += 1
+		else:
+			_active_count += 1
 		bit.age = 0.0
 		bit.velocity = Vector3(_rng.randf_range(-6, 6), _rng.randf_range(4, 9), _rng.randf_range(-6, 6))
 		bit.spin = Vector3(_rng.randf_range(-9, 9), _rng.randf_range(-9, 9), 0)
 		bit.position = at
 		bit.rotation = Vector3.ZERO
-	_dirty = true
+	if overflow > 0:
+		collected.emit(overflow)
+	if amount > 0:
+		_dirty = true
 
 func tick(dt: float, to: Vector3) -> void:
 	_since += dt
 	if _since > RUN_TIME:
 		streak = 0
+	if _active_count <= 0:
+		return
+	var got := 0
+	var alive := 0
 	for bit in _bits:
 		if bit.age < 0.0:
 			continue
@@ -79,6 +90,7 @@ func tick(dt: float, to: Vector3) -> void:
 		if bit.age < HANG:
 			bit.velocity.y -= GRAVITY * dt
 			bit.position += bit.velocity * dt
+			alive += 1
 			continue
 		var offset := to - bit.position
 		var pace := minf(MOST_SPEED, (bit.age - HANG) * PULL + 6.0)
@@ -88,21 +100,33 @@ func tick(dt: float, to: Vector3) -> void:
 			bit.age = -1.0
 			_since = 0.0
 			streak = mini(streak + 1, RUN_STEPS)
-			collected.emit(1)
+			got += 1
+		else:
+			alive += 1
+	_active_count = alive
+	if got > 0:
+		collected.emit(got)
 	_dirty = true
 
 # Whatever is still in the air counts.
 func gather() -> void:
+	if _active_count <= 0:
+		return
+	var total := 0
 	for bit in _bits:
 		if bit.age >= 0.0:
 			bit.age = -1.0
-			collected.emit(1)
+			total += 1
+	_active_count = 0
+	if total > 0:
+		collected.emit(total)
 	_dirty = true
 
 func clear() -> void:
 	streak = 0
 	for bit in _bits:
 		bit.age = -1.0
+	_active_count = 0
 	_dirty = false
 	_sync_visuals()
 

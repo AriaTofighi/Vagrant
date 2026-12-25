@@ -3,7 +3,7 @@ extends Node3D
 # A still copy of the player in the pose they held, for the copies a dash
 # leaves behind. It is one see-through colour, so it never reads as an enemy or
 # hides one. The body is built once and only posed again.
-const Suit = preload("res://art/wanderer.glb")
+const Suit = preload("res://art/afterimage.glb")
 const Kit = preload("res://art/kit.gd")
 const TINT := Color(0.32, 0.95, 1.0, 0.30)
 const FADE := 0.35

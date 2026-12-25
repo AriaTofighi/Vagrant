@@ -32,7 +32,9 @@ void vertex() {
 void fragment() {
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), power);
 	vec3 p = local * 3.6 + seed;
-	float grain = noise(p + TIME * 1.7) * 0.65 + noise(p * 2.7 - TIME * 2.3) * 0.35;
+	vec3 q = p * 2.7 - TIME * 2.3;
+	float swirl = 0.5 + 0.5 * sin(q.x + cos(q.y * 1.13)) * cos(q.z - sin(q.x * 0.91));
+	float grain = noise(p + TIME * 1.7) * 0.65 + swirl * 0.35;
 	float veins = smoothstep(0.10, 0.0, abs(grain - 0.5));
 	float eaten = smoothstep(fade - 0.12, fade + 0.12, grain + 0.12);
 	float glow = (rim + fill + veins * 0.45) * eaten * (1.0 - fade);

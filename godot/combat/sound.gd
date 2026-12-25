@@ -70,7 +70,7 @@ func _ready() -> void:
 		marker.bus = &"Hitmarkers"
 		marker.volume_db = -5.0
 		markers[id] = marker
-	for i in 4:
+	for i in 8:
 		var alert := AudioStreamPlayer3D.new()
 		add_child(alert)
 		warnings.append(alert)
@@ -170,7 +170,21 @@ func sample(id: String) -> AudioStreamWAV:
 	previous[id] = index
 	return clips[id + str(index)]
 
+var _last_played: Dictionary[String, int] = {}
+
+func _throttled(id: String, bus: StringName) -> bool:
+	if bus == &"Weapons" or id == "lock" or id == "dash":
+		return false
+	var now := Time.get_ticks_msec()
+	var prev: int = _last_played.get(id, -1000)
+	if now - prev < 30:
+		return true
+	_last_played[id] = now
+	return false
+
 func play(id: String, db := -15.0, bus: StringName = &"Movement", pitch := 1.0) -> void:
+	if _throttled(id, bus):
+		return
 	var voice: AudioStreamPlayer = local.pop_front()
 	local.append(voice)
 	voice.bus = bus
@@ -198,6 +212,8 @@ func spatial(id: String, point: Vector3, db: float, bus: StringName = &"Enemies"
 	# Attack cues have their own voices so other sounds never cut them off.
 	if shared and bus == &"Enemies":
 		cue.emit(id, point, db, pitch)
+	if _throttled(id, bus):
+		return
 	var attack := id == "lock" or id == "dash"
 	var pool := warnings if attack else world
 	if attack:

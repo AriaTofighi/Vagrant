@@ -20,6 +20,8 @@ var _counts_dirty := true
 func tick(dt: float) -> void:
 	time += dt
 	_counts_dirty = true
+	if _active.is_empty():
+		return
 	# Untyped, because assigning a freed enemy to a typed variable is an error.
 	for enemy in _active.keys():
 		if not is_instance_valid(enemy) or enemy.hp <= 0:
@@ -67,7 +69,7 @@ func pick_target(enemy: Object, players: Array[Walker]) -> Walker:
 			continue
 		var cid := candidate.get_instance_id()
 		var attackers: int = maxi(0, _attacker_counts.get(cid, 0) - int(enemy.current_target == candidate))
-		var value: float = enemy.position.distance_to(candidate.chest()) + ATTACKER_PENALTY * attackers
+		var value: float = enemy.position.distance_to(candidate.chest()) + ATTACKER_PENALTY * attackers - (3.0 if candidate == enemy.current_target else 0.0)
 		if value < score:
 			score = value
 			best = candidate

@@ -189,8 +189,12 @@ func _label(id: String) -> String:
 func _rest_share() -> float:
 	return 1.0 - 0.1 * (phase - 1)
 
+var _guess_at := Vector3.ZERO
+var _guess_tick := -1
+
 func _begin(_id: String, victim: Walker, _fx: Effects) -> void:
 	_shots = 0
+	_guess_tick = -1
 	_high_first = phase > 1 and _rng.randf() < 0.5
 	_level = floor_under(victim.position).y
 
@@ -198,11 +202,15 @@ func _wind_up(id: String, _t: float, victim: Walker, _fx: Effects) -> void:
 	if id != "forecast" and id != "gaze":
 		return
 	# A thin line to where it thinks they are going.
-	var at := _guess(victim, FORECAST_LEAD if id == "forecast" else GAZE_LEAD)
-	place_ring(_mark, at, FORECAST_RADIUS if id == "forecast" else 1.2)
-	Kit.span(_line, _head.global_position, at + Vector3.UP * 0.1, 0.09)
+	var frame := Engine.get_physics_frames()
+	if _guess_tick < 0 or frame % 6 == 0:
+		_guess_at = _guess(victim, FORECAST_LEAD if id == "forecast" else GAZE_LEAD)
+		_guess_tick = frame
+	place_ring(_mark, _guess_at, FORECAST_RADIUS if id == "forecast" else 1.2)
+	Kit.span(_line, _head.global_position, _guess_at + Vector3.UP * 0.1, 0.09)
 
 func _tidy() -> void:
+	_guess_tick = -1
 	if _line:
 		_line.hide()
 		_mark.hide()
@@ -255,11 +263,11 @@ func _layers(age: float, victim: Walker, fx: Effects) -> bool:
 	if fired < 2 and age >= fired * LAYER_GAP:
 		_shots += 1
 		var high := (fired == 1) != _high_first
-		_level = floor_under(victim.position).y
-		var up := _level - position.y + (LAYER_HIGH if high else LAYER_LOW)
 		if volley_pool:
 			var count := LAYER_BOLTS if targets().size() <= 2 else LAYER_BOLTS_EACH
 			for walker in targets():
+				_level = floor_under(walker.position).y
+				var up := _level - position.y + (LAYER_HIGH if high else LAYER_LOW)
 				var toward := (walker.position - position).slide(Vector3.UP).normalized()
 				for i in count:
 					_bolt(toward.rotated(Vector3.UP, deg_to_rad(LAYER_STEP) * (i - (count - 1) * 0.5)), up)
@@ -345,15 +353,37 @@ func _animate(dt: float) -> void:
 	var angry := threat_urgent and not warded
 	for iris in _irises:
 		iris.material_override = Kit.material(Kit.CORAL, 2.2) if angry else Kit.material(Color.WHITE, 0.9)
-	if puppet:
-		# The host sends how the parts of a copy move.
-		return
+	var cur_act := threat_label.to_lower() if puppet else act
 	_head.position.y = EYE + 0.3 * sin(elapsed * 1.1)
-	_spin += dt * (0.5 + 0.25 * phase) * (2.4 if act != "" else 1.0)
-	var tilts: Array = TILTS.get(act, REST_TILT)
+	_spin += dt * (0.5 + 0.25 * phase) * (2.4 if cur_act != "" else 1.0)
+	var tilts: Array = TILTS.get(cur_act, REST_TILT)
 	for i in 2:
 		_tilt[i] = _tilt[i].slerp(Quaternion.from_euler(tilts[i]), 1.0 - exp(-7.0 * dt))
 		_rings[i].basis = Basis(_tilt[i]) * Basis(Vector3.UP, _spin * (1.0 if i == 0 else -1.4))
 		# Flat rings part, to show the two heights that are coming.
-		var part := (2.6 if i == 0 else -2.6) if act == "layers" or act == "converge" else 0.0
+		var part := (2.6 if i == 0 else -2.6) if cur_act == "layers" or cur_act == "converge" else 0.0
 		_rings[i].position.y = lerpf(_rings[i].position.y, part, 1.0 - exp(-7.0 * dt))
+
+func net_telegraph() -> PackedByteArray:
+	if not _mark or not _mark.visible:
+		return PackedByteArray()
+	var buf := StreamPeerBuffer.new()
+	buf.put_float(_guess_at.x)
+	buf.put_float(_guess_at.y)
+	buf.put_float(_guess_at.z)
+	buf.put_u16(clampi(roundi(_mark.scale.x * 100.0), 0, 65535))
+	return buf.data_array
+
+func apply_net_telegraph(data: PackedByteArray) -> void:
+	if data.size() < 14:
+		if _line:
+			_line.hide()
+		if _mark:
+			_mark.hide()
+		return
+	var buf := StreamPeerBuffer.new()
+	buf.data_array = data
+	_guess_at = Vector3(buf.get_float(), buf.get_float(), buf.get_float())
+	var radius := buf.get_u16() / 100.0
+	place_ring(_mark, _guess_at, radius)
+	Kit.span(_line, _head.global_position, _guess_at + Vector3.UP * 0.1, 0.09)

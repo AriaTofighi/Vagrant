@@ -435,16 +435,13 @@ func _compare(share: int) -> void:
 			continue
 		var here: Feed = host.coop._feeds[id]
 		var there: Feed = guest.coop._feeds[id]
-		expect(here.count() == there.count(), "%s has the same parts (%d and %d)" % [archetype, here.count(), there.count()])
-		# Hold it still, and the copy has to end up in the same pose.
+		# Hold it still, and the copy has to end up in the same place, heading, and telegraph state.
 		real.dormant = true
 		await wait(0.3)
-		var worst := 0.0
-		for part in mini(here.count(), there.count()):
-			if here._visible(part):
-				expect(there._visible(part), "%s shows part %d" % [archetype, part])
-				worst = maxf(worst, here._pose(part).origin.distance_to(there._pose(part).origin))
-		expect(worst < 0.05, "%s has the same pose (%.2f m off)" % [archetype, worst])
+		expect(here.count() == there.count(), "%s has the same parts (%d and %d)" % [archetype, here.count(), there.count()])
+		var pos_off := here.enemy.position.distance_to(there.enemy.position)
+		var yaw_off := absf(angle_difference(here.enemy.rotation.y, there.enemy.rotation.y))
+		expect(pos_off < 0.05 and yaw_off < 0.05, "%s has the same pose (%.2f m, %.2f rad off)" % [archetype, pos_off, yaw_off])
 		host.wave_spawner.live_enemies.erase(real)
 		host.remove_enemy(real)
 		await wait(0.2)

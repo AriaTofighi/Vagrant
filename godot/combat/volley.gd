@@ -7,7 +7,7 @@ signal incoming(victim: Walker, amount: int)
 signal fired(origin: Vector3, velocity: Vector3, damage: int, radius: float, ttl: float)
 
 # Leave room for overlapping fans and streams in the larger final waves.
-const POOL_SIZE := 160
+const POOL_SIZE := 320
 const DODGE_MARGIN := 0.75
 const PLAYER_RADIUS := 0.40
 const PLAYER_LOW_FOOT := 0.45
@@ -67,6 +67,11 @@ func _ready() -> void:
 	for i in range(POOL_SIZE):
 		bolts.append(Bolt.new())
 
+var _active_count := 0
+
+func has_active() -> bool:
+	return _active_count > 0
+
 func _claim() -> Bolt:
 	for i in range(bolts.size()):
 		var index := (_cursor + i) % bolts.size()
@@ -79,6 +84,8 @@ func _claim() -> Bolt:
 
 func fire_bolt(origin: Vector3, velocity: Vector3, damage := 10, radius := 0.42, ttl := 4.5) -> void:
 	var bolt := _claim()
+	if bolt.ttl <= 0.0:
+		_active_count += 1
 	bolt.position = origin
 	bolt.velocity = velocity * haste
 	bolt.damage = damage
@@ -127,14 +134,13 @@ func launch_ring(origin: Vector3, forward: Vector3, count: int, cone_rad: float,
 		fire_bolt(origin, aim * speed, damage, 0.44, 4.8)
 
 func active_count() -> int:
-	var count := 0
-	for bolt in bolts:
-		if bolt.ttl > 0.0:
-			count += 1
-	return count
+	return _active_count
 
 func tick(dt: float, players: Array[Walker] = []) -> void:
+	if _active_count == 0:
+		return
 	var space := get_world_3d().direct_space_state
+	var alive := 0
 	for bolt in bolts:
 		if bolt.ttl <= 0.0:
 			continue
@@ -178,14 +184,20 @@ func tick(dt: float, players: Array[Walker] = []) -> void:
 						and walker.velocity.slide(bolt.velocity.normalized()).length_squared() >= 4.0:
 					dodged.emit(walker)
 		bolt.position = to
+		if bolt.ttl > 0.0:
+			alive += 1
+	_active_count = alive
 	_dirty = true
 
 # A landing pulse clears this player's copy of nearby enemy bolts.
 func clear_near(at: Vector3, radius: float) -> bool:
+	if _active_count == 0:
+		return false
 	var cleared := false
 	for bolt in bolts:
 		if bolt.ttl > 0.0 and bolt.position.distance_squared_to(at) <= radius * radius:
 			bolt.ttl = 0.0
+			_active_count -= 1
 			cleared = true
 	if cleared:
 		_dirty = true
@@ -194,6 +206,7 @@ func clear_near(at: Vector3, radius: float) -> bool:
 func clear() -> void:
 	for bolt in bolts:
 		bolt.ttl = 0.0
+	_active_count = 0
 	_dirty = false
 	_sync_visuals()
 

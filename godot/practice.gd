@@ -80,6 +80,7 @@ var controls := Controls.new()
 var course := Course.new()
 var player := Walker.new()
 var players: Array[Walker] = []
+var _local_players: Array[Walker] = []
 var model := Wanderer.new()
 var cam := Chase.new()
 var weapon := Weapon.new()
@@ -125,6 +126,9 @@ func _ready() -> void:
 	add_child(course)
 	course.process_mode = Node.PROCESS_MODE_PAUSABLE
 	register_player(player)
+	_local_players = [player]
+	_enemy_pool = {"SKITTERER": [], "WEAVER": []}
+	hud.enemies = enemies
 	add_child(model)
 	range_root.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(range_root)
@@ -469,7 +473,6 @@ func _attach_world(use_arena: bool) -> void:
 		for i in pads.size():
 			pads[i].position = Vector3((i - 1.5) * 7.0, 0.02, 26.0)
 		hud.wave_spawner = wave_spawner
-		hud.enemies.assign(enemies)
 		encounter = -1
 		encounter_tier = -1
 	else:
@@ -483,10 +486,27 @@ func _attach_world(use_arena: bool) -> void:
 		for i in mini(pads.size(), _pad_homes.size()):
 			pads[i].position = _pad_homes[i]
 
+const POOLED_ARCHETYPES: Array[String] = ["SKITTERER", "WEAVER"]
+const ENEMY_POOL_CAP := 48
+var _enemy_pool: Dictionary[String, Array] = {"SKITTERER": [], "WEAVER": []}
+
+func _take_enemy(archetype: String) -> Enemy:
+	if _enemy_pool.has(archetype):
+		var bucket: Array = _enemy_pool[archetype]
+		while not bucket.is_empty():
+			var reused = bucket.pop_back()
+			if is_instance_valid(reused):
+				return reused
+	return Catalog.create(archetype)
+
+func _disconnect_all(sig: Signal) -> void:
+	for conn: Dictionary in sig.get_connections():
+		sig.disconnect(conn.callable)
+
 func _spawn_wave_enemy(archetype: String, at: Vector3) -> Enemy:
 	if arena == null:
 		return null
-	var enemy := Catalog.create(archetype)
+	var enemy := _take_enemy(archetype)
 	enemy.hunts_air = true
 	enemy.diagonal_limit = arena.ARENA_HALF + arena.RIM_STRAIGHT_HALF
 	add_enemy(enemy, at, arena.combat_arena_bounds(), arena.chase_obstacles)
@@ -499,7 +519,7 @@ func _spawn_wave_enemy(archetype: String, at: Vector3) -> Enemy:
 
 # One of the host's machines. It moves and falls when the host says so.
 func spawn_copy(archetype: String, at: Vector3) -> Enemy:
-	var enemy := Catalog.create(archetype)
+	var enemy := _take_enemy(archetype)
 	enemy.puppet = true
 	add_enemy(enemy, at, arena.combat_arena_bounds(), arena.chase_obstacles)
 	return enemy
@@ -526,9 +546,11 @@ func add_enemy(enemy: Enemy, at: Vector3, bounds: AABB, cover: Array[AABB]) -> v
 	targets.append(enemy)
 	enemies.append(enemy)
 	director.enemies = enemies
-	hud.enemies.assign(enemies)
 
 func remove_enemy(enemy: Enemy) -> void:
+	if not is_instance_valid(enemy):
+		return
+	var was_listed := enemies.has(enemy)
 	targets.erase(enemy)
 	enemies.erase(enemy)
 	if enemy == weapon.focus:
@@ -539,9 +561,29 @@ func remove_enemy(enemy: Enemy) -> void:
 		run.forget(enemy)
 	if enemy.is_inside_tree():
 		remove_child(enemy)
+	if not was_listed:
+		return
+	if not enemy.agent and _enemy_pool.has(enemy.archetype):
+		var bucket: Array = _enemy_pool[enemy.archetype]
+		if bucket.size() < ENEMY_POOL_CAP and enemy.get_parent() == null and not bucket.has(enemy):
+			_disconnect_all(enemy.incoming)
+			_disconnect_all(enemy.claimed)
+			_disconnect_all(enemy.health_lost)
+			_disconnect_all(enemy.defeated)
+			_disconnect_all(enemy.enraged_changed)
+			enemy.puppet = false
+			enemy.feed = null
+			enemy.worth = 0
+			enemy.guarding = false
+			enemy.dormant = false
+			enemy.hunts_air = false
+			enemy.diagonal_limit = INF
+			enemy.sparring = false
+			bucket.append(enemy)
+			director.enemies = enemies
+			return
 	enemy.queue_free()
 	director.enemies = enemies
-	hud.enemies.assign(enemies)
 
 func clear_enemies() -> void:
 	for enemy: Enemy in enemies.duplicate():
@@ -1014,6 +1056,8 @@ func _hazard_hurt(victim: Walker, amount: int) -> void:
 	hurt(victim, amount, wave_spawner.agents[0].archetype if boss else "WARDEN", true)
 
 func hurt(victim: Walker, amount: int, source := "", unavoidable := false) -> void:
+	if victim == null or victim is StandIn or victim.health <= 0 or victim.protection > 0.0:
+		return
 	if victim.phasing > 0.0 and not unavoidable:
 		return
 	if victim == player and menu.immortal and not coop.active:
@@ -1178,20 +1222,21 @@ func step_local(cmd: Command, dt: float) -> void:
 		if enemy is Plate:
 			(enemy as Plate).fade(cam, player.chest())
 	if _combat_active:
-		hazards.tick(dt, players)
+		hazards.tick(dt, _local_players)
 	projectiles.haste = active_difficulty.bolt_scale
 	if wave_spawner:
 		projectiles.haste *= (wave_spawner as Hunt).bolts_haste
-	projectiles.tick(dt, players)
+	projectiles.tick(dt, _local_players)
 	if run:
 		run.after_combat(dt)
-	for bolt in projectiles.bolts:
-		if bolt.ttl <= 0:
-			continue
-		var offset := player.chest() - bolt.position
-		var along := offset.dot(bolt.velocity)
-		if along <= 0 and along > -dt * bolt.velocity.length_squared() and offset.length_squared() < 12:
-			fx.audio.crossfire(bolt.position)
+	if projectiles.has_active():
+		for bolt in projectiles.bolts:
+			if bolt.ttl <= 0:
+				continue
+			var offset := player.chest() - bolt.position
+			var along := offset.dot(bolt.velocity)
+			if along <= 0 and along > -dt * bolt.velocity.length_squared() and offset.length_squared() < 12:
+				fx.audio.crossfire(bolt.position)
 
 func present_movement(cmd: Command, dt: float) -> void:
 	var grounded := player.is_on_floor()
@@ -1316,10 +1361,13 @@ func _round_landed(shot: Weapon.Shot, origin: Vector3) -> void:
 		run.before_damage(shot)
 	for victim: Target in shot.hits:
 		if victim is Enemy:
+			var enemy := victim as Enemy
+			if enemy.puppet and enemy.agent and coop.guest():
+				coop.note_agent_hit(shot.kind, shot.hits[victim].weak)
 			var push := shot.heading
 			if blaster:
 				push = (origin.direction_to(Rounds.center(victim)) + shot.heading * .4 + Vector3.UP * .25).normalized()
-			(victim as Enemy).shove(push, shot.hits[victim].raw)
+			enemy.shove(push, shot.hits[victim].raw)
 	weapon.apply_damage(shot)
 	reward_hits(shot)
 	present_hits(shot)
@@ -1421,3 +1469,11 @@ func present_hits(shot: Weapon.Shot) -> void:
 			enemy.freeze(5 if heavy else (4 if total.weak else 3))
 		if heavy:
 			cam.shake(.42)
+
+func _exit_tree() -> void:
+	for archetype: String in _enemy_pool:
+		var bucket: Array = _enemy_pool[archetype]
+		for enemy: Node in bucket:
+			if is_instance_valid(enemy):
+				enemy.free()
+		bucket.clear()

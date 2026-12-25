@@ -266,7 +266,7 @@ var lever_progress: float:
 	get:
 		if action == Action.CHAMBERING:
 			return 1.0 - (reload_duration - reload_time) / FINISH_TIME
-		return 1.0 - clampf(cooldown / CYCLE, 0.0, 1.0)
+		return 1.0 - clampf(cooldown / maxf(CYCLE * cadence, 0.001), 0.0, 1.0)
 var shots := 0
 var mismatches := 0
 var hit_time := 0.0
@@ -462,7 +462,7 @@ func advance_action(cmd: Command, entered_pad: int, dt: float) -> void:
 		if action == Action.CHAMBERING:
 			_lever_cues(reload_time - (reload_duration - FINISH_TIME), FINISH_TIME, dt * handling)
 		elif cooldown > 0.0:
-			_lever_cues(CYCLE - cooldown, CYCLE, dt * haste)
+			_lever_cues(CYCLE * cadence - cooldown, CYCLE * cadence, dt * haste)
 
 func _begin_reload(resume_chamber: bool) -> void:
 	_reload_queued = false
@@ -526,7 +526,9 @@ func _lever_cues(elapsed: float, duration: float, dt: float) -> void:
 static func target_of(hit: Dictionary) -> Target:
 	if hit.is_empty():
 		return null
-	var object: Node = hit.collider
+	var object: Node = hit.get("collider")
+	if object == null:
+		return null
 	if object is Area3D:
 		object = object.get_parent()
 	return object as Target

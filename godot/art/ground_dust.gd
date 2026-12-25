@@ -46,15 +46,20 @@ func _ready() -> void:
 	multimesh.use_colors = true
 	multimesh.mesh = quad
 	multimesh.instance_count = CAPACITY
+	custom_aabb = AABB(Vector3.ONE * -300.0, Vector3.ONE * 600.0)
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	for i in CAPACITY:
 		_pool.append(Puff.new())
 	clear()
+
+var _dirty := false
 
 func clear() -> void:
 	_wall_travel = 0.0
 	_count = 0
 	_distance = 0.0
 	_side = 1.0
+	_dirty = false
 	multimesh.visible_instance_count = 0
 
 func contact(body: CharacterBody3D, sole: Vector3, sliding: bool, step: bool, dt: float) -> void:
@@ -150,6 +155,7 @@ func _emit(at: Vector3, frame: Basis, drift: Vector3, size: Vector2, tint: Color
 	puff.tint = tint
 	puff.duration = duration
 	puff.age = 0.0
+	_dirty = true
 
 func tick(dt: float) -> void:
 	if _count == 0:
@@ -161,6 +167,15 @@ func tick(dt: float) -> void:
 			_count -= 1
 			_pool[i] = _pool[_count]
 			_pool[_count] = puff
+	_dirty = true
+
+func _process(_dt: float) -> void:
+	if not _dirty:
+		return
+	_dirty = false
+	if _count == 0:
+		multimesh.visible_instance_count = 0
+		return
 	# Only the scuffs lie flat. Face the airborne dust toward the lens so
 	# it retains its silhouette when the camera is low behind the boots.
 	var camera := get_viewport().get_camera_3d()

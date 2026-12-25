@@ -70,6 +70,7 @@ class Round:
 	# The enemy an orb hangs on, and where on it.
 	var host: Target
 	var grip := Vector3.ZERO
+	var hit: Dictionary = {}
 	var trail: Array[Vector3] = []
 	var part: Node3D
 	# Enemies it has gone through, and the collision shapes to ignore.
@@ -182,12 +183,6 @@ func _make_orb() -> Node3D:
 	var orb := Node3D.new()
 	orb.add_child(_visual(_orb_core_mesh, Kit.material(Color("f0e8ff"), 3.6)))
 	orb.add_child(_visual(_orb_halo_mesh, _plasma_mat))
-	var light := OmniLight3D.new()
-	light.light_color = ORB_TINT
-	light.light_energy = 2.6
-	light.omni_range = 6.5
-	light.shadow_enabled = false
-	orb.add_child(light)
 	add_child(orb)
 	return orb
 
@@ -284,6 +279,7 @@ static func dart(source: Weapon.Shot, number: int, share := 1.0) -> Weapon.Shot:
 	shot.shooter_id = source.shooter_id
 	shot.sequence = source.sequence
 	shot.number = source.number + number
+	shot.eye = source.eye
 	shot.base = source.base
 	shot.scale = source.scale * share
 	shot.weak_multiplier = source.weak_multiplier
@@ -368,9 +364,11 @@ func _steer(item: Round, dt: float) -> void:
 
 # --- Fixed step ----------------------------------------------------------
 
+var _ray_query := PhysicsRayQueryParameters3D.new()
+
 func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
 	_camera_position = camera_position
-	bullets.tick(dt)
+	bullets.tick(dt, targets)
 	var space := get_world_3d().direct_space_state
 	var finished: Array[Round] = []
 	var hits: Array[Dictionary] = []
@@ -381,6 +379,9 @@ func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
 	for item in rounds:
 		if item.well >= 0.0:
 			item.well -= dt
+			item.age += 1
+			if item.trail.size() > 1:
+				item.trail.pop_back()
 			if item.host and _alive(item.host):
 				item.position = center(item.host) + item.grip
 			else:
@@ -388,7 +389,12 @@ func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
 			_pull(item, targets)
 			if item.well < 0.0:
 				finished.append(item)
-				hits.append({})
+				var burst_hit := item.hit
+				if not burst_hit.is_empty() and not is_instance_valid(burst_hit.get("collider")):
+					burst_hit = {"position": burst_hit.get("position", item.position), "normal": burst_hit.get("normal", Vector3.UP)}
+				if burst_hit.is_empty() and item.host and _alive(item.host):
+					burst_hit = {"collider": item.host, "position": item.position, "normal": Vector3.UP}
+				hits.append(burst_hit)
 			continue
 		if item.aim and not _alive(item.aim):
 			item.aim = null
@@ -422,6 +428,7 @@ func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
 			item.trail.pop_back()
 		if not hit.is_empty() or item.ttl <= 0.0 or fused != Vector3.INF:
 			if item.shot.form == Weapon.Form.SINKHOLE:
+				item.hit = hit
 				item.position += hit.get("normal", Vector3.ZERO) * .4
 				item.well = WELL_TIME
 				_cling(item, Weapon.target_of(hit), targets)
@@ -442,9 +449,12 @@ func tick(dt: float, targets: Array[Target], camera_position: Vector3) -> void:
 	_advance_blasts(dt)
 
 func _ray_past(item: Round, from: Vector3, to: Vector3, space: PhysicsDirectSpaceState3D) -> Dictionary:
-	var query := PhysicsRayQueryParameters3D.create(from, to, Weapon.MASK, item.passed)
-	query.collide_with_areas = true
-	return space.intersect_ray(query)
+	_ray_query.from = from
+	_ray_query.to = to
+	_ray_query.collision_mask = Weapon.MASK
+	_ray_query.collide_with_areas = true
+	_ray_query.exclude = item.passed
+	return space.intersect_ray(_ray_query)
 
 # A dart that pierces flies on from what it hit, and looks for the next one.
 func _carry_on(item: Round, victim: Target) -> void:
@@ -479,12 +489,15 @@ func _cling(item: Round, struck: Target, targets: Array[Target]) -> void:
 		item.grip = item.position - center(struck)
 
 func _pull(item: Round, targets: Array[Target]) -> void:
-	for target in targets:
-		if not _alive(target) or not target is Enemy or (target as Enemy).dormant:
-			continue
-		var offset := item.position - center(target)
-		if offset.length() < WELL_REACH and offset.length() > 1.2:
-			(target as Enemy).drag(offset, WELL_PULL)
+	if item.age % 2 == 0:
+		var reach_sq := WELL_REACH * WELL_REACH
+		for target in targets:
+			if not _alive(target) or not target is Enemy or (target as Enemy).dormant:
+				continue
+			var offset := item.position - center(target)
+			var dist_sq := offset.length_squared()
+			if dist_sq < reach_sq and dist_sq > 1.44:
+				(target as Enemy).drag(offset, WELL_PULL)
 	_place(item)
 	# Swell and shiver, so the burst does not come out of nowhere.
 	var t := 1.0 - maxf(0.0, item.well) / WELL_TIME
@@ -505,7 +518,7 @@ func _fuse(item: Round, from: Vector3, to: Vector3, targets: Array[Target], spac
 		var flak := item.flak and _airborne(target) and not (target as Enemy).dormant
 		var reach := (FLAK_FUSE if flak else ORB_FUSE) + (target as Enemy).marker_height * .3
 		# Wait for the closest point unless the orb is about to leave.
-		if near.distance_to(middle) <= reach and near.distance_squared_to(to) > .0001 \
+		if near.distance_squared_to(middle) <= reach * reach and near.distance_squared_to(to) > .0001 \
 				and Kit.ray(space, near, middle, Weapon.COVER).is_empty():
 			return near
 	return Vector3.INF
@@ -693,6 +706,10 @@ func forget(target: Target) -> void:
 			item.aim = null
 		if item.host == target:
 			item.host = null
+		if not item.hit.is_empty():
+			var hit_col = item.hit.get("collider")
+			if hit_col == target or (target.core != null and hit_col == target.core):
+				item.hit = {"position": item.hit.get("position", item.position), "normal": item.hit.get("normal", Vector3.UP)}
 
 func clear() -> void:
 	bullets.clear()

@@ -36,7 +36,8 @@ var shells_pending := 0
 var _state_length := 0.0
 var _stride := 0.0
 var _footfall := 0.0
-var _ring: Array[MeshInstance3D] = []
+var _ring: MeshInstance3D
+var _pose_height := -1.0
 var _arm_bones: Array[int] = []
 var _leg_bones: Array[int] = []
 var _mortar_bone := -1
@@ -64,10 +65,7 @@ func _build() -> void:
 	_arm_bones = [_rig.bone("ArmL"), _rig.bone("ArmR")]
 	_mortar_bone = _rig.bone("Mortar")
 	# Shrinking charge ring at the feet during the slam windup.
-	for i in range(RING_SEGMENTS):
-		var segment := Kit.rod(self, Kit.CORAL, 2.6)
-		segment.top_level = true
-		_ring.append(segment)
+	_ring = ground_ring()
 
 func _reset_state() -> void:
 	state = State.ADVANCE
@@ -78,6 +76,7 @@ func _reset_state() -> void:
 	_state_length = 0.0
 	_stride = 0.0
 	_footfall = 0.0
+	_pose_height = -1.0
 	# Face the arena entrance (+Z).
 	rotation.y = PI
 	facing = _forward()
@@ -190,7 +189,7 @@ func _slam(fx: Effects) -> void:
 func _fire_mortar(victim: Walker, fx: Effects) -> void:
 	var lead := victim.velocity.slide(Vector3.UP) * MORTAR_FLIGHT
 	var landing := inside_arena(victim.position + lead, 1.0)
-	landing.y = position.y
+	landing.y = victim.position.y
 	var floor_hit := Kit.ray(get_world_3d().direct_space_state, landing + Vector3.UP * 8.0, landing + Vector3.DOWN * 24.0, 1)
 	if not floor_hit.is_empty():
 		landing.y = floor_hit.position.y
@@ -242,30 +241,27 @@ func _walk(dt: float, speed: float, fx: Effects) -> void:
 
 # Torso height, arm raise and mortar tube elevation (all 0..1 blends).
 func _pose(height: float, raise: float, aim: float) -> void:
-	shell.scale.y = height
-	_torso.position.y = 1.65 * height
-	(_torso.shape as BoxShape3D).size.y = 3.10 * height
-	_back_core.position.y = 2.05 * height
-	(_back_core.shape as BoxShape3D).size.y = 1.25 * height
-	_crown_core.position.y = 3.30 * height
-	(_crown_core.shape as BoxShape3D).size.y = 0.50 * height
+	if absf(height - _pose_height) > 0.0005:
+		_pose_height = height
+		shell.scale.y = height
+		_torso.position.y = 1.65 * height
+		(_torso.shape as BoxShape3D).size.y = 3.10 * height
+		_back_core.position.y = 2.05 * height
+		(_back_core.shape as BoxShape3D).size.y = 1.25 * height
+		_crown_core.position.y = 3.30 * height
+		(_crown_core.shape as BoxShape3D).size.y = 0.50 * height
 	var arm_rot := Quaternion(Vector3.RIGHT, 2.5 * raise)
 	for index in _arm_bones:
 		_rig.rotate_bone(index, arm_rot)
 	_rig.rotate_bone(_mortar_bone, Quaternion(Vector3.RIGHT, 0.9 * aim))
 
-func _draw_ring(radius: float, time: float) -> void:
-	var lift := Vector3.UP * 0.12
-	var width := 0.16 + 0.05 * sin(time * 30.0)
-	for i in range(RING_SEGMENTS):
-		var a := TAU * i / RING_SEGMENTS
-		var b := TAU * (i + 1) / RING_SEGMENTS
-		Kit.span(_ring[i], position + lift + Vector3(cos(a), 0, sin(a)) * radius,
-				position + lift + Vector3(cos(b), 0, sin(b)) * radius, width)
+func _draw_ring(radius: float, _time: float) -> void:
+	if _ring:
+		place_ring(_ring, position, radius)
 
 func _hide_ring() -> void:
-	for segment in _ring:
-		segment.hide()
+	if _ring:
+		_ring.hide()
 
 func _audio(fx: Effects, id: String, db: float, pitch := 1.0) -> void:
 	if fx and fx.audio:
@@ -282,3 +278,34 @@ func _stand_down() -> void:
 
 func _on_defeated() -> void:
 	_hide_ring()
+
+func net_telegraph() -> PackedByteArray:
+	if not _ring or not _ring.visible:
+		return PackedByteArray()
+	var buf := StreamPeerBuffer.new()
+	buf.put_u16(clampi(roundi(_ring.scale.x * 100.0), 0, 65535))
+	return buf.data_array
+
+func apply_net_telegraph(data: PackedByteArray) -> void:
+	if data.size() < 2:
+		_hide_ring()
+		return
+	var buf := StreamPeerBuffer.new()
+	buf.data_array = data
+	place_ring(_ring, position, buf.get_u16() / 100.0)
+
+func animate_puppet(dt: float) -> void:
+	var flat_speed := Vector2(velocity.x, velocity.z).length()
+	if flat_speed > 0.1:
+		_stride += flat_speed * dt
+	var swing := sin(_stride * 1.3) * 0.32 * minf(1.0, flat_speed / WALK_SPEED)
+	_rig.rotate_bone(_leg_bones[0], Quaternion(Vector3.RIGHT, swing))
+	_rig.rotate_bone(_leg_bones[1], Quaternion(Vector3.RIGHT, -swing))
+	_rig.rotate_bone(_leg_bones[2], Quaternion(Vector3.RIGHT, -swing))
+	_rig.rotate_bone(_leg_bones[3], Quaternion(Vector3.RIGHT, swing))
+	var raise := clampf((1.0 - shell.scale.y) / (1.0 - CROUCH), 0.0, 1.0)
+	var aim := 1.0 if threat_label == "MORTAR" else 0.0
+	var arm_rot := Quaternion(Vector3.RIGHT, 2.5 * raise)
+	for index in _arm_bones:
+		_rig.rotate_bone(index, arm_rot)
+	_rig.rotate_bone(_mortar_bone, Quaternion(Vector3.RIGHT, 0.9 * aim))

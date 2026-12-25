@@ -89,7 +89,7 @@ func _quad(frame: Transform3D, corners: Array, span: Vector2, tint: Color, kind:
 		pile.points.append(frame * corners[i])
 		pile.normals.append(normal)
 		var shade := foot_shade if upright and i < 2 and kind != GLOW else 1.0
-		pile.colors.append(Color(tint.r * shade, tint.g * shade, tint.b * shade, seed_here))
+		pile.colors.append(Color(pow(maxf(0.0, tint.r * shade), 2.2), pow(maxf(0.0, tint.g * shade), 2.2), pow(maxf(0.0, tint.b * shade), 2.2), seed_here))
 		pile.kinds.append(Vector2(kind, glow))
 		pile.spots.append(Vector2(span.x if i in [1, 2] else 0.0, span.y if i > 1 else 0.0))
 	# Godot draws the side whose corners run clockwise.
@@ -100,10 +100,11 @@ func _tri(frame: Transform3D, corners: Array, tint: Color, kind: int, glow: floa
 	var first := pile.points.size()
 	var normal: Vector3 = (frame.basis * (corners[1] - corners[0]).cross(corners[2] - corners[0])).normalized()
 	var seed_here := _rng.randf()
+	var linear := Color(pow(maxf(0.0, tint.r), 2.2), pow(maxf(0.0, tint.g), 2.2), pow(maxf(0.0, tint.b), 2.2), seed_here)
 	for i in 3:
 		pile.points.append(frame * corners[i])
 		pile.normals.append(normal)
-		pile.colors.append(Color(tint.r, tint.g, tint.b, seed_here))
+		pile.colors.append(linear)
 		pile.kinds.append(Vector2(kind, glow))
 		pile.spots.append(Vector2(corners[i].x, corners[i].z))
 	pile.indices.append_array(PackedInt32Array([first, first + 2, first + 1]))

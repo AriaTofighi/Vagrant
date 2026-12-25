@@ -51,6 +51,23 @@ var _last_at := Vector3.INF
 var _last_yaw := 0.0
 var _moving := Vector3.ZERO
 
+static var _shared_lights: Dictionary[Vector2i, StandardMaterial3D] = {}
+
+static func _edge_mat(base: Color, energy: float) -> StandardMaterial3D:
+	var key := Vector2i(base.to_rgba32(), roundi(energy * 100.0))
+	if not _shared_lights.has(key):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = base
+		mat.roughness = 0.68
+		mat.emission_enabled = true
+		mat.emission = base
+		mat.emission_energy_multiplier = energy
+		_shared_lights[key] = mat
+	return _shared_lights[key]
+
+var _edge_base := Color("ff4339")
+var _edge_energy := -1.0
+
 func _init(scene: PackedScene, parent: Node3D) -> void:
 	root = scene.instantiate() as Node3D
 	parent.add_child(root)
@@ -59,12 +76,18 @@ func _init(scene: PackedScene, parent: Node3D) -> void:
 		skeleton = rigs[0] as Skeleton3D
 	for part: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		Finishes.apply(part.mesh)
-		if part.skin != null:
+		if part.skin != null or part.name == "Armor":
 			armor = part
 		elif part.name.begins_with("Edges"):
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			edges.append(part)
 		elif part.name == "Core" or core == null:
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			core = part
+	if not edges.is_empty():
+		var src := edges[0].mesh.surface_get_material(0) as StandardMaterial3D
+		if src:
+			_edge_base = src.emission if src.emission_enabled else src.albedo_color
 
 # Find the loose parts of an Agent.
 func wake() -> void:
@@ -81,7 +104,8 @@ func wake() -> void:
 			turning.axis = Vector3.BACK if id == "SpinDial" else Vector3.RIGHT
 			_turning.append(turning)
 	if not edges.is_empty():
-		_light = (edges[0].mesh.surface_get_material(0) as StandardMaterial3D).duplicate()
+		_light = _edge_mat(_edge_base, 1.9)
+		_edge_energy = 1.9
 		for edge in edges:
 			edge.material_override = _light
 
@@ -130,8 +154,16 @@ func live(dt: float, body: Node3D, urgent: bool, grounded: bool) -> void:
 	light_up(urgent)
 
 func light_up(urgent: bool) -> void:
-	if _light:
-		_light.emission_energy_multiplier = 5.0 if urgent else 1.9
+	set_edge_energy(5.0 if urgent else 1.9)
+
+func set_edge_energy(energy: float) -> void:
+	var snapped := roundf(energy * 2.0) * 0.5
+	if is_equal_approx(snapped, _edge_energy) or edges.is_empty():
+		return
+	_edge_energy = snapped
+	_light = _edge_mat(_edge_base, snapped)
+	for edge in edges:
+		edge.material_override = _light
 
 # Swap the modelled edge for several copies that move on their own and share
 # one glow.
@@ -141,6 +173,7 @@ func copy_edges(amount: int, parent: Node3D, glow: StandardMaterial3D) -> Array[
 		var copy := MeshInstance3D.new()
 		copy.mesh = edges[0].mesh
 		copy.material_override = glow
+		copy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(copy)
 		copies.append(copy)
 	for edge in edges:

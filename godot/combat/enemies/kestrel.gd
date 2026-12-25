@@ -66,6 +66,13 @@ var _wing_l := -1
 var _wing_r := -1
 var _gimbal_bone := -1
 var _gimbal_rot := Quaternion.IDENTITY
+var _los_clear := false
+var _los_tick := -1
+var _laser_hit := Vector3.ZERO
+var _last_beam_dir := Vector3.ZERO
+var _last_muzzle := Vector3.ZERO
+var _paint_tick := -1
+static var _spawn_probe: PhysicsShapeQueryParameters3D
 
 func _build() -> void:
 	base_hp = 550
@@ -112,6 +119,9 @@ func _reset_state() -> void:
 	_feeler_push = Vector3.ZERO
 	_feeler_cd = float(entity_id % 6) / 120.0
 	_frozen_cued = false
+	_los_clear = false
+	_los_tick = -1
+	_paint_tick = -1
 	_gimbal_rot = Quaternion.IDENTITY
 	_strafe = 1.0 if _rng.randf() < 0.5 else -1.0
 	_yaw = PI
@@ -127,6 +137,8 @@ func _stand_down() -> void:
 	lock_left = 0.0
 	_blocked = 0.0
 	_frozen_cued = false
+	_los_tick = -1
+	_paint_tick = -1
 	_gimbal_rot = Quaternion.IDENTITY
 	_rig.reset_pose()
 
@@ -135,6 +147,13 @@ func _on_defeated() -> void:
 
 func muzzle() -> Vector3:
 	return global_position + MUZZLE
+
+func _check_los(victim: Walker, force := false) -> bool:
+	var frame := Engine.get_physics_frames()
+	if force or _los_tick < 0 or (frame + entity_id) % 4 == 0:
+		_los_clear = cover_line_clear(muzzle(), victim.chest())
+		_los_tick = frame
+	return _los_clear
 
 func think(dt: float, victim: Walker, fx: Effects) -> void:
 	cooldown = maxf(0.0, cooldown - dt)
@@ -162,7 +181,7 @@ func _cruise(dt: float, victim: Walker, fx: Effects) -> void:
 	if state != State.REPOSITION or cooldown > 0.0:
 		return
 	var ready := global_position.distance_to(vantage) <= ARRIVED or _reposition_time >= REPOSITION_LIMIT
-	if not ready or not cover_line_clear(muzzle(), victim.chest()):
+	if not ready or not _check_los(victim):
 		return
 	if director and not director.request_token(self, "KESTREL_LOCK"):
 		return
@@ -171,6 +190,8 @@ func _cruise(dt: float, victim: Walker, fx: Effects) -> void:
 	lock_left = _lock_total
 	_blocked = 0.0
 	_frozen_cued = false
+	_paint_tick = -1
+	_check_los(victim, true)
 	beam_dir = muzzle().direction_to(victim.chest())
 	_strafe = 1.0 if _rng.randf() < 0.5 else -1.0
 	threat_label = "LOCK"
@@ -191,7 +212,7 @@ func _lock(dt: float, victim: Walker, fx: Effects) -> void:
 		if fx:
 			fx.audio.spatial("lock", global_position, -8, &"Enemies", 1.32)
 	# Cover between the eye and the victim for too long means flank instead.
-	if cover_line_clear(muzzle(), victim.chest()):
+	if _check_los(victim):
 		_blocked = 0.0
 	else:
 		_blocked += dt
@@ -283,6 +304,7 @@ func _finish(victim: Walker) -> void:
 	if director:
 		director.release_token(self)
 	_laser.hide()
+	_paint_tick = -1
 	state = State.COOLDOWN
 	cooldown = COOLDOWN_TIME * difficulty.cooldown_scale
 	threat_label = ""
@@ -294,6 +316,7 @@ func _abort(victim: Walker) -> void:
 		director.release_token(self)
 	aborts += 1
 	_laser.hide()
+	_paint_tick = -1
 	state = State.REPOSITION
 	lock_left = 0.0
 	_blocked = 0.0
@@ -301,11 +324,24 @@ func _abort(victim: Walker) -> void:
 	threat_urgent = false
 	_pick_vantage(victim)
 
+var _last_width := 0.1
+var _last_glow := 2.0
+var _last_frozen := false
+
 func _paint(width: float, glow: float, frozen: bool) -> void:
+	_last_width = width
+	_last_glow = glow
+	_last_frozen = frozen
 	var from := muzzle()
-	var end := from + beam_dir * RANGE
-	var hit := Kit.ray(get_world_3d().direct_space_state, from, end, 1)
-	_paint_line(_laser, _laser_paint, from, hit.get("position", end), width, glow, frozen)
+	var frame := Engine.get_physics_frames()
+	if _paint_tick < 0 or (frame + entity_id) % 3 == 0 or beam_dir.dot(_last_beam_dir) < 0.99998 or from.distance_squared_to(_last_muzzle) > 0.0625:
+		var end := from + beam_dir * RANGE
+		var hit := Kit.ray(get_world_3d().direct_space_state, from, end, 1)
+		_laser_hit = hit.get("position", end)
+		_last_beam_dir = beam_dir
+		_last_muzzle = from
+		_paint_tick = frame
+	_paint_line(_laser, _laser_paint, from, _laser_hit, width, glow, frozen)
 
 func _paint_line(line: MeshInstance3D, paint: StandardMaterial3D, from: Vector3, to: Vector3,
 		width: float, glow: float, frozen: bool) -> void:
@@ -382,17 +418,18 @@ func _steer(dt: float, desired: Vector3, acceleration: float) -> void:
 func _clear_spawn(point: Vector3) -> Vector3:
 	if not is_inside_tree():
 		return point
-	var probe := PhysicsShapeQueryParameters3D.new()
-	var envelope := BoxShape3D.new()
-	envelope.size = Vector3(3.6, 1.3, 3.6)
-	probe.shape = envelope
-	probe.collision_mask = 1
+	if not _spawn_probe:
+		var envelope := BoxShape3D.new()
+		envelope.size = Vector3(3.6, 1.3, 3.6)
+		_spawn_probe = PhysicsShapeQueryParameters3D.new()
+		_spawn_probe.shape = envelope
+		_spawn_probe.collision_mask = 1
 	var space := get_world_3d().direct_space_state
 	for step in 9:
 		for direction in [Vector3.ZERO, Vector3.BACK, Vector3.FORWARD, Vector3.LEFT, Vector3.RIGHT, Vector3.UP, Vector3.DOWN]:
 			var candidate := _clamp_envelope(point + direction * step * 0.5)
-			probe.transform = Transform3D(Basis(), candidate)
-			if space.intersect_shape(probe, 1).is_empty():
+			_spawn_probe.transform = Transform3D(Basis(), candidate)
+			if space.intersect_shape(_spawn_probe, 1).is_empty():
 				return candidate
 			if step == 0:
 				break
@@ -428,6 +465,47 @@ func _bank(dt: float, victim: Walker) -> void:
 	_rig.rotate_bone(_wing_r, Quaternion(Vector3.BACK, dihedral))
 	var target_gimbal := Quaternion.IDENTITY
 	if locking:
+		var local_dir := (global_basis.inverse() * beam_dir).normalized()
+		var angle := Vector3.DOWN.angle_to(local_dir)
+		var axis := Vector3.DOWN.cross(local_dir)
+		if angle > 0.001 and axis.length_squared() > 0.000001:
+			target_gimbal = Quaternion(axis.normalized(), minf(angle, 0.95))
+	_gimbal_rot = _gimbal_rot.slerp(target_gimbal, 1.0 - exp(-18.0 * dt))
+	_rig.rotate_bone(_gimbal_bone, _gimbal_rot)
+
+func net_telegraph() -> PackedByteArray:
+	if not _laser or not _laser.visible:
+		return PackedByteArray()
+	var buf := StreamPeerBuffer.new()
+	buf.put_u8(int(_last_frozen))
+	buf.put_u8(clampi(roundi(_last_width * 200.0), 0, 255))
+	buf.put_u8(clampi(roundi(_last_glow * 40.0), 0, 255))
+	buf.put_float(_laser_hit.x)
+	buf.put_float(_laser_hit.y)
+	buf.put_float(_laser_hit.z)
+	return buf.data_array
+
+func apply_net_telegraph(data: PackedByteArray) -> void:
+	if data.size() < 15:
+		_laser.hide()
+		return
+	var buf := StreamPeerBuffer.new()
+	buf.data_array = data
+	var frozen := buf.get_u8() != 0
+	var width := buf.get_u8() / 200.0
+	var glow := buf.get_u8() / 40.0
+	_laser_hit = Vector3(buf.get_float(), buf.get_float(), buf.get_float())
+	var from := muzzle()
+	beam_dir = from.direction_to(_laser_hit)
+	_paint_line(_laser, _laser_paint, from, _laser_hit, width, glow, frozen)
+
+func animate_puppet(dt: float) -> void:
+	var locking := _laser and _laser.visible
+	var dihedral := 0.30 if locking else 0.10 + sin(elapsed * 7.5) * 0.26 + clampf(-velocity.y * 0.015, -0.18, 0.18)
+	_rig.rotate_bone(_wing_l, Quaternion(Vector3.BACK, -dihedral))
+	_rig.rotate_bone(_wing_r, Quaternion(Vector3.BACK, dihedral))
+	var target_gimbal := Quaternion.IDENTITY
+	if locking and beam_dir.length_squared() > 0.01:
 		var local_dir := (global_basis.inverse() * beam_dir).normalized()
 		var angle := Vector3.DOWN.angle_to(local_dir)
 		var axis := Vector3.DOWN.cross(local_dir)

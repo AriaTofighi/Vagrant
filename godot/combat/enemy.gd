@@ -114,23 +114,33 @@ var _flash_parts: Array[MeshInstance3D] = []
 var _core_parts: Array[MeshInstance3D] = []
 var _damage_log: Array[Vector2] = []
 
+var _built := false
+var _default_base_hp := 0
+var _anim_tick := 0
+
 # Build the body once, then reset into the arena. Call after add_child().
 func spawn(at: Vector3, profile: DifficultyProfile, encounter: EncounterDirector, pool: Hazards,
 		bounds: AABB, cover: Array[AABB] = []) -> void:
-	_assemble(at)
 	director = encounter
 	hazards = pool
 	arena_bounds = bounds
 	obstacles = cover
-	_build()
-	if not is_fodder and _rig:
-		# Larger machines move with some weight. The small ones animate themselves.
-		if flying:
-			_rig.walks = false
-		_rig.wake()
-	if agent:
-		# Always there, so every copy in a co-op game has the same parts.
-		_landing = ground_ring()
+	if not _built:
+		_assemble(at)
+		_build()
+		_default_base_hp = base_hp
+		if not is_fodder and _rig:
+			# Larger machines move with some weight. The small ones animate themselves.
+			if flying:
+				_rig.walks = false
+			_rig.wake()
+		if agent:
+			# Always there, so every copy in a co-op game has the same parts.
+			_landing = ground_ring()
+		_built = true
+	else:
+		home = at
+		base_hp = _default_base_hp
 	apply_difficulty(profile if profile else DifficultyProfile.for_tier(0))
 	reset()
 
@@ -144,9 +154,16 @@ func hurry(share: float) -> void:
 	difficulty = difficulty.duplicate()
 	difficulty.cooldown_scale *= share
 
+var _arrival_floor := Vector3.ZERO
+var _arrival_floor_set := false
+var _chase_goal := Vector3.INF
+var _chase_waypoint := Vector3.ZERO
+var _chase_tick := -1
+
 # Fall out of the sky onto the marked spot.
 func arrive() -> void:
 	arriving = ARRIVAL
+	_arrival_floor_set = false
 	shell.position.y = FALL_HEIGHT
 	shell.hide()
 
@@ -154,8 +171,11 @@ func _advance_arrival(dt: float, fx: Effects) -> void:
 	arriving = maxf(0.0, arriving - dt)
 	var t := 1.0 - arriving / ARRIVAL
 	if _landing:
-		var under := Kit.ray(get_world_3d().direct_space_state, position + Vector3.UP, position + Vector3.DOWN * 40.0, 1)
-		place_ring(_landing, under.get("position", position), lerpf(11.0, 4.0, t))
+		if not _arrival_floor_set:
+			var under := Kit.ray(get_world_3d().direct_space_state, position + Vector3.UP, position + Vector3.DOWN * 40.0, 1)
+			_arrival_floor = under.get("position", position)
+			_arrival_floor_set = true
+		place_ring(_landing, _arrival_floor, lerpf(11.0, 4.0, t))
 	shell.visible = arriving <= FALL_TIME
 	shell.position.y = FALL_HEIGHT * (arriving / FALL_TIME) if arriving < FALL_TIME else FALL_HEIGHT
 	if arriving > 0.0:
@@ -172,9 +192,11 @@ func _advance_arrival(dt: float, fx: Effects) -> void:
 
 # Stop everything for a moment, with nothing in the way of a shot.
 func daze(seconds: float) -> void:
+	if seconds <= 0.0:
+		return
 	if flying or is_on_floor():
 		stand_down()
-		_stagger = seconds
+		_stagger = maxf(_stagger, seconds)
 
 # Slow it by a share of its speed. The strongest one counts, and Agents shake
 # off half of it.
@@ -198,10 +220,11 @@ func seize(seconds: float) -> void:
 	if agent:
 		slow(MOST_SLOW, seconds)
 		return
-	if puppet:
-		claimed.emit("seize", seconds, Vector3.ZERO)
-	elif _seize_rest > 0.0:
+	if _seize_rest > 0.0:
 		return
+	if puppet:
+		if not _claimed_lately("seize"):
+			claimed.emit("seize", seconds, Vector3.ZERO)
 	else:
 		stand_down()
 	seized = maxf(seized, seconds)
@@ -316,6 +339,14 @@ func reset() -> void:
 	_seize_rest = 0.0
 	_claim_rest.clear()
 	arriving = 0.0
+	_arrival_floor_set = false
+	_chase_tick = -1
+	_chase_goal = Vector3.INF
+	_anim_tick = 0
+	shell.position.y = 0.0
+	shell.show()
+	if _landing:
+		_landing.hide()
 	warded = false
 	guarding = false
 	enraged = false
@@ -493,6 +524,15 @@ func closest(players: Array[Walker]) -> Walker:
 # Route around the first obstruction. The expanded corners let the machine
 # turn without catching its outside shoulder on the wall.
 func chase_point(start: Vector3, goal: Vector3) -> Vector3:
+	if obstacles.is_empty():
+		return goal
+	var frame := Engine.get_physics_frames()
+	if _chase_tick >= 0 and (frame + entity_id) % 6 != 0 \
+			and goal.distance_squared_to(_chase_goal) <= 2.25 \
+			and start.distance_squared_to(_chase_waypoint) >= 1.0:
+		return _chase_waypoint
+	_chase_tick = frame
+	_chase_goal = goal
 	var nearest := INF
 	var block := AABB()
 	for obstacle in obstacles:
@@ -514,6 +554,7 @@ func chase_point(start: Vector3, goal: Vector3) -> Vector3:
 			nearest = distance
 			block = obstacle
 	if nearest == INF:
+		_chase_waypoint = goal
 		return goal
 	var center := block.get_center()
 	var half := block.size * .5 + Vector3(chase_clearance, 0, chase_clearance)
@@ -522,7 +563,15 @@ func chase_point(start: Vector3, goal: Vector3) -> Vector3:
 	for x: float in [-half.x, half.x]:
 		for z: float in [-half.z, half.z]:
 			var corner := center + Vector3(x, 0, z)
-			if block.intersects_segment(start, corner) != null:
+			var kept := inside_arena(corner, chase_clearance)
+			if absf(kept.x - corner.x) > 0.01 or absf(kept.z - corner.z) > 0.01:
+				continue
+			var blocked_other := false
+			for other in obstacles:
+				if other != block and other.has_point(corner):
+					blocked_other = true
+					break
+			if blocked_other or block.intersects_segment(start, corner) != null:
 				continue
 			var length := start.distance_to(corner)
 			if block.intersects_segment(corner, goal) == null:
@@ -541,6 +590,7 @@ func chase_point(start: Vector3, goal: Vector3) -> Vector3:
 			if length < best:
 				best = length
 				waypoint = corner
+	_chase_waypoint = waypoint
 	return waypoint
 
 # Scale the collision shapes of a bigger relative.
@@ -560,9 +610,11 @@ func freeze(ticks: int) -> void:
 		_pose_parts.append(shell)
 		for part: Node3D in shell.find_children("*", "Node3D", true, false):
 			# Bones carry their attachments, so hold the bones instead.
+			# Skeleton3D also manages an internal PhysicalBoneSimulator3D child
+			# that it frees and recreates when leaving and re-entering the tree.
 			if part is Skeleton3D:
 				_skeletons.append(part)
-			if not part is BoneAttachment3D:
+			if not part is BoneAttachment3D and not part is PhysicalBoneSimulator3D:
 				_pose_parts.append(part)
 	if _frozen == 0:
 		_held = _pose_now()
@@ -595,6 +647,7 @@ func tick(dt: float, players: Array[Walker], fx: Effects, peaceful: bool) -> voi
 	_thaw()
 	_show_ward()
 	_fade_statuses(dt)
+	_anim_tick += 1
 	if arriving > 0.0:
 		elapsed += dt
 		_advance_arrival(dt, fx)
@@ -609,14 +662,12 @@ func tick(dt: float, players: Array[Walker], fx: Effects, peaceful: bool) -> voi
 		_advance(dt, players, fx, peaceful)
 		if fx:
 			fx.audio.shared = false
-	if not is_fodder and _rig and puppet:
-		# The host sends how a copy moves.
-		_rig.light_up(threat_urgent)
-	elif not is_fodder and _rig and hp > 0:
-		if agent:
+	if not is_fodder and _rig and hp > 0:
+		if agent and not puppet:
 			_tall = lerpf(_tall, _tall_goal, 1.0 - exp(-15.0 * dt))
 			shell.scale = Vector3(size, size * _tall, size)
-		_rig.live(dt, self, threat_urgent, flying or is_on_floor())
+		if _anim_tick % 2 == 0 or _frozen > 0 or _anim_tick == 1:
+			_rig.live(dt if (_frozen > 0 or _anim_tick == 1) else dt * 2.0, self, threat_urgent, flying or is_on_floor())
 	if _frozen > 0:
 		_frozen -= 1
 		if _frozen > 0 and hp > 0:
@@ -638,8 +689,11 @@ func _advance(dt: float, players: Array[Walker], fx: Effects, peaceful: bool) ->
 		return
 	if _stagger > 0.0:
 		_stagger -= dt
+		if not flying and not is_on_floor():
+			velocity.y -= 24.0 * dt
+			move_scaled()
 		return
-	var victim := pick_target(players)
+	var victim := current_target if threat_urgent and is_instance_valid(current_target) and current_target.health > 0 else pick_target(players)
 	if not victim:
 		return
 	awake = true
@@ -661,6 +715,7 @@ func stand_down() -> void:
 	velocity = Vector3.ZERO
 	threat_label = ""
 	threat_urgent = false
+	_chase_tick = -1
 	if director:
 		director.release_token(self)
 	_stand_down()
@@ -687,4 +742,15 @@ func _stand_down() -> void:
 
 # Hide telegraph meshes that live outside the hidden body.
 func _on_defeated() -> void:
+	pass
+
+# Optional compact telegraph bytes synced to guests when active.
+func net_telegraph() -> PackedByteArray:
+	return PackedByteArray()
+
+func apply_net_telegraph(_data: PackedByteArray) -> void:
+	pass
+
+# Lightweight procedural animation run locally on guest puppets.
+func animate_puppet(_dt: float) -> void:
 	pass

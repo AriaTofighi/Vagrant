@@ -33,6 +33,7 @@ var _url := ""
 var _wanted := ""
 var _socket: WebSocketPeer
 var _greeted := false
+var _got_code := false
 var _answer_by := 0
 var _hosting := false
 var _locked := false
@@ -105,7 +106,7 @@ func close() -> void:
 func poll() -> void:
 	if _socket:
 		_listen()
-	elif _hosting and not _locked and not unreachable and Time.get_ticks_msec() >= _retry_at:
+	elif _hosting and not _locked and not unreachable and failure == "" and Time.get_ticks_msec() >= _retry_at:
 		if _call_server() != OK:
 			_retry_at = _in(RETRY)
 	if _hosting:
@@ -128,6 +129,7 @@ func _webrtc() -> WebRTCMultiplayerPeer:
 
 func _call_server() -> Error:
 	_greeted = false
+	_got_code = false
 	_socket = WebSocketPeer.new()
 	_answer_by = _in(HANDSHAKE)
 	var error := _socket.connect_to_url(_url)
@@ -153,7 +155,7 @@ func _listen() -> void:
 		var message: Variant = JSON.parse_string(_socket.get_packet().get_string_from_utf8())
 		if message is Dictionary:
 			_hear(message)
-	var ignored := not _greeted and Time.get_ticks_msec() >= _answer_by
+	var ignored := (not _greeted or (_hosting and not _got_code)) and Time.get_ticks_msec() >= _answer_by
 	if _socket and (state == WebSocketPeer.STATE_CLOSED or ignored):
 		_hung_up()
 
@@ -161,7 +163,7 @@ func _hung_up() -> void:
 	# A goodbye can overtake the last message, so it carries the reason too.
 	var reason := _socket.get_close_reason()
 	_socket = null
-	if not _hosting and REASONS.has(reason):
+	if (not _hosting and REASONS.has(reason)) or (_hosting and reason in ["version", "busy"]):
 		_fail(REASONS[reason])
 		return
 	if not _hosting:
@@ -183,6 +185,7 @@ func _hear(message: Dictionary) -> void:
 	match message.get("type"):
 		"code":
 			code = str(message.get("code", ""))
+			_got_code = true
 			_retry_at = 1
 			changed.emit()
 		"guest":
@@ -192,10 +195,16 @@ func _hear(message: Dictionary) -> void:
 			if not _hosting and not _links.has(1):
 				if _link(1, message.get("ice")) != OK:
 					_fail("Could not connect to the host.")
-		"offer", "answer":
-			var link := _find(id)
-			if link and message.get("sdp") is String:
-				link.set_remote_description(message.type, message.sdp)
+		"offer":
+			if not _hosting:
+				var link := _find(id)
+				if link and message.get("sdp") is String:
+					link.set_remote_description("offer", message.sdp)
+		"answer":
+			if _hosting:
+				var link := _find(id)
+				if link and message.get("sdp") is String:
+					link.set_remote_description("answer", message.sdp)
 		"ice":
 			var link := _find(id)
 			if link and message.get("sdp") is String and message.get("mid") is String and message.get("index") is float:
@@ -205,8 +214,9 @@ func _hear(message: Dictionary) -> void:
 			if _deadlines.has(id):
 				_deadlines[id] = mini(_deadlines[id], _in(GOODBYE))
 		"error":
-			if not _hosting:
-				_fail(REASONS.get(message.get("reason"), "Could not connect to the host."))
+			var reason: String = str(message.get("reason", ""))
+			if not _hosting or reason in ["version", "busy"]:
+				_fail(REASONS.get(reason, "Could not connect to the host."))
 
 func _find(id: int) -> WebRTCPeerConnection:
 	return _links.get(id if _hosting else 1)
@@ -216,6 +226,8 @@ func _fail(reason: String) -> void:
 	close()
 	# The session notices on its next poll and ends.
 	peer.close()
+	if _hosting:
+		changed.emit()
 
 # --- Players -------------------------------------------------------------
 
@@ -253,6 +265,8 @@ func _described(type: String, sdp: String, id: int) -> void:
 		_send({"type": type, "id": id, "sdp": sdp})
 
 func _found_address(mid: String, index: int, sdp: String, id: int) -> void:
+	if not _links.has(id):
+		return
 	_send({"type": "ice", "id": id, "mid": mid, "index": index, "sdp": sdp})
 
 # Host: forget who has connected, and give up on who never will.

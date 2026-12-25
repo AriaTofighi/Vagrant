@@ -27,16 +27,18 @@ var _dashed := false
 var _jumped := Jump.NONE
 var _landed := 0.0
 
+var _stale := 0.0
+
 # Every class so far phases through machines when it dashes.
 func passing() -> bool:
-	return dash_time > 0.0
+	return dash_time > 0.0 or phasing > 0.0
 
 func down() -> bool:
 	return health <= 0
 
 # Everything the others need, once every few steps.
 static func describe(body: Walker, view: Basis, facing: float, gun: int, shooting: bool, marks: Array, saved: float) -> Array:
-	var bits := int(body.low) | int(body.sprinting) << 1 | int(body.dash_grounded) << 2 | int(shooting) << 3 | int(marks[0]) << 4
+	var bits := int(body.low) | int(body.sprinting) << 1 | int(body.dash_grounded) << 2 | int(shooting) << 3 | int(marks[0]) << 4 | int(body.phasing > 0.0) << 5
 	return [body.position, body.velocity, facing, view.get_rotation_quaternion(), body.mode, bits, body.health, body.max_health,
 		body.dash_time, body.dash_direction, marks[1], marks[2], body.hover_charge,
 		gun, body.spotted, saved]
@@ -50,21 +52,32 @@ func receive(data: Array) -> void:
 	for i in SHAPE.size():
 		if typeof(data[i]) != SHAPE[i]:
 			return
-	if not data[0].is_finite() or not data[1].is_finite() or not data[3].is_normalized():
+	if not data[0].is_finite() or not data[1].is_finite() or not is_finite(data[2]) \
+			or not data[3].is_finite() or not data[3].is_normalized() \
+			or not is_finite(data[8]) or not data[9].is_finite() \
+			or not is_finite(data[11]) or not is_finite(data[12]) \
+			or not is_finite(data[14]) or not is_finite(data[15]):
 		return
 	_goal = data[0]
 	_speed = data[1]
+	_stale = 0.0
 	yaw = data[2]
 	aim = Basis(data[3])
 	mode = clampi(data[4], 0, Mode.HOVER) as Mode
 	var bits: int = data[5]
-	low = bits & 1 != 0
+	set_low(bits & 1 != 0)
 	sprinting = bits & 2 != 0
 	dash_grounded = bits & 4 != 0
 	drawing = bits & 8 != 0
 	if drawing:
 		firing = 0.25
 	_dashed = _dashed or bits & 16 != 0
+	if bits & 32 != 0:
+		phasing = maxf(phasing, 0.25)
+	if mode == Mode.MANTLE:
+		mantle_target = _goal + Vector3.UP * 1.1
+	else:
+		mantle_target = Vector3.ZERO
 	health = data[6]
 	max_health = maxi(1, data[7])
 	dash_time = data[8]
@@ -85,6 +98,7 @@ func receive(data: Array) -> void:
 func advance(dt: float) -> void:
 	firing = maxf(0.0, firing - dt)
 	dash_time = maxf(0.0, dash_time - dt)
+	phasing = maxf(0.0, phasing - dt)
 	dash_started = _dashed
 	jump_number = _jumped
 	landing_speed = _landed
@@ -92,10 +106,12 @@ func advance(dt: float) -> void:
 	_jumped = Jump.NONE
 	_landed = 0.0
 	# Run on between messages, and ease out whatever that got wrong.
-	_goal += _speed * dt
+	_stale += dt
+	if _stale < 0.25:
+		_goal += _speed * dt
 	var step := _speed * dt + (_goal - position) * minf(1.0, dt / CATCH_UP)
 	velocity = step / dt
-	if velocity.y <= 0.0 and velocity.y > -1.0:
+	if velocity.y <= 0.5 and velocity.y > -1.0 and mode != Mode.AIR and mode != Mode.HOVER:
 		# Enough to find the floor that they are standing on.
 		velocity.y -= 0.5
 	move_and_slide()

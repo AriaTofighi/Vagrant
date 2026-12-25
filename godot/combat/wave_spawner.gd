@@ -22,6 +22,7 @@ class PendingSpawn:
 	var remaining := 0.0
 	var duration := 1.0
 	var active := false
+	var guarding := false
 	# A machine that is already here and is being moved.
 	var mover = null
 	var pillar: MeshInstance3D
@@ -180,9 +181,14 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 			# A swing can carry the player across a beacon after it opens.
 			# Give the machine another full warning elsewhere instead of
 			# materializing it within striking distance.
-			if players.any(func(walker: Walker) -> bool: return walker.health > 0 and walker.global_position.distance_squared_to(slot.position) < 100.0):
+			var too_close := false
+			for walker in players:
+				if walker.health > 0 and walker.global_position.distance_squared_to(slot.position) < 100.0:
+					too_close = true
+					break
+			if too_close:
 				if slot.mover == null:
-					_queue.push_front(slot.archetype)
+					_requeue(slot)
 				_hide_slot(slot)
 				continue
 			_materialize(slot, fx)
@@ -204,6 +210,9 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 
 	remaining = _queue.size() + pending_count() + maxi(0, live_enemies.size() - _prune_queue.size())
 
+func _requeue(slot: PendingSpawn) -> void:
+	_queue.push_front(slot.archetype)
+
 func _advance_beacons(dt: float) -> void:
 	for slot in _pending:
 		if not slot.active:
@@ -223,8 +232,19 @@ func _advance_beacons(dt: float) -> void:
 
 # Who the next machine lands near. In a group, everyone takes a turn.
 func _primary_player(players: Array[Walker]) -> Walker:
-	var up := players.filter(func(walker: Walker) -> bool: return is_instance_valid(walker) and walker.health > 0)
-	return null if up.is_empty() else up[_wave_drops % up.size()]
+	var count := 0
+	for walker in players:
+		if is_instance_valid(walker) and walker.health > 0:
+			count += 1
+	if count == 0:
+		return null
+	var pick := _wave_drops % count
+	for walker in players:
+		if is_instance_valid(walker) and walker.health > 0:
+			if pick == 0:
+				return walker
+			pick -= 1
+	return null
 
 func _free_slot() -> PendingSpawn:
 	for candidate in _pending:
@@ -336,6 +356,7 @@ func _materialize(slot: PendingSpawn, fx: Effects) -> void:
 
 func _hide_slot(slot: PendingSpawn) -> void:
 	slot.active = false
+	slot.guarding = false
 	slot.mover = null
 	slot.pillar.hide()
 	slot.ring.hide()

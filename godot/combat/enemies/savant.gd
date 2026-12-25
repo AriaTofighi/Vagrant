@@ -263,9 +263,6 @@ func _overload() -> bool:
 # The cards fan out before anything goes off, and close up again after. A copy
 # knows the attack only by its label.
 func _animate(dt: float) -> void:
-	# A copy is posed by the host.
-	if puppet:
-		return
 	_spread = lerpf(_spread, 1.0 if threat_urgent else 0.0, 1.0 - exp(-6.0 * dt))
 	_spin = wrapf(_spin + dt * (0.5 + 1.6 * _spread + (0.5 if enraged else 0.0)), 0.0, TAU)
 	var flat := 1.0 if threat_label == "ADDRESS" or threat_label == "OVERLOAD" else 0.35

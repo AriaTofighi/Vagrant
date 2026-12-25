@@ -37,10 +37,18 @@ var _drift_timer := 0.0
 var _rng := RandomNumberGenerator.new()
 var _ring_node := Node3D.new()
 var _prongs: Array[MeshInstance3D] = []
-var _prong_mat: StandardMaterial3D
+var _prong_glow := -1.0
 var _feelers: Array[Vector3] = []
 var _feeler_push := Vector3.ZERO
 var _feeler_cd := 0.0
+
+func _set_prong_glow(energy: float) -> void:
+	if is_equal_approx(energy, _prong_glow):
+		return
+	_prong_glow = energy
+	var mat := Kit.material(Kit.CORAL, energy)
+	for prong in _prongs:
+		prong.material_override = mat
 
 func _build() -> void:
 	base_hp = 240
@@ -62,8 +70,7 @@ func _build() -> void:
 	_core_parts.append(rig.core)
 
 	# Three glowing Coral emitter prongs spinning on the front face.
-	_prong_mat = Kit.material(Kit.CORAL, 1.6).duplicate() as StandardMaterial3D
-	_prongs = rig.copy_edges(3, shell, _prong_mat)
+	_prongs = rig.copy_edges(3, shell, Kit.material(Kit.CORAL, 1.6))
 	for i in 3:
 		var angle := TAU * float(i) / 3.0
 		_prongs[i].position = Vector3(cos(angle) * 1.15, sin(angle) * 1.15, -0.35)
@@ -73,11 +80,36 @@ func _build() -> void:
 			Vector3.UP, Vector3.DOWN]:
 		_feelers.append(dir)
 
+static var _spawn_probe: PhysicsShapeQueryParameters3D
+
+func _clear_spawn(point: Vector3) -> Vector3:
+	if not is_inside_tree():
+		return point
+	if not _spawn_probe:
+		var envelope := BoxShape3D.new()
+		envelope.size = Vector3(2.6, 2.6, 1.4)
+		_spawn_probe = PhysicsShapeQueryParameters3D.new()
+		_spawn_probe.shape = envelope
+		_spawn_probe.collision_mask = 1
+	var space := get_world_3d().direct_space_state
+	for step in 9:
+		for direction: Vector3 in [Vector3.ZERO, Vector3.BACK, Vector3.FORWARD, Vector3.LEFT, Vector3.RIGHT, Vector3.UP, Vector3.DOWN]:
+			var candidate := _clamp_envelope(point + direction * step * 0.5)
+			_spawn_probe.transform = Transform3D(Basis.IDENTITY, candidate)
+			if space.intersect_shape(_spawn_probe, 1).is_empty():
+				return candidate
+			if step == 0:
+				break
+	return point
+
+var _los_clear := false
+var _los_tick := -1
+
 func _reset_state() -> void:
 	_rng.seed = hash([home, entity_id, 277])
 	state = State.DRIFT
 	goal = _clamp_envelope(home)
-	position = goal
+	position = _clear_spawn(goal)
 	cooldown = _rng.randf_range(0.45, 0.95)
 	_pattern = 0
 	_shots_left = 0
@@ -87,17 +119,27 @@ func _reset_state() -> void:
 	_drift_timer = 0.0
 	_feeler_push = Vector3.ZERO
 	_feeler_cd = float(entity_id % 6) / 120.0
-	_prong_mat.emission_energy_multiplier = 1.6
+	_los_clear = false
+	_los_tick = -1
+	_set_prong_glow(1.6)
 	rotation = Vector3.ZERO
 
 func _stand_down() -> void:
 	state = State.DRIFT
 	cooldown = 1.0
 	_shots_left = 0
-	_prong_mat.emission_energy_multiplier = 1.6
+	_los_tick = -1
+	_set_prong_glow(1.6)
 
 func _on_defeated() -> void:
 	state = State.DRIFT
+
+func _check_los(victim: Walker, force := false) -> bool:
+	var frame := Engine.get_physics_frames()
+	if force or _los_tick < 0 or (frame + entity_id) % 5 == 0:
+		_los_clear = cover_line_clear(global_position, victim.chest())
+		_los_tick = frame
+	return _los_clear
 
 func think(dt: float, victim: Walker, fx: Effects) -> void:
 	cooldown = maxf(0.0, cooldown - dt)
@@ -117,12 +159,12 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 			_fly(dt, goal, CRUISE_SPEED * difficulty.move_scale)
 			if state == State.COOLDOWN and cooldown <= 0.0:
 				state = State.DRIFT
-			if state == State.DRIFT and cooldown <= 0.0 and cover_line_clear(global_position, victim.chest()):
+			if state == State.DRIFT and cooldown <= 0.0 and _check_los(victim) and _check_los(victim, true):
 				state = State.CHARGE
 				timer = maxf(CHARGE_TIME * difficulty.windup_scale, CHARGE_MIN)
 				threat_label = "VOLLEY"
 				threat_urgent = true
-				_prong_mat.emission_energy_multiplier = 3.4
+				_set_prong_glow(3.4)
 				if fx:
 					fx.audio.spatial("volley", global_position, -13, &"Enemies", 1.25)
 		State.CHARGE:
@@ -143,7 +185,7 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 				cooldown = COOLDOWN_TIME * difficulty.cooldown_scale * _rng.randf_range(0.85, 1.15)
 				threat_label = ""
 				threat_urgent = false
-				_prong_mat.emission_energy_multiplier = 1.6
+				_set_prong_glow(1.6)
 				_pick_goal(victim)
 
 	var spin_rate := 10.5 if state == State.CHARGE or state == State.FIRE else 2.0
@@ -260,3 +302,13 @@ func _clamp_envelope(point: Vector3) -> Vector3:
 	var floor_y := arena_bounds.position.y
 	point.y = clampf(point.y, floor_y + LOW_ALTITUDE, flight_ceiling(HIGH_ALTITUDE))
 	return point
+
+func animate_puppet(dt: float) -> void:
+	var spin_rate := 10.5 if threat_urgent else 2.0
+	_spin += dt * spin_rate
+	_ring_node.rotation.z = PI * 0.25 + sin(elapsed * 1.4) * 0.16
+	var r := 0.88 if threat_urgent else 1.15
+	for i in _prongs.size():
+		var angle := _spin + TAU * float(i) / 3.0
+		_prongs[i].position = Vector3(cos(angle) * r, sin(angle) * r, -0.35)
+	_set_prong_glow(3.4 if threat_urgent else 1.6)

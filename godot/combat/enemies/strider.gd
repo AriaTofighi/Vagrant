@@ -64,7 +64,6 @@ var _knee_bones: Array[int] = []
 var _ankle_bones: Array[int] = []
 var _lean_angle := 0.0
 var _arm_angle := 0.0
-var _edge_material: StandardMaterial3D
 var _edge_glow := -1.0
 
 func _build() -> void:
@@ -88,13 +87,12 @@ func _build() -> void:
 	_hip_bones = [_rig.bone("HipL"), _rig.bone("HipR")]
 	_knee_bones = [_rig.bone("KneeL"), _rig.bone("KneeR")]
 	_ankle_bones = [_rig.bone("AnkleL"), _rig.bone("AnkleR")]
-	if not _rig.edges.is_empty():
-		var base_mat := _rig.edges[0].mesh.surface_get_material(0) as StandardMaterial3D
-		_edge_material = (base_mat.duplicate() if base_mat else Kit.material(Kit.CORAL, 1.7).duplicate()) as StandardMaterial3D
-		for edge in _rig.edges:
-			edge.material_override = _edge_material
+	_rig.set_edge_energy(1.7)
 	_rod = Kit.rod(self, Kit.CORAL, 2.2)
 	_rod.top_level = true
+
+var _los_clear := false
+var _los_tick := -1
 
 func _reset_state() -> void:
 	_rng.seed = hash(home) ^ entity_id
@@ -113,6 +111,8 @@ func _reset_state() -> void:
 	rotation.y = 0.0
 	_lean_angle = 0.0
 	_arm_angle = 0.0
+	_los_clear = false
+	_los_tick = -1
 	stance(1.0)
 	_rod.hide()
 	_set_edges(1.7)
@@ -125,6 +125,7 @@ func _stand_down() -> void:
 	cooldown = 0.8
 	_lean_angle = 0.0
 	_arm_angle = 0.0
+	_los_tick = -1
 	_rod.hide()
 	stance(1.0)
 	_set_edges(1.7)
@@ -266,9 +267,16 @@ func _in_reach(victim: Walker, rise: float) -> bool:
 		return true
 	return hunts_air and not victim.is_on_floor() and rise > 0.0 and rise < air_rise
 
+func _check_los(victim: Walker, force := false) -> bool:
+	var frame := Engine.get_physics_frames()
+	if force or _los_tick < 0 or (frame + entity_id) % 5 == 0:
+		_los_clear = cover_line_clear(position + Vector3.UP * 1.6, victim.chest())
+		_los_tick = frame
+	return _los_clear
+
 func _windup(victim: Walker, distance: float, fx: Effects) -> bool:
 	airborne_lunge = victim.position.y - position.y >= LUNGE_RISE
-	if not cover_line_clear(position + Vector3.UP * 1.6, victim.chest()):
+	if not _check_los(victim) or not _check_los(victim, true):
 		return false
 	var direction := (victim.position - position).slide(Vector3.UP).normalized()
 	var run := _lunge_run(direction, clampf(distance + 5.0, 8.0, lunge_reach))
@@ -432,10 +440,10 @@ func _pose(stride: float, gait: float) -> void:
 		_rig.rotate_bone(_ankle_bones[side], Quaternion(Vector3.RIGHT, ankle_rot))
 
 func _set_edges(glow: float) -> void:
-	if not _edge_material or is_equal_approx(glow, _edge_glow):
+	if not _rig or is_equal_approx(glow, _edge_glow):
 		return
 	_edge_glow = glow
-	_edge_material.emission_energy_multiplier = glow
+	_rig.set_edge_energy(glow)
 
 func _rod_glow(glow: float) -> void:
 	_rod.material_override = Kit.material(Kit.CORAL, glow)
@@ -443,3 +451,46 @@ func _rod_glow(glow: float) -> void:
 func _audio(fx: Effects, id: String, db: float, pitch := 1.0) -> void:
 	if fx and fx.audio:
 		fx.audio.spatial(id, position, db, &"Enemies", pitch)
+
+func net_telegraph() -> PackedByteArray:
+	if not _rod or not _rod.visible:
+		return PackedByteArray()
+	var buf := StreamPeerBuffer.new()
+	buf.put_u8(int(lunge_locked))
+	buf.put_16(roundi(clampf(lunge_dir.x, -1.0, 1.0) * 30000.0))
+	buf.put_16(roundi(clampf(lunge_dir.y, -1.0, 1.0) * 30000.0))
+	buf.put_16(roundi(clampf(lunge_dir.z, -1.0, 1.0) * 30000.0))
+	buf.put_u16(clampi(roundi(lunge_dist * 100.0), 0, 65535))
+	return buf.data_array
+
+func apply_net_telegraph(data: PackedByteArray) -> void:
+	if data.size() < 9:
+		_rod.hide()
+		lunge_locked = false
+		return
+	var buf := StreamPeerBuffer.new()
+	buf.data_array = data
+	lunge_locked = buf.get_u8() != 0
+	var dir := Vector3(buf.get_16() / 30000.0, buf.get_16() / 30000.0, buf.get_16() / 30000.0)
+	if dir.length_squared() > 0.0001:
+		lunge_dir = dir.normalized()
+	lunge_dist = buf.get_u16() / 100.0
+	_rod_glow(3.2 if lunge_locked else 2.2)
+	var a := position + Vector3.UP * 0.14
+	Kit.span(_rod, a, a + lunge_dir * lunge_dist, 0.17 if lunge_locked else 0.14)
+
+func animate_puppet(dt: float) -> void:
+	var flat_speed := Vector2(velocity.x, velocity.z).length()
+	var winding := _rod and _rod.visible
+	var gait := clampf(flat_speed / CHASE_SPEED, 0.0, 1.0) if not winding else 0.0
+	_stride = fmod(_stride + flat_speed * dt / STRIDE_LENGTH * TAU, TAU)
+	var lean := -0.32 if winding else (-0.36 if threat_urgent and flat_speed > CHASE_SPEED * 1.3 else -0.14 * gait)
+	var arm := -1.1 if winding else (0.95 if threat_urgent and flat_speed > CHASE_SPEED * 1.3 else sin(_stride) * 0.28 * gait)
+	_lean_angle = move_toward(_lean_angle, lean, 6.0 * dt)
+	_arm_angle = move_toward(_arm_angle, arm, 10.0 * dt)
+	_rig.rotate_bone(_upper_bone, Quaternion(Vector3.RIGHT, _lean_angle))
+	for side in 2:
+		var offset := -_arm_angle if not winding and not threat_urgent and side == 1 else _arm_angle
+		_rig.rotate_bone(_arm_bones[side], Quaternion(Vector3.RIGHT, offset))
+	_pose(_stride, gait)
+	_set_edges(3.2 if winding and lunge_locked else (2.6 if threat_urgent else 1.7))

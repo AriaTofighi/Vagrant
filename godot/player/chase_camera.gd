@@ -94,7 +94,7 @@ func apply_recoil(shotgun: bool, strength := 1.0) -> void:
 	var rise := CARBINE_KICK * strength * (1.0 + 0.1 * mini(_burst_shots, 5))
 	_burst_shots += 1
 	# Spread the pitch change over a few physics ticks, before the next shot.
-	_pending_rise = minf(CARBINE_CAP * strength - recoil, _pending_rise + rise)
+	_pending_rise = maxf(0.0, minf(CARBINE_CAP * strength - recoil, _pending_rise + rise))
 
 func _recover_recoil(dt: float) -> void:
 	if _burst_shots == 0:
@@ -149,28 +149,29 @@ func update_fov(tune: Setup) -> void:
 	var horizontal := tune.fov + tune.speed_fov * _speed_blend + SHAKE_FOV * _shake * _shake * tune.shake
 	fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(horizontal) * 0.5) * 9.0 / 16.0))
 
+var _shape_query := PhysicsShapeQueryParameters3D.new()
+
 # Lower the camera only for a low passage. Look ahead on entry, then wait
 # for the full boom to clear the beam before lifting the camera again.
 func passage_height(body: Walker, arm: Vector3, dt: float) -> float:
 	if not body.low and _duck == 0.0:
 		return PIVOT_HEIGHT
 	var space := get_world_3d().direct_space_state
-	var query := PhysicsShapeQueryParameters3D.new()
-	query.shape = _probe
-	query.collision_mask = 1
+	_shape_query.shape = _probe
+	_shape_query.collision_mask = 1
 	var origin := body.global_position + Vector3.UP * 1.65
-	query.transform = Transform3D(Basis.IDENTITY, origin)
+	_shape_query.transform = Transform3D(Basis.IDENTITY, origin)
 	var blocked := body.low and not body.can_stand()
 	var lower := blocked
 	if not lower and body.low:
-		query.motion = body.velocity.slide(Vector3.UP) * .21
-		if query.motion.length_squared() > .001 and space.cast_motion(query)[0] < 1.0:
-			query.transform.origin.y = body.global_position.y + PASSAGE_HEIGHT
-			lower = space.cast_motion(query)[0] >= 1.0
+		_shape_query.motion = body.velocity.slide(Vector3.UP) * .21
+		if _shape_query.motion.length_squared() > .001 and space.cast_motion(_shape_query)[0] < 1.0:
+			_shape_query.transform.origin.y = body.global_position.y + PASSAGE_HEIGHT
+			lower = space.cast_motion(_shape_query)[0] >= 1.0
 	if not lower and _duck > 0.0:
-		query.transform.origin = origin
-		query.motion = arm.slide(Vector3.UP)
-		lower = space.cast_motion(query)[0] < 1.0
+		_shape_query.transform.origin = origin
+		_shape_query.motion = arm.slide(Vector3.UP)
+		lower = space.cast_motion(_shape_query)[0] < 1.0
 	_duck = move_toward(_duck, float(lower), dt * (6.5 if lower else 4.0))
 	if blocked:
 		_duck = 1.0
@@ -182,23 +183,22 @@ func fit_posture(body: Walker, tune: Setup, dt: float) -> void:
 	var arm := aim * Vector3(tune.shoulder, 0, tune.distance)
 	var height := minf(PIVOT_HEIGHT, passage_height(body, arm, dt))
 	_pivot = body.global_position + Vector3.UP * height
-	var query := PhysicsShapeQueryParameters3D.new()
-	query.shape = _probe
-	query.collision_mask = 1
+	_shape_query.shape = _probe
+	_shape_query.collision_mask = 1
 	# Keep the shoulder sweep's starting point out of low ceilings.
-	query.transform = Transform3D(Basis.IDENTITY, eye)
-	query.motion = _pivot - eye
+	_shape_query.transform = Transform3D(Basis.IDENTITY, eye)
+	_shape_query.motion = _pivot - eye
 	var space := get_world_3d().direct_space_state
-	_pivot = eye.lerp(_pivot, space.cast_motion(query)[0])
-	query.transform = Transform3D(Basis.IDENTITY, _pivot)
+	_pivot = eye.lerp(_pivot, space.cast_motion(_shape_query)[0])
+	_shape_query.transform = Transform3D(Basis.IDENTITY, _pivot)
 	# Slide the lens inward beside a wall before shortening the whole boom.
 	# Sweep the final arm as well, so a corner behind the player still blocks it.
-	query.motion = aim.x * tune.shoulder
-	var room := space.cast_motion(query)[0] if absf(tune.shoulder) > .001 else 1.0
+	_shape_query.motion = aim.x * tune.shoulder
+	var room := space.cast_motion(_shape_query)[0] if absf(tune.shoulder) > .001 else 1.0
 	_shoulder_room = minf(room, _shoulder_room + dt * 5.0)
 	var offset := tune.shoulder * _shoulder_room
-	query.motion = camera_arm(offset, tune.distance)
-	var clearance := tune.distance * space.cast_motion(query)[0]
+	_shape_query.motion = camera_arm(offset, tune.distance)
+	var clearance := tune.distance * space.cast_motion(_shape_query)[0]
 	if clearance <= _distance:
 		_distance = clearance
 	else:

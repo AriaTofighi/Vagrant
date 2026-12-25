@@ -110,10 +110,15 @@ func _act(dt: float, players: Array[Walker], machines: Array, fx: Effects) -> vo
 			fx.audio.play("boost", -21, &"Enemies", 0.5)
 		_beat_now = beat
 		_stage_now = stage
-	var bars := bars_at(move_at(beat, _stage_now), age)
+	var bars := _bars_into(move_at(beat, _stage_now), age, _bars_buf)
 	_show(bars, age)
-	for id: int in _rest.keys():
-		_rest[id] = _rest[id] - dt
+	if not _rest.is_empty():
+		for id: int in _rest.keys():
+			var left := _rest[id] - dt
+			if left <= 0.0:
+				_rest.erase(id)
+			else:
+				_rest[id] = left
 	for player in players:
 		if not is_instance_valid(player) or player.health <= 0 or _rest.get(player.entity_id, 0.0) > 0.0:
 			continue
@@ -132,7 +137,7 @@ func low_threat(player: Walker, soon: float) -> bool:
 	var beat := floori(_clock / BEAT)
 	for ahead: float in [0.0, soon * 0.5, soon]:
 		var at := player.position + player.velocity * ahead
-		for bar in bars_at(move_at(beat, _stage_now), _clock - beat * BEAT + ahead):
+		for bar in _bars_into(move_at(beat, _stage_now), _clock - beat * BEAT + ahead, _bars_buf):
 			var flat := Vector2(at.x, at.z)
 			var near := Geometry2D.get_closest_point_to_segment(flat, Vector2(bar.from.x, bar.from.z), Vector2(bar.to.x, bar.to.z))
 			if bar.live and near.distance_to(flat) < 1.2:
@@ -158,6 +163,46 @@ func move_at(beat: int, wave: int) -> int:
 		# Every other beat is the Agent's.
 		_: pattern = [first, OFF, second, OFF]
 	return pattern[(beat - 1) % pattern.size()]
+
+var _bar_pool: Array[Bar] = []
+var _bars_buf: Array[Bar] = []
+
+func _bars_into(move: int, age: float, out: Array[Bar]) -> Array[Bar]:
+	out.clear()
+	if move == OFF:
+		return out
+	if _bar_pool.is_empty():
+		for i in ARMS:
+			_bar_pool.append(Bar.new())
+	if move >= TURN:
+		var way := 1.0 if move == TURN + 1 else -1.0
+		if age >= CHARGE + ARM_RUN:
+			return out
+		for i in ARMS:
+			var angle := TAU * i / ARMS + posmod(variation, 4) * PI * 0.5
+			var rate := way * TAU / ARMS / ARM_RUN
+			var now := angle + rate * maxf(0.0, age - CHARGE)
+			_add_pooled(out, age, _arm(now), _arm(now + rate * 0.6))
+		return out
+	var travel := Basis(Vector3.UP, (move % 4) * PI * 0.5)
+	for late: float in ([0.0, DOUBLE_GAP] if move >= DOUBLE else [0.0]):
+		var since := age - late
+		if since < 0.0 or since >= CHARGE + RUN:
+			continue
+		for start: float in [-TRACK, 0.0]:
+			var along := start + SPEED * maxf(0.0, since - CHARGE)
+			_add_pooled(out, since, _line(travel, along), _line(travel, along + SPEED * 0.6))
+	return out
+
+func _add_pooled(bars: Array[Bar], since: float, now: PackedVector3Array, later: PackedVector3Array) -> void:
+	var bar := _bar_pool[bars.size()] if bars.size() < _bar_pool.size() else Bar.new()
+	bar.from = now[0]
+	bar.to = now[1]
+	bar.next_from = later[0]
+	bar.next_to = later[1]
+	bar.charge = clampf(since / CHARGE, 0.0, 1.0)
+	bar.live = since >= CHARGE
+	bars.append(bar)
 
 func bars_at(move: int, age: float) -> Array[Bar]:
 	var bars: Array[Bar] = []

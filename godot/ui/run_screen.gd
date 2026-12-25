@@ -270,7 +270,7 @@ func key(event: InputEventKey) -> void:
 		KEY_3, KEY_KP_3: _pick(2)
 		KEY_4, KEY_KP_4: _pick(3)
 		KEY_5, KEY_KP_5: _later()
-		KEY_LEFT, KEY_A: _select(wrapi(_selected - 1, 0, _cards.size()))
+		KEY_LEFT, KEY_A: _select(_cards.size() - 1 if _selected < 0 else wrapi(_selected - 1, 0, _cards.size()))
 		KEY_RIGHT, KEY_D: _select(wrapi(maxi(_selected, -1) + 1, 0, _cards.size()))
 		KEY_ENTER, KEY_KP_ENTER: _pick(_selected)
 
@@ -283,13 +283,16 @@ func pad(event: InputEvent) -> void:
 			if side and not _score_hints.is_empty():
 				_show_target(0 if side < 0 else 1)
 			if side and choosing and _guard <= 0.0:
-				_select(wrapi(_selected + side, 0, _cards.size()))
+				if _selected < 0:
+					_select(_cards.size() - 1 if side < 0 else 0)
+				else:
+					_select(wrapi(_selected + side, 0, _cards.size()))
 		return
 	if not event is InputEventJoypadButton or not event.pressed or _guard > 0.0 or _waiting:
 		return
 	match event.button_index:
-		JOY_BUTTON_DPAD_LEFT when choosing: _select(wrapi(_selected - 1, 0, _cards.size()))
-		JOY_BUTTON_DPAD_RIGHT when choosing: _select(wrapi(_selected + 1, 0, _cards.size()))
+		JOY_BUTTON_DPAD_LEFT when choosing: _select(_cards.size() - 1 if _selected < 0 else wrapi(_selected - 1, 0, _cards.size()))
+		JOY_BUTTON_DPAD_RIGHT when choosing: _select(wrapi(maxi(_selected, -1) + 1, 0, _cards.size()))
 		JOY_BUTTON_DPAD_LEFT when not _score_hints.is_empty(): _show_target(0)
 		JOY_BUTTON_DPAD_RIGHT when not _score_hints.is_empty(): _show_target(1)
 		JOY_BUTTON_DPAD_DOWN when not _score_hints.is_empty(): _show_target(-1)

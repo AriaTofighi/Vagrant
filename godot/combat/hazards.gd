@@ -155,7 +155,7 @@ func _ready() -> void:
 		beam.outer = Kit.rod(self, Kit.CORAL, 3.0)
 		beam.inner = Kit.rod(self, Kit.WHITE, 4.0)
 		beams.append(beam)
-	for i in range(12):
+	for i in range(20):
 		var fence := Fence.new()
 		for rail in 3:
 			fence.rails.append(Kit.rod(self, Kit.CORAL, 3.0))
@@ -176,7 +176,7 @@ func _ready() -> void:
 	tube.rings = 0
 	var faint := _glow()
 	faint.albedo_color.a = 0.32
-	for i in range(28):
+	for i in range(48):
 		var strike := Strike.new()
 		strike.edge = _instance(_marker_mesh, Kit.material(Kit.CORAL, 2.6))
 		strike.fill = _instance(disc, faint)

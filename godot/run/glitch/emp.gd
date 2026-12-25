@@ -10,6 +10,9 @@ const COPY_REACH := 0.75
 const WAVE_GAP := 0.025
 const AGENT_SLOW := 0.35
 
+class Cast:
+	var healed := 0.0
+
 class Wave:
 	var at := Vector3.ZERO
 	var share := 1.0
@@ -17,6 +20,7 @@ class Wave:
 	var radius := 0.0
 	var next := 0.0
 	var copied := false
+	var cast: Cast
 	var hit: Dictionary[Enemy, bool] = {}
 
 class Field:
@@ -26,18 +30,18 @@ class Field:
 	var left := 0.0
 	var next := 0.0
 	var copied := false
-	var caught: Dictionary[Enemy, bool] = {}
+	var caught_ids: Dictionary[int, bool] = {}
 
 class Echo:
 	var at := Vector3.INF
 	var share := 1.0
 	var left := 0.0
 	var copied := false
+	var cast: Cast
 
 var waves: Array[Wave] = []
 var fields: Array[Field] = []
 var echoes: Array[Echo] = []
-var _healed := 0.0
 
 func clear() -> void:
 	super()
@@ -48,19 +52,17 @@ func clear() -> void:
 func forget(enemy: Enemy) -> void:
 	for wave in waves:
 		wave.hit.erase(enemy)
-	for field in fields:
-		field.caught.erase(enemy)
 
 func reach() -> float:
 	return Classes.value("emp", "radius") * run.value("exploit_radius")
 
 func fire(at: Vector3, share: float, copied: bool) -> void:
 	var build = run.build
+	var cast := Cast.new()
 	if not copied:
 		share *= 1.0 + run.battery() * (build.percent("kinetic_battery", "damage_pct") if build.has("kinetic_battery") else 0.0)
-		_healed = 0.0
 		game.cam.shake(0.3)
-	_pulse(at, share, copied)
+	_pulse(at, share, copied, cast)
 	if build.has("residual_energy"):
 		run.add_pool(at, reach() * 0.7 * (COPY_REACH if copied else 1.0),
 			build.stat("residual_energy", "damage") * run.exploit_power() * share, build.stat("residual_energy", "duration"), TINT)
@@ -71,6 +73,7 @@ func fire(at: Vector3, share: float, copied: bool) -> void:
 		echo.share = share * build.evolved("Exploit", "damage_pct", 1) / 100.0
 		echo.left = build.evolved("Exploit", "delay", 1)
 		echo.copied = copied
+		echo.cast = cast
 		echoes.append(echo)
 	if build.tier("Exploit") > 1:
 		var field := Field.new()
@@ -81,11 +84,12 @@ func fire(at: Vector3, share: float, copied: bool) -> void:
 		field.copied = copied
 		fields.append(field)
 
-func _pulse(at: Vector3, share: float, copied: bool) -> void:
+func _pulse(at: Vector3, share: float, copied: bool, cast: Cast) -> void:
 	var wave := Wave.new()
 	wave.at = at
 	wave.share = share
 	wave.copied = copied
+	wave.cast = cast
 	wave.reach = reach() * (COPY_REACH if copied else 1.0)
 	waves.append(wave)
 	run.shock.wave(at, wave.reach, wave.reach / WAVE_SPEED + 0.12, TINT, 0.6 if copied else 1.0)
@@ -94,12 +98,14 @@ func _pulse(at: Vector3, share: float, copied: bool) -> void:
 
 func tick(dt: float) -> void:
 	super(dt)
-	for echo in echoes.duplicate():
+	for i in range(echoes.size() - 1, -1, -1):
+		var echo := echoes[i]
 		echo.left -= dt
 		if echo.left <= 0.0:
-			echoes.erase(echo)
-			_pulse(game.player.chest() if echo.at == Vector3.INF else echo.at, echo.share, echo.copied)
-	for wave in waves.duplicate():
+			echoes.remove_at(i)
+			_pulse(game.player.chest() if echo.at == Vector3.INF else echo.at, echo.share, echo.copied, echo.cast)
+	for i in range(waves.size() - 1, -1, -1):
+		var wave := waves[i]
 		wave.radius = minf(wave.reach, wave.radius + WAVE_SPEED * dt)
 		wave.next -= dt
 		if wave.next > 0.0 and wave.radius < wave.reach:
@@ -110,20 +116,21 @@ func tick(dt: float) -> void:
 				wave.hit[enemy] = true
 				_strike(enemy, wave)
 		if wave.radius >= wave.reach:
-			waves.erase(wave)
-	for field in fields.duplicate():
-		_run_field(field, dt)
+			waves.remove_at(i)
+	for i in range(fields.size() - 1, -1, -1):
+		_run_field(fields[i], dt, i)
 
 func _strike(enemy: Enemy, wave: Wave) -> void:
 	var build = run.build
 	enemy.slow(Classes.value("emp", "slow_pct") / 100.0, Classes.value("emp", "slow_time") * run.value("status"))
 	run.exploit_hit(enemy, Classes.value("emp", "damage") * wave.share, wave.at.direction_to(run.center(enemy)), wave.copied)
 	if build.has("energy_harvest") and not wave.copied:
-		var due := minf(build.stat("energy_harvest", "health"), build.stat("energy_harvest", "limit") - _healed)
-		_healed += due
-		run.heal(due)
+		var due := maxf(0.0, minf(build.stat("energy_harvest", "health"), build.stat("energy_harvest", "limit") - wave.cast.healed))
+		if due > 0.0:
+			wave.cast.healed += due
+			run.heal(due)
 
-func _run_field(field: Field, dt: float) -> void:
+func _run_field(field: Field, dt: float, idx := -1) -> void:
 	var build = run.build
 	field.left -= dt
 	field.next -= dt
@@ -131,7 +138,7 @@ func _run_field(field: Field, dt: float) -> void:
 		field.next += 0.3
 		run.shock.ring(field.at, field.reach, FIELD_TINT, true)
 	for enemy: Enemy in run.within(field.at, field.reach):
-		field.caught[enemy] = true
+		field.caught_ids[enemy.entity_id] = true
 		var offset: Vector3 = field.at - run.center(enemy)
 		if enemy.agent:
 			enemy.slow(AGENT_SLOW, 0.2)
@@ -139,10 +146,13 @@ func _run_field(field: Field, dt: float) -> void:
 			enemy.drag(offset, build.evolved("Exploit", "pull", 2) * (1.0 if enemy.is_fodder else 0.45))
 	if field.left > 0.0:
 		return
-	fields.erase(field)
+	if idx >= 0 and idx < fields.size() and fields[idx] == field:
+		fields.remove_at(idx)
+	else:
+		fields.erase(field)
 	if build.tier("Exploit") < 3:
 		return
-	var caught := mini(field.caught.size(), int(build.evolved("Exploit", "limit", 3)))
+	var caught := mini(field.caught_ids.size(), int(build.evolved("Exploit", "limit", 3)))
 	var amount: float = (build.evolved("Exploit", "damage", 3) + build.evolved("Exploit", "each", 3) * caught) * field.share
 	run.shock.wave(field.at, field.reach, 0.3, FIELD_TINT, 1.0)
 	game.fx.audio.spatial("burst", field.at, -4, &"Weapons", 0.6)

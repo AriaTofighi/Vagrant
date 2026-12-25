@@ -50,6 +50,7 @@ var _rng := RandomNumberGenerator.new()
 var _piece_mesh: MultiMesh
 var _hot_mesh: MultiMesh
 var _dirty := false
+var _active_pieces := 0
 
 func _ready() -> void:
 	_char.albedo_color = Color(Kit.INK, .62)
@@ -84,15 +85,18 @@ func _make_multimesh(mesh: Mesh, material: Material, use_colors: bool) -> MultiM
 # push is the direction and strength of the killing hit.
 func wreck(shell: Node3D, height: float, push: Vector3, grade: Grade) -> void:
 	var center := shell.global_position + Vector3.UP * height * 0.4
-	if grade == Grade.LIGHT:
+	if grade != Grade.AGENT:
 		_scatter(center, height, push, grade)
 		return
 	var husk := Husk.new()
 	husk.body = shell.duplicate(0) as Node3D
 	add_child(husk.body)
 	husk.body.global_transform = shell.global_transform
+	husk.body.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	for part: GeometryInstance3D in husk.body.find_children("*", "GeometryInstance3D", true, false):
 		part.material_overlay = _char
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		part.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	husk.center = center
 	husk.home = husk.body.position
 	husk.push = push
@@ -101,22 +105,24 @@ func wreck(shell: Node3D, height: float, push: Vector3, grade: Grade) -> void:
 	husk.life = HOLD[grade]
 	husk.wait = HANG if hang and grade == Grade.HEAVY else 0.0
 	husk.axis = Vector3.UP.cross(push).normalized() if push.slide(Vector3.UP).length() > 0.1 else Vector3.RIGHT
-	if grade == Grade.HEAVY:
-		husk.velocity = push * 0.75 + Vector3.UP * 7.5
 	_husks.append(husk)
 
 # Pieces with no body first, for machines that shut down with their Agent.
 func scatter(at: Vector3, height: float, push := Vector3.ZERO) -> void:
 	_scatter(at, height, push, Grade.LIGHT, false)
 
-func _scatter(at: Vector3, height: float, push: Vector3, grade: Grade, report := true) -> void:
-	var ground := at.y - 30.0
-	var hit := Kit.ray(get_world_3d().direct_space_state, at, at + Vector3.DOWN * 30.0, 1)
-	if not hit.is_empty():
-		ground = hit.position.y
+func _scatter(at: Vector3, height: float, push: Vector3, grade: Grade, report := true, known_ground := NAN) -> void:
+	var ground := known_ground
+	if is_nan(ground):
+		ground = at.y - 30.0
+		var hit := Kit.ray(get_world_3d().direct_space_state, at, at + Vector3.DOWN * 30.0, 1)
+		if not hit.is_empty():
+			ground = hit.position.y
 	for i in COUNTS[grade]:
 		var piece := _pieces[_cursor]
 		_cursor = (_cursor + 1) % _pieces.size()
+		if piece.life <= 0.0:
+			_active_pieces += 1
 		var spread := Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-.2, 1), _rng.randf_range(-1, 1))
 		piece.size = Vector3(_rng.randf_range(.10, .26), _rng.randf_range(.05, .13), _rng.randf_range(.14, .36)) * height * .55
 		piece.velocity = push * _rng.randf_range(.5, 1.25) + spread * (4.0 + height * 1.6) + Vector3.UP * 3.0
@@ -134,21 +140,31 @@ func _scatter(at: Vector3, height: float, push: Vector3, grade: Grade, report :=
 		broke.emit(grade, at)
 
 func tick(dt: float) -> void:
-	for piece in _pieces:
-		if piece.life <= 0.0:
-			continue
-		if piece.wait > 0.0:
-			piece.wait -= dt
-			continue
-		piece.life -= dt
-		piece.velocity.y -= GRAVITY * dt
-		var at := piece.position + piece.velocity * dt
-		if at.y < piece.ground + piece.size.y * .5 and piece.velocity.y < 0.0:
-			at.y = piece.ground + piece.size.y * .5
-			piece.velocity = Vector3(piece.velocity.x * .5, -piece.velocity.y * .32, piece.velocity.z * .5)
-			piece.spin *= .45
-		piece.rotation += piece.spin * dt
-		piece.position = at
+	if _active_pieces <= 0 and _husks.is_empty():
+		return
+	var alive := 0
+	if _active_pieces > 0:
+		for piece in _pieces:
+			if piece.life <= 0.0:
+				continue
+			if piece.wait > 0.0:
+				piece.wait -= dt
+				alive += 1
+				continue
+			piece.life -= dt
+			if piece.life <= 0.0:
+				continue
+			alive += 1
+			piece.velocity.y -= GRAVITY * dt
+			var at := piece.position + piece.velocity * dt
+			if at.y < piece.ground + piece.size.y * .5 and piece.velocity.y < 0.0:
+				at.y = piece.ground + piece.size.y * .5
+				piece.velocity = Vector3(piece.velocity.x * .5, -piece.velocity.y * .32, piece.velocity.z * .5)
+				piece.spin *= .45
+			piece.rotation += piece.spin * dt
+			piece.position = at
+		_active_pieces = alive
+		_dirty = true
 	for i in range(_husks.size() - 1, -1, -1):
 		var husk := _husks[i]
 		if husk.wait > 0.0:
@@ -169,7 +185,6 @@ func tick(dt: float) -> void:
 			_scatter(husk.center, husk.height, husk.push * .6, husk.grade)
 			husk.body.queue_free()
 			_husks.remove_at(i)
-	_dirty = true
 
 # Shudder and sink while small charges go off, faster towards the end.
 func _burn(husk: Husk, dt: float) -> void:
@@ -189,6 +204,7 @@ func active_count() -> int:
 func clear() -> void:
 	for piece in _pieces:
 		piece.life = 0.0
+	_active_pieces = 0
 	for husk in _husks:
 		husk.body.queue_free()
 	_husks.clear()

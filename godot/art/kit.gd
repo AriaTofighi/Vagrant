@@ -62,8 +62,12 @@ static func span(part: MeshInstance3D, a: Vector3, b: Vector3, width: float) -> 
 	var frame := Basis.looking_at(axis, up).scaled_local(Vector3(width, width, length))
 	part.global_transform = Transform3D(frame, (a + b) * 0.5)
 
-static func ray(space: PhysicsDirectSpaceState3D, a: Vector3, b: Vector3, mask: int) -> Dictionary:
-	var query := PhysicsRayQueryParameters3D.create(a, b, mask)
-	query.collide_with_areas = bool(mask & 4)
-	query.hit_from_inside = true
-	return space.intersect_ray(query)
+static var _ray_query := PhysicsRayQueryParameters3D.new()
+
+static func ray(space: PhysicsDirectSpaceState3D, a: Vector3, b: Vector3, mask: int, hit_from_inside := true) -> Dictionary:
+	_ray_query.from = a
+	_ray_query.to = b
+	_ray_query.collision_mask = mask
+	_ray_query.collide_with_areas = bool(mask & 4)
+	_ray_query.hit_from_inside = hit_from_inside
+	return space.intersect_ray(_ray_query)

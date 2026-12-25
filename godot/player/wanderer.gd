@@ -159,6 +159,7 @@ var gloves: Array[Node3D] = []
 var _helpers: Array[Array] = []
 var _rests: Dictionary[Node3D, Basis] = {}
 var stride := 0.0
+var remote := false
 var flash := MuzzleFlash.new()
 var boosters := Boosters.new()
 var _shot_age := 1.0
@@ -258,6 +259,8 @@ func _ready() -> void:
 	gun.add_child(flash)
 	flash.position = _handling[held].muzzle
 	for part: GeometryInstance3D in find_children("*", "GeometryInstance3D", true, false):
+		if flash.is_ancestor_of(part) or part == flash or boosters.is_ancestor_of(part) or part == boosters:
+			continue
 		_fade_parts.append(part)
 
 func _add_gun(source: PackedScene, title: String) -> Node3D:
@@ -302,8 +305,9 @@ func fade_near_camera(distance: float) -> void:
 	if fade == _camera_fade:
 		return
 	_camera_fade = fade
-	visible = fade < 1.0
+	var show_body := fade < 1.0
 	for part in _fade_parts:
+		part.visible = show_body
 		part.transparency = fade
 
 # Godot builds the see-through shaders the first time the suit is drawn faded,
@@ -406,6 +410,8 @@ func advance_mantle(body: Walker, dt: float, raised: float) -> void:
 		return
 	if body.mantling:
 		var target := body.mantle_target
+		if target == Vector3.ZERO and "peer" in body:
+			return
 		if not _climbing:
 			_climb_start = body.global_position
 			_step_over = 0.0
@@ -1071,7 +1077,7 @@ func fit_step(hip: Vector3, foot: Vector3, clearance: float, roll: Vector3, cont
 	# A different plane can support each boot at the lip of a ramp.
 	var at := global_transform * Vector3(foot.x, 0, foot.z)
 	var hit := {}
-	if clearance < 0.19 or _slide.weight > 0.0:
+	if not remote and (clearance < 0.19 or _slide.weight > 0.0):
 		hit = Kit.ray(get_world_3d().direct_space_state, at + Vector3.UP * .3, at - Vector3.UP * .35, 1)
 	if hit.is_empty() or hit.normal.y <= 0.7:
 		if gait > 0.0:

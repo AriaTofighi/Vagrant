@@ -41,12 +41,17 @@ var _last := ""
 var _everyone: Array[Walker] = []
 var _rng := RandomNumberGenerator.new()
 
+var _floor_y := 0.0
+var _floor_pos := Vector2.ZERO
+var _floor_tick := -1
+
 func _reset_state() -> void:
 	_rng.seed = hash([entity_id, home])
 	phase = 1
 	turning = 0.0
 	acts.clear()
 	_last = ""
+	_floor_tick = -1
 	_end_act()
 	_rest = 1.5
 	facing = Vector3.BACK
@@ -160,7 +165,7 @@ func _end_act() -> void:
 # --- For the attacks -----------------------------------------------------
 
 func floor_under(at: Vector3) -> Vector3:
-	var under := Kit.ray(get_world_3d().direct_space_state, at + Vector3.UP * 0.6, at + Vector3.DOWN * 60.0, 1)
+	var under := Kit.ray(get_world_3d().direct_space_state, at + Vector3.UP * 0.6, at + Vector3.DOWN * 60.0, 1, false)
 	return under.position if not under.is_empty() else Vector3(at.x, arena_bounds.position.y, at.z)
 
 # Where someone will be, if they carry on as they are.
@@ -189,7 +194,23 @@ func _move(dt: float, victim: Walker) -> void:
 		goal = -offset.normalized() * pace * 0.6
 	velocity = velocity.slide(Vector3.UP).move_toward(goal, 14.0 * dt)
 	var next := inside_arena((position + velocity * dt).slide(Vector3.UP).limit_length(roam), 6.0)
-	next.y = move_toward(position.y, floor_under(Vector3(next.x, position.y - float_height + 2.0, next.z)).y + float_height, 13.0 * dt)
+	var flat_next := Vector2(next.x, next.z)
+	var frame := Engine.get_physics_frames()
+	if _floor_tick < 0 or frame % 4 == 0 or flat_next.distance_squared_to(_floor_pos) > 0.25:
+		_floor_y = floor_under(Vector3(next.x, position.y - float_height + 2.0, next.z)).y
+		_floor_pos = flat_next
+		_floor_tick = frame
+	next.y = move_toward(position.y, _floor_y + float_height, 13.0 * dt)
+	if next.y - float_height < 2.0:
+		var flat := next.slide(Vector3.UP)
+		for obstacle in obstacles:
+			if obstacle.has_point(flat):
+				var delta := flat - obstacle.get_center()
+				var clearance := obstacle.size * 0.5 - delta.abs()
+				var axis := Vector3.AXIS_X if clearance.x < clearance.z else Vector3.AXIS_Z
+				flat[axis] += (clearance[axis] + 0.1) * (1.0 if delta[axis] >= 0.0 else -1.0)
+		next.x = flat.x
+		next.z = flat.z
 	position = next
 
 # --- What an Agent overrides ---------------------------------------------

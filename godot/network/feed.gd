@@ -1,161 +1,204 @@
 extends RefCounted
 
-# Carries a machine's pose from the host to everyone else. Both sides list its
-# moving parts in the same order, so an entry is an index and a transform.
-# Telegraphs are parts too, so every warning a machine gives comes across
-# without the machine having to know about the network.
+# Carries a machine's root transform and optional telegraph state from the host
+# to guests. Guests run lightweight procedural animation locally from velocity,
+# shell scale, threat flags, and any synced telegraph payload.
 const Enemy = preload("res://combat/enemy.gd")
 const INTERVAL := 0.05
-const SHIFT := 0.004
+const SHIFT := 0.005
 const TURN := 0.008
-# Anything farther than this from its parent needs full precision.
-const FAR := 12.0
+# Coordinates beyond this use full floats instead of 1/200 m int16.
+const FAR := 160.0
 # A longer step than this is a jump, not a movement.
 const JUMP := 9.0
-enum Flag { SHOWN = 1, SCALED = 2, FAR = 4 }
+enum Flag { MOVED = 1, TELEGRAPH = 2, FAR = 4, FULL_ROT = 8, SCALE_Y = 16 }
 
 var enemy: Enemy
-var parts: Array[Node3D] = []
-var rigs: Array[Skeleton3D] = []
-# Host: what was last sent. Guest: what was last received.
-var _known: Array[Transform3D] = []
-var _shown: Array[bool] = []
-var _from: Array[Transform3D] = []
-var _moving: Dictionary[int, bool] = {}
+var _last_pos := Vector3.INF
+var _last_rot := Vector3.ZERO
+var _last_scale_y := 1.0
+var _last_telegraph := PackedByteArray()
+var _from_pos := Vector3.ZERO
+var _to_pos := Vector3.ZERO
+var _from_rot := Vector3.ZERO
+var _to_rot := Vector3.ZERO
+var _from_scale_y := 1.0
+var _to_scale_y := 1.0
+var _moving := false
 var _time := INTERVAL
+var _initialized := false
 
 func _init(machine: Enemy) -> void:
 	enemy = machine
-	parts.append(enemy)
-	for part: Node3D in enemy.find_children("*", "Node3D", true, false):
-		if part is Skeleton3D:
-			rigs.append(part)
-		elif not part is BoneAttachment3D:
-			parts.append(part)
-	for i in count():
-		_known.append(_pose(i))
-		_shown.append(_visible(i))
-	_from = _known.duplicate()
+	_last_pos = machine.position
+	_last_rot = machine.rotation
+	_last_scale_y = machine.shell.scale.y
+	_from_pos = _last_pos
+	_to_pos = _last_pos
+	_from_rot = _last_rot
+	_to_rot = _last_rot
+	_from_scale_y = _last_scale_y
+	_to_scale_y = _last_scale_y
 
 func count() -> int:
-	var total := parts.size()
-	for rig in rigs:
-		total += rig.get_bone_count()
-	return total
+	return 1 + int(not _last_telegraph.is_empty())
 
-func _pose(i: int) -> Transform3D:
-	if i < parts.size():
-		return parts[i].transform
-	i -= parts.size()
-	for rig in rigs:
-		if i < rig.get_bone_count():
-			return rig.get_bone_pose(i)
-		i -= rig.get_bone_count()
-	return Transform3D.IDENTITY
-
-func _set_pose(i: int, to: Transform3D) -> void:
-	if i < parts.size():
-		parts[i].transform = to
+func write(out: StreamPeerBuffer, id: int, force := false) -> void:
+	var pos := enemy.position
+	var rot := enemy.rotation
+	var sy := enemy.shell.scale.y
+	var tele := enemy.net_telegraph()
+	var moved := force or not _initialized \
+		or pos.distance_squared_to(_last_pos) > SHIFT * SHIFT \
+		or absf(angle_difference(_last_rot.y, rot.y)) > TURN \
+		or absf(angle_difference(_last_rot.x, rot.x)) > TURN \
+		or absf(angle_difference(_last_rot.z, rot.z)) > TURN \
+		or absf(sy - _last_scale_y) > 0.005
+	var tele_changed := tele != _last_telegraph or force
+	if not moved and not tele_changed:
 		return
-	i -= parts.size()
-	for rig in rigs:
-		if i < rig.get_bone_count():
-			rig.set_bone_pose(i, to)
-			return
-		i -= rig.get_bone_count()
-
-func _visible(i: int) -> bool:
-	return i >= parts.size() or parts[i].visible
-
-static func _differs(a: Transform3D, b: Transform3D) -> bool:
-	return a.origin.distance_squared_to(b.origin) > SHIFT * SHIFT or a.basis.x.distance_squared_to(b.basis.x) > TURN * TURN \
-		or a.basis.y.distance_squared_to(b.basis.y) > TURN * TURN or a.basis.z.distance_squared_to(b.basis.z) > TURN * TURN
-
-# Write every part that moved since the last call. all repeats the rest too.
-func write(out: StreamPeerBuffer, id: int, all := false) -> void:
-	var changed: Array[int] = []
-	for i in _known.size():
-		var shown := _visible(i)
-		# A hidden part does not matter until it shows again.
-		if all or shown != _shown[i] or (shown and _differs(_pose(i), _known[i])):
-			changed.append(i)
-	if changed.is_empty():
-		return
-	out.put_u32(id)
-	out.put_u16(changed.size())
-	for i in changed:
-		var pose := _pose(i)
-		_known[i] = pose
-		_shown[i] = _visible(i)
-		var flat := absf(pose.basis.determinant()) < 1e-8
-		var size := Vector3.ONE if flat else pose.basis.get_scale()
-		var turn := Quaternion.IDENTITY if flat else pose.basis.get_rotation_quaternion()
-		var flags := int(_shown[i] and not flat) * Flag.SHOWN
-		if not size.is_equal_approx(Vector3.ONE):
-			flags |= Flag.SCALED
-		if pose.origin.length_squared() > FAR * FAR:
+	var flags := 0
+	if moved:
+		flags |= Flag.MOVED
+		if absf(pos.x) > FAR or absf(pos.y) > FAR or absf(pos.z) > FAR:
 			flags |= Flag.FAR
-		out.put_u16(i)
-		out.put_u8(flags)
-		for axis in 3:
-			if flags & Flag.FAR:
-				out.put_float(pose.origin[axis])
-			else:
-				out.put_16(roundi(pose.origin[axis] * 2500.0))
-		for part: float in [turn.x, turn.y, turn.z, turn.w]:
-			out.put_16(roundi(part * 32000.0))
-		if flags & Flag.SCALED:
-			for axis in 3:
-				out.put_float(size[axis])
+		if absf(rot.x) > 0.004 or absf(rot.z) > 0.004:
+			flags |= Flag.FULL_ROT
+		if absf(sy - 1.0) > 0.005:
+			flags |= Flag.SCALE_Y
+	if tele_changed:
+		flags |= Flag.TELEGRAPH
+	out.put_u32(id)
+	out.put_u8(flags)
+	if flags & Flag.MOVED:
+		_last_pos = pos
+		_last_rot = rot
+		_last_scale_y = sy
+		_initialized = true
+		if flags & Flag.FAR:
+			out.put_float(pos.x)
+			out.put_float(pos.y)
+			out.put_float(pos.z)
+		else:
+			out.put_16(roundi(pos.x * 200.0))
+			out.put_16(roundi(pos.y * 200.0))
+			out.put_16(roundi(pos.z * 200.0))
+		if flags & Flag.FULL_ROT:
+			out.put_16(roundi(wrapf(rot.x, -PI, PI) * 10000.0))
+			out.put_16(roundi(wrapf(rot.y, -PI, PI) * 10000.0))
+			out.put_16(roundi(wrapf(rot.z, -PI, PI) * 10000.0))
+		else:
+			out.put_16(roundi(wrapf(rot.y, -PI, PI) * 10000.0))
+		if flags & Flag.SCALE_Y:
+			out.put_16(roundi(clampf(sy, 0.1, 3.0) * 10000.0))
+	if flags & Flag.TELEGRAPH:
+		_last_telegraph = tele
+		out.put_u8(mini(tele.size(), 255))
+		if not tele.is_empty():
+			out.put_data(tele.slice(0, 255) if tele.size() > 255 else tele)
 
-# Read one machine's entries. apply is false for a machine that is not here.
-static func read(from: StreamPeerBuffer, feed) -> void:
-	var amount := from.get_u16()
+static func read(from: StreamPeerBuffer, feed) -> bool:
+	if from.get_available_bytes() < 1:
+		return false
+	var flags := from.get_u8()
+	var has_moved := (flags & Flag.MOVED) != 0
+	var pos := Vector3.ZERO
+	var rot := Vector3.ZERO
+	var sy := 1.0
+	if has_moved:
+		var need_pos := 12 if (flags & Flag.FAR) else 6
+		var need_rot := 6 if (flags & Flag.FULL_ROT) else 2
+		var need_sy := 2 if (flags & Flag.SCALE_Y) else 0
+		if from.get_available_bytes() < need_pos + need_rot + need_sy:
+			return false
+		if flags & Flag.FAR:
+			pos = Vector3(from.get_float(), from.get_float(), from.get_float())
+		else:
+			pos = Vector3(from.get_16() / 200.0, from.get_16() / 200.0, from.get_16() / 200.0)
+		if flags & Flag.FULL_ROT:
+			rot = Vector3(from.get_16() / 10000.0, from.get_16() / 10000.0, from.get_16() / 10000.0)
+		else:
+			rot = Vector3(0.0, from.get_16() / 10000.0, 0.0)
+		if flags & Flag.SCALE_Y:
+			sy = from.get_16() / 10000.0
+	var has_tele := (flags & Flag.TELEGRAPH) != 0
+	var tele := PackedByteArray()
+	if has_tele:
+		if from.get_available_bytes() < 1:
+			return false
+		var tlen := from.get_u8()
+		if tlen > 0:
+			if from.get_available_bytes() < tlen:
+				return false
+			var res := from.get_data(tlen)
+			if res[0] == OK:
+				tele = res[1]
 	if feed:
-		feed._begin()
-	for entry in amount:
-		var i := from.get_u16()
-		var flags := from.get_u8()
-		var at := Vector3.ZERO
-		for axis in 3:
-			at[axis] = from.get_float() if flags & Flag.FAR else from.get_16() / 2500.0
-		var turn := Quaternion(from.get_16() / 32000.0, from.get_16() / 32000.0, from.get_16() / 32000.0, from.get_16() / 32000.0)
-		var size := Vector3.ONE
-		if flags & Flag.SCALED:
-			for axis in 3:
-				size[axis] = from.get_float()
-		if feed and i < feed._known.size() and turn.length_squared() > 0.5:
-			feed._take(i, Transform3D(Basis(turn.normalized()).scaled_local(size), at), flags & Flag.SHOWN != 0)
+		if has_moved:
+			feed._take_pose(pos, rot, sy)
+		if has_tele:
+			feed._last_telegraph = tele
+			feed.enemy.apply_net_telegraph(tele)
+	return true
 
-func _begin() -> void:
-	# Finish the last step first, so nothing is left halfway.
-	_time = INTERVAL
-	advance(0.0)
+func _take_pose(pos: Vector3, rot: Vector3, sy: float) -> void:
+	if not pos.is_finite() or not rot.is_finite():
+		return
+	if _moving:
+		_time = INTERVAL
+		_apply_lerp(1.0)
+	_last_pos = pos
+	_last_rot = rot
+	_last_scale_y = sy
+	if not _initialized or enemy.position.distance_squared_to(pos) > JUMP * JUMP:
+		_initialized = true
+		_from_pos = pos
+		_to_pos = pos
+		_from_rot = rot
+		_to_rot = rot
+		_from_scale_y = sy
+		_to_scale_y = sy
+		_moving = false
+		_time = INTERVAL
+		enemy.position = pos
+		enemy.rotation = rot
+		if not enemy.agent:
+			enemy.shell.scale.y = sy
+		enemy.reset_physics_interpolation()
+		return
+	_from_pos = enemy.position
+	_to_pos = pos
+	_from_rot = enemy.rotation
+	_to_rot = rot
+	_from_scale_y = enemy.shell.scale.y
+	_to_scale_y = sy
 	_time = 0.0
+	_moving = true
 
-func _take(i: int, to: Transform3D, shown: bool) -> void:
-	var fresh := shown and not _visible(i)
-	if i > 0 and i < parts.size():
-		parts[i].visible = shown
-	_known[i] = to
-	_from[i] = _pose(i)
-	if fresh or _from[i].origin.distance_to(to.origin) > JUMP:
-		_from[i] = to
-		_set_pose(i, to)
-		if i == 0:
-			enemy.reset_physics_interpolation()
+func _apply_lerp(t: float) -> void:
+	if t >= 1.0:
+		enemy.position = _to_pos
+		enemy.rotation = _to_rot
+		if not enemy.agent:
+			enemy.shell.scale.y = _to_scale_y
 	else:
-		_moving[i] = true
+		enemy.position = _from_pos.lerp(_to_pos, t)
+		enemy.rotation = Vector3(
+			lerp_angle(_from_rot.x, _to_rot.x, t),
+			lerp_angle(_from_rot.y, _to_rot.y, t),
+			lerp_angle(_from_rot.z, _to_rot.z, t)
+		)
+		if not enemy.agent:
+			enemy.shell.scale.y = lerpf(_from_scale_y, _to_scale_y, t)
 
 func advance(dt: float) -> void:
-	if _moving.is_empty():
+	if _moving:
+		_time += dt
+		var t := clampf(_time / INTERVAL, 0.0, 1.0)
+		_apply_lerp(t)
+		enemy.velocity = (_to_pos - _from_pos) / INTERVAL
+		if t >= 1.0:
+			_moving = false
+	else:
 		enemy.velocity = Vector3.ZERO
-		return
-	_time += dt
-	var t := clampf(_time / INTERVAL, 0.0, 1.0)
-	if _moving.has(0):
-		enemy.velocity = (_known[0].origin - _from[0].origin) / INTERVAL
-	for i in _moving:
-		_set_pose(i, _known[i] if t >= 1.0 else _from[i].interpolate_with(_known[i], t))
-	if t >= 1.0:
-		_moving.clear()
+	enemy.animate_puppet(dt)

@@ -38,7 +38,7 @@ var _scuttle := 0.0
 var _rng := RandomNumberGenerator.new()
 var _legs: Array[int] = []
 var _mandibles: Array[MeshInstance3D] = []
-var _mandible_mat: StandardMaterial3D
+var _mandible_glow := -1.0
 
 func _build() -> void:
 	base_hp = 70
@@ -61,12 +61,14 @@ func _build() -> void:
 		_legs.append(_rig.bone(leg))
 
 	# Two Coral front mandibles that flare during pounce windup.
-	_mandible_mat = Kit.material(Kit.CORAL, 1.4).duplicate() as StandardMaterial3D
-	_mandibles = _rig.copy_edges(2, shell, _mandible_mat)
+	_mandibles = _rig.copy_edges(2, shell, Kit.material(Kit.CORAL, 1.4))
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		_mandibles[i].position = Vector3(side * 0.30, 0.42, -0.88)
 		_mandibles[i].rotation.y = side * 0.26
+
+var _los_clear := false
+var _los_tick := -1
 
 func _reset_state() -> void:
 	_rng.seed = hash([home, entity_id, 131])
@@ -78,6 +80,8 @@ func _reset_state() -> void:
 	facing = Vector3.FORWARD
 	rotation = Vector3.ZERO
 	_tagged = false
+	_los_clear = false
+	_los_tick = -1
 	_set_mandible_glow(1.4, 0.26)
 	shell.scale = Vector3.ONE
 	leaping = false
@@ -86,6 +90,7 @@ func _stand_down() -> void:
 	state = State.SWARM
 	cooldown = 0.5
 	_tagged = false
+	_los_tick = -1
 	_set_mandible_glow(1.4, 0.26)
 	shell.scale = Vector3.ONE
 
@@ -108,6 +113,19 @@ func _can_leap(victim: Walker, rise: float) -> bool:
 		return false
 	return _leap_velocity(victim).slide(Vector3.UP).length() < LEAP_SPEED
 
+var _players: Array[Walker] = []
+
+func tick(dt: float, players: Array[Walker], fx: Effects, peaceful: bool) -> void:
+	_players = players
+	super(dt, players, fx, peaceful)
+
+func _check_los(victim: Walker, force := false) -> bool:
+	var frame := Engine.get_physics_frames()
+	if force or _los_tick < 0 or (frame + entity_id) % 5 == 0:
+		_los_clear = cover_line_clear(position + Vector3.UP * 0.7, victim.chest())
+		_los_tick = frame
+	return _los_clear
+
 func think(dt: float, victim: Walker, fx: Effects) -> void:
 	cooldown = maxf(0.0, cooldown - dt)
 	var flat := (victim.position - position).slide(Vector3.UP)
@@ -123,7 +141,7 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 			var retreat := clampf(victim.velocity.dot(flat.normalized()), 0.0, _run_speed())
 			var reach := POUNCE_RANGE - minf(3.0, retreat * 0.20)
 			if cooldown <= 0.0 and is_on_floor() and (leap or (distance < reach and absf(rise) < POUNCE_RISE)) \
-					and cover_line_clear(position + Vector3.UP * 0.7, victim.chest()):
+					and _check_los(victim) and _check_los(victim, true):
 				state = State.WINDUP
 				leaping = leap
 				_run_up = 0.0 if leap else retreat
@@ -206,6 +224,9 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 	if not is_equal_approx(kept.z, position.z):
 		position.z = kept.z
 		velocity.z = 0.0
+	if position.y < arena_bounds.position.y - 9.0:
+		position = home
+		stand_down()
 
 	if not facing.is_zero_approx():
 		var target_yaw := atan2(-facing.x, -facing.z)
@@ -213,18 +234,34 @@ func think(dt: float, victim: Walker, fx: Effects) -> void:
 	_animate(dt, speed if state == State.SWARM else 0.0)
 
 func _check_hit(victim: Walker) -> void:
-	if _tagged or not victim or victim.health <= 0:
+	if _tagged:
 		return
-	var offset := victim.chest() - (position + Vector3.UP * 0.65)
-	var flat := Vector2(offset.x, offset.z).length()
 	var reach := LEAP_HIT if leaping else HIT_RADIUS
-	if flat <= reach and absf(offset.y) <= maxf(HIT_HEIGHT, reach):
-		_tagged = true
-		incoming.emit(victim, scaled_damage(POUNCE_DAMAGE))
+	var hit_height := maxf(HIT_HEIGHT, reach)
+	var center := position + Vector3.UP * 0.65
+	if _players.is_empty():
+		if not victim or victim.health <= 0:
+			return
+		var offset := victim.chest() - center
+		if Vector2(offset.x, offset.z).length() <= reach and absf(offset.y) <= hit_height:
+			_tagged = true
+			incoming.emit(victim, scaled_damage(POUNCE_DAMAGE))
+		return
+	for candidate in _players:
+		if not is_instance_valid(candidate) or candidate.health <= 0:
+			continue
+		var offset := candidate.chest() - center
+		if Vector2(offset.x, offset.z).length() <= reach and absf(offset.y) <= hit_height:
+			_tagged = true
+			incoming.emit(candidate, scaled_damage(POUNCE_DAMAGE))
+			return
 
 func _set_mandible_glow(energy: float, angle: float) -> void:
-	if _mandible_mat:
-		_mandible_mat.emission_energy_multiplier = energy
+	if not is_equal_approx(energy, _mandible_glow):
+		_mandible_glow = energy
+		var mat := Kit.material(Kit.CORAL, energy)
+		for mandible in _mandibles:
+			mandible.material_override = mat
 	for i in _mandibles.size():
 		var side := -1.0 if i == 0 else 1.0
 		_mandibles[i].rotation.y = side * angle
@@ -237,3 +274,7 @@ func _animate(dt: float, speed: float) -> void:
 		var side := -1.0 if i < 2 else 1.0
 		_rig.rotate_bone(_legs[i], Quaternion.from_euler(Vector3(0,
 			sin(phase) * (0.42 if speed > 0.5 else 0.08), side * maxf(0.0, cos(phase)) * (0.30 if speed > 0.5 else 0.0))))
+
+func animate_puppet(dt: float) -> void:
+	_animate(dt, Vector2(velocity.x, velocity.z).length())
+	_set_mandible_glow(3.2 if threat_urgent else 1.4, 0.62 if threat_urgent else 0.26)

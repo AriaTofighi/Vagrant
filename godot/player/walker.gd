@@ -650,6 +650,8 @@ func step(cmd: Command, motion: Motion, dt: float) -> void:
 		elif not wall.is_zero_approx() and motion.wall_push > 0.0:
 			wall_jump(wall, wish, motion)
 			jump_number = Jump.WALL
+			dash_time = 0.0
+			dash_climb = 0.0
 			restore_dash()
 			climb_left = motion.climb_time
 			_jumps_left = 1 + extra_jumps
@@ -792,7 +794,7 @@ func step(cmd: Command, motion: Motion, dt: float) -> void:
 	var downward := -approach.y
 	move_and_slide()
 	if grounded and not is_on_floor():
-		if not hovering:
+		if not hovering and mode != Mode.DASH:
 			mode = Mode.AIR
 		_mantle_ready = true
 		if can_stand():

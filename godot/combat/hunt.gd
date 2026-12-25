@@ -134,6 +134,8 @@ var _stranded_check := 0.0
 var _links: Array[MeshInstance3D] = []
 var _lamp := SpotLight3D.new()
 var _shaft: MeshInstance3D
+var _machines_buf: Array[Enemy] = []
+var _me_array: Array[Walker] = []
 
 func _ready() -> void:
 	super()
@@ -166,7 +168,7 @@ func _ready() -> void:
 	_shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_shaft.hide()
 	add_child(_shaft)
-	for i in 10:
+	for i in 12:
 		_links.append(Kit.rod(self, Kit.CYAN, 2.6))
 
 func start(overview_seconds := 0.0) -> void:
@@ -194,6 +196,7 @@ func stop() -> void:
 	_due.clear()
 	_rest = 0.0
 	_guards_due = 0
+	_guard_queue.clear()
 	idle = 0.0
 	bolts_haste = 1.0
 	_hide_links()
@@ -327,7 +330,8 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 	_rescue_stranded(dt, players, fx)
 	if districts is Rules:
 		districts.everyone = players
-	districts.tick(dt, _mine(players), live_enemies.duplicate(), fx)
+	_machines_buf.assign(live_enemies)
+	districts.tick(dt, _mine(players), _machines_buf, fx)
 	_hear_agents()
 	_draw_links()
 	if not me:
@@ -337,9 +341,19 @@ func tick(dt: float, players: Array[Walker], fx: Effects, yaw := 0.0) -> void:
 	else:
 		_expose(false)
 	# In a group, anyone in the light speeds them up.
-	bolts_haste = SPOTTED_HASTE if players.any(func(each: Walker) -> bool: return each.spotted > 0.0) else 1.0
+	var any_spotted := false
+	for each in players:
+		if each.spotted > 0.0:
+			any_spotted = true
+			break
+	bolts_haste = SPOTTED_HASTE if any_spotted else 1.0
 	for cache in districts.caches:
-		if players.any(func(each: Walker) -> bool: return each.health > 0 and cache.reached(each)):
+		var opened_now := false
+		for each in players:
+			if each.health > 0 and cache.reached(each):
+				opened_now = true
+				break
+		if opened_now:
 			cache.open()
 			if cache.kind == Cache.Kind.UPGRADE:
 				# Two larger machines answer the noise.
@@ -390,16 +404,26 @@ func _send_agent(walker: Walker, fx: Effects) -> void:
 	if fx:
 		fx.audio.spatial("lock", agent.position, 0, &"Enemies", 0.45)
 
+var _guard_queue: Array[String] = []
+
 func _run_agent(dt: float, players: Array[Walker], fx: Effects, yaw: float) -> void:
 	if agents.is_empty():
 		return
 	var agent := agents[0]
-	if _guards_due > 0 and _queue.is_empty() and pending_count() == 0:
-		_call_group(GUARDS[_index()] + "S".repeat(party - 1), yaw, players)
+	if _guards_due > 0 and _queue.is_empty() and _guard_queue.is_empty() and pending_count() == 0:
+		var letters := GUARDS[_index()] + "S".repeat(party - 1)
+		_guard_queue.clear()
+		for letter in letters:
+			_guard_queue.append(LETTERS[letter])
+		_call_group(letters, yaw, players)
 	# The last Agent looks after itself.
 	if agent.warded and agent.calls_guards:
 		_guard_age += dt
-		var guards := live_enemies.any(func(each: Enemy) -> bool: return is_instance_valid(each) and each.guarding and each.hp > 0)
+		var guards := false
+		for each in live_enemies:
+			if is_instance_valid(each) and each.guarding and each.hp > 0:
+				guards = true
+				break
 		if (_guards_due <= 0 and not guards) or _guard_age > GUARD_PATIENCE:
 			_open_agent(agent, fx)
 		return
@@ -416,6 +440,7 @@ func _call_guards(agent: Enemy) -> void:
 	_guards_due = GUARDS[_index()].length() + party - 1
 	_guard_age = 0.0
 	_queue.clear()
+	_guard_queue.clear()
 	agent.warded = true
 
 # The last guard fell. The Agent is open for a moment.
@@ -479,6 +504,25 @@ func _near_level(from: Vector3) -> Vector3:
 			best = at
 	return best
 
+var _opening_guard := false
+
+func _open_beacon(archetype: String, player: Walker, fx: Effects, yaw: float) -> bool:
+	_opening_guard = not _guard_queue.is_empty() and _guard_queue[0] == archetype
+	var opened := super(archetype, player, fx, yaw)
+	if opened and _opening_guard:
+		_guard_queue.pop_front()
+	_opening_guard = false
+	return opened
+
+func _place_beacon(slot: PendingSpawn, archetype: String, pos: Vector3, seconds: float) -> void:
+	super(slot, archetype, pos, seconds)
+	slot.guarding = _opening_guard
+
+func _requeue(slot: PendingSpawn) -> void:
+	super(slot)
+	if slot.guarding:
+		_guard_queue.push_front(slot.archetype)
+
 func _materialize(slot: PendingSpawn, fx: Effects) -> void:
 	if slot.mover:
 		# It is here already, only somewhere else.
@@ -491,6 +535,7 @@ func _materialize(slot: PendingSpawn, fx: Effects) -> void:
 			if fx:
 				fx.burst(slot.position + Vector3.UP, Vector3.UP, Kit.CORAL, 10)
 		return
+	var is_guard := slot.guarding
 	var before := live_enemies.size()
 	super(slot, fx)
 	if live_enemies.size() == before:
@@ -510,7 +555,7 @@ func _materialize(slot: PendingSpawn, fx: Effects) -> void:
 	if beat == Beat.WAVE and _due.get(enemy.archetype, 0) > 0:
 		_due[enemy.archetype] -= 1
 		enemy.worth = floori(_unit * WORTH[enemy.archetype])
-	if _guards_due > 0:
+	if is_guard and _guards_due > 0:
 		_guards_due -= 1
 		enemy.guarding = true
 
@@ -539,7 +584,8 @@ func _pick_landings(count: int, yaw: float, player: Walker) -> void:
 	if ground_points.is_empty() or not player:
 		return
 	var origin := player.global_position
-	var forward := Vector3.FORWARD.rotated(Vector3.UP, yaw)
+	var facing_yaw: float = player.yaw if "yaw" in player else yaw
+	var forward := Vector3.FORWARD.rotated(Vector3.UP, facing_yaw)
 	_flank = -_flank
 	var travel: Vector3 = _travel.get(player.entity_id, Vector3.ZERO)
 	var cutting_off := count > 1 and travel.length() > 8.0
@@ -585,7 +631,9 @@ func _pick_spawn_position(is_air: bool, player: Walker, delay: float, yaw: float
 func _mine(players: Array[Walker]) -> Array[Walker]:
 	if not me:
 		return players
-	return [me]
+	_me_array.resize(1)
+	_me_array[0] = me
+	return _me_array
 
 # --- A guest's copy ------------------------------------------------------
 
@@ -599,7 +647,8 @@ func _follow(dt: float, players: Array[Walker], fx: Effects) -> void:
 			_hide_slot(slot)
 	if districts is Rules:
 		districts.everyone = players
-	districts.tick(dt, _mine(players), live_enemies.duplicate(), fx)
+	_machines_buf.assign(live_enemies)
+	districts.tick(dt, _mine(players), _machines_buf, fx)
 	_hear_agents()
 	_draw_links()
 	if me and me.health > 0:
@@ -663,6 +712,7 @@ func apply_status(now: Array) -> void:
 func _send(kinds: Array, amount: int) -> void:
 	if guest or beat == Beat.REST or beat == Beat.DONE:
 		return
+	_landings.clear()
 	for i in amount:
 		_queue.append(kinds[_rng.randi_range(0, kinds.size() - 1)])
 	if beat == Beat.WAVE:

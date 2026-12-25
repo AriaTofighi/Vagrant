@@ -147,3 +147,41 @@ test("health check answers", async () => {
   const reply = await fetch(`http://127.0.0.1:${server.port}/health`);
   assert.equal(await reply.text(), "ok");
 });
+
+test("invalid SDP directions are rejected and relay quota stays separate", async () => {
+  server = await start(0, { maxMessagesPerTenSeconds: 5, maxHostMessagesPerTenSeconds: 20 });
+  const { host, code } = await hosting();
+  const guest = await joining(code, 7);
+  await guest.next();
+  await host.next();
+  for (let i = 0; i < 8; i++) host.send({ type: "ice", id: 7, sdp: "c", mid: "0", index: i });
+  for (let i = 0; i < 8; i++) assert.equal((await guest.next()).type, "ice");
+  host.send({ type: "answer", id: 7, sdp: "wrong" });
+  assert.equal((await host.next()).reason, "bad");
+  assert.equal(server.rooms.size, 0);
+  assert.equal((await guest.next()).reason, "gone");
+
+  const next = await hosting();
+  const rogue = await joining(next.code, 8);
+  await rogue.next();
+  await next.host.next();
+  rogue.send({ type: "offer", sdp: "wrong" });
+  assert.equal((await rogue.next()).reason, "bad");
+  assert.equal((await next.host.next()).type, "left");
+});
+
+test("join churn is rate limited and trustProxy false ignores forwarded headers", async () => {
+  server = await start(0, { maxJoinsPerMinute: 2, maxRoomJoinsPerMinute: 2, maxSocketsPerIp: 2, trustProxy: false });
+  const { code } = await hosting();
+  const g1 = await joining(code, 10);
+  assert.equal((await g1.next()).type, "joined");
+  const g2 = await connect({ "x-forwarded-for": "1.2.3.4" });
+  assert.equal((await g2.next()).reason, "busy");
+  g1.socket.close();
+  await g1.closed;
+  const g3 = await connect({ "x-forwarded-for": "5.6.7.8" });
+  g3.send({ type: "join", code, id: 11 });
+  assert.equal((await g3.next()).type, "joined");
+  const g4 = await connect({ "x-forwarded-for": "9.9.9.9" });
+  assert.equal((await g4.next()).reason, "busy");
+});

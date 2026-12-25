@@ -293,7 +293,7 @@ func _aim(watch: Watch, walker: Walker, now: Array[float], mine: bool) -> void:
 			return
 		var fresh := watch.aiming != number
 		watch.aiming = number
-		if fresh or Engine.get_physics_frames() % 3 == 0:
+		if fresh or Engine.get_physics_frames() % 6 == 0:
 			watch.path = foresee(walker, watch, wait)
 		watch.reach = lerpf(RADIUS_LOW, RADIUS_HIGH, watch.confidence)
 		if mine and watch.path.size() > 1:

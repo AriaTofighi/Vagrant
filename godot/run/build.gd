@@ -322,13 +322,14 @@ func apply(motion: Motion, weapon: Weapon, player: Walker) -> void:
 	player.extra_dashes = int(evolved("Movement", "dashes", 2)) if tier("Movement") > 1 else 0
 	player.spare_dashes = mini(player.spare_dashes, player.extra_dashes)
 
+static var _BASE_MOTION := Motion.new()
+
 # Speed changes during a fight, so it is set apart from everything else.
 static func set_pace(motion: Motion, pace: float) -> void:
-	var base := Motion.new()
-	motion.run_speed = base.run_speed * pace
-	motion.sprint_speed = base.sprint_speed * pace
-	motion.acceleration = base.acceleration * pace * pace
-	motion.brake = base.brake * pace * pace
+	motion.run_speed = _BASE_MOTION.run_speed * pace
+	motion.sprint_speed = _BASE_MOTION.sprint_speed * pace
+	motion.acceleration = _BASE_MOTION.acceleration * pace * pace
+	motion.brake = _BASE_MOTION.brake * pace * pace
 
 # How the weapon itself behaves. Everything else a path does is in combat.gd.
 func form() -> Weapon.Form:
@@ -340,9 +341,8 @@ func form() -> Weapon.Form:
 
 # Put back everything apply() changes when the player leaves a run.
 static func restore(motion: Motion, weapon: Weapon, player: Walker) -> void:
-	var base := Motion.new()
 	for field in TOUCHED:
-		motion.set(field, base.get(field))
+		motion.set(field, _BASE_MOTION.get(field))
 	weapon.enlarge(Weapon.CAPACITY)
 	weapon.handling = 1.0
 	weapon.carbine_falloff = false

@@ -26,7 +26,7 @@ const Build = preload("res://run/build.gd")
 const Afterimage = preload("res://art/afterimage.gd")
 
 # Raise this whenever a message changes. Both sides have to match.
-const VERSION := 10
+const VERSION := 11
 const PORT := 27641
 const FRAME_STEPS := 6
 const STATE_STEPS := 4
@@ -100,6 +100,13 @@ var _dashed := false
 var _jumped := 0
 var _landed := 0.0
 
+const PhaseDash = preload("res://run/glitch/phase_dash.gd")
+
+var _unverified: Dictionary[int, float] = {}
+var _image_pool: Dictionary[int, Array] = {}
+var _last_agent_shot_kind := -1
+var _last_agent_shot_weak := false
+
 func _init(world) -> void:
 	game = world
 	name = "Coop"
@@ -108,6 +115,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	connection.name = "Connection"
 	add_child(connection)
+	multiplayer.peer_connected.connect(_peer_connected)
 	multiplayer.peer_disconnected.connect(_peer_left)
 	multiplayer.connected_to_server.connect(func() -> void: hello.rpc_id(1, VERSION))
 	multiplayer.connection_failed.connect(func() -> void:
@@ -119,6 +127,14 @@ func _ready() -> void:
 	game.hazards.spawned.connect(func(kind: String, values: Array) -> void: _note(["hazard", kind, values]))
 	game.fx.audio.cue.connect(func(id: String, at: Vector3, db: float, pitch: float) -> void: _note(["cue", id, at, db, pitch]))
 	game.shot_fired.connect(_shot)
+
+func _peer_connected(id: int) -> void:
+	if connection._peer is ENetMultiplayerPeer:
+		var enet := (connection._peer as ENetMultiplayerPeer).get_peer(id)
+		if enet:
+			enet.throttle_configure(5000, 2, 0)
+	if online and hosting and id != 1:
+		_unverified[id] = 5.0
 
 # --- Joining -------------------------------------------------------------
 
@@ -142,6 +158,9 @@ func host(transport: Transport = null) -> Error:
 func _code_changed() -> void:
 	var transport := connection._transport as WebRTCTransport
 	if not transport or not hosting:
+		return
+	if transport.failure != "":
+		_ended(transport.failure)
 		return
 	if transport.unreachable and not active:
 		connection.stop()
@@ -175,6 +194,7 @@ func _ended(reason: String) -> void:
 		return
 	var playing := active
 	online = false
+	_unverified.clear()
 	_close_run()
 	slots.clear()
 	_heard.clear()
@@ -207,6 +227,7 @@ func hello(version: int) -> void:
 	if not hosting:
 		return
 	var id := multiplayer.get_remote_sender_id()
+	_unverified.erase(id)
 	var reason := ""
 	if version != VERSION:
 		reason = "The host has a different version of the game."
@@ -231,9 +252,15 @@ func refuse(reason: String) -> void:
 @rpc("authority", "call_remote", "reliable")
 func lobby(everyone: Array) -> void:
 	slots.assign(everyone)
+	for fid: int in friends.keys():
+		if not slots.has(fid):
+			_drop_friend(fid)
+		else:
+			friends[fid].slot = number_of(fid)
 	lobby_changed.emit()
 
 func _peer_left(id: int) -> void:
+	_unverified.erase(id)
 	slots.erase(id)
 	_heard.erase(id)
 	_builds.erase(id)
@@ -243,9 +270,16 @@ func _peer_left(id: int) -> void:
 			record.erase(id)
 		lobby.rpc(slots)
 		if active:
+			game.wave_spawner.party = party()
+			game.director.extra = party() - 1
+			for fid: int in friends:
+				friends[fid].slot = number_of(fid)
 			_update_hold()
 			_check_arrivals()
 			_check_votes()
+	elif active:
+		for fid: int in friends:
+			friends[fid].slot = number_of(fid)
 	lobby_changed.emit()
 
 # --- Starting and ending a run -------------------------------------------
@@ -297,6 +331,13 @@ func _close_run() -> void:
 		game.model.rotation.x = 0.0
 	_forget_space()
 
+var _pose_out := StreamPeerBuffer.new()
+var _pose_in := StreamPeerBuffer.new()
+var _pose_seq := 0
+var _last_pose_seq := -1
+var _last_status: Array = []
+var _frame_heartbeat := 0
+
 func _forget_space() -> void:
 	_arrived.clear()
 	_votes.clear()
@@ -307,6 +348,12 @@ func _forget_space() -> void:
 	_events.clear()
 	_claims.clear()
 	_doubts.clear()
+	_pose_seq = 0
+	_last_pose_seq = -1
+	_last_status = []
+	_frame_heartbeat = 0
+	_last_agent_shot_kind = -1
+	_last_agent_shot_weak = false
 
 func _add_friend(id: int) -> void:
 	var body := StandIn.new()
@@ -318,8 +365,15 @@ func _add_friend(id: int) -> void:
 	game.register_player(body)
 	friends[id] = body
 	var model := Wanderer.new()
+	model.remote = true
 	game.add_child(model)
 	models[id] = model
+	var pool: Array[Afterimage] = []
+	for i in PhaseDash.MOST:
+		var ghost := Afterimage.new()
+		game.add_child(ghost)
+		pool.append(ghost)
+	_image_pool[id] = pool
 
 func _drop_friend(id: int) -> void:
 	if not friends.has(id):
@@ -327,9 +381,12 @@ func _drop_friend(id: int) -> void:
 	var model := models[id]
 	model.queue_free()
 	models.erase(id)
-	if _images.has(id):
-		_images[id].queue_free()
-		_images.erase(id)
+	if _image_pool.has(id):
+		for ghost: Afterimage in _image_pool[id]:
+			if is_instance_valid(ghost):
+				ghost.queue_free()
+		_image_pool.erase(id)
+	_images.erase(id)
 	var body := friends[id]
 	friends.erase(id)
 	# Machines may still be looking at them.
@@ -341,7 +398,34 @@ func _drop_friend(id: int) -> void:
 
 # --- Every step ----------------------------------------------------------
 
-func _physics_process(_dt: float) -> void:
+func _process(dt: float) -> void:
+	if not active or held:
+		return
+	for id in friends:
+		var body := friends[id]
+		var model := models[id]
+		if model.held != body.kind:
+			model.equip(body.kind as Weapon.Kind)
+		model.rotation.x = 0.0
+		model.draw = move_toward(model.draw, 1.0, dt / Weapon.BOW_DRAW) if body.drawing else 0.0
+		model.loaded = body.drawing or body.firing <= 0.0
+		model.pose(body, body.yaw, body.aim, dt, body.firing > 0.0)
+		_lay_down(model, body.down())
+		if _image_pool.has(id):
+			for ghost: Afterimage in _image_pool[id]:
+				ghost.run_down(dt)
+
+func _physics_process(dt: float) -> void:
+	if online and hosting:
+		var reason := connection.failure()
+		if reason != "":
+			_ended(reason)
+			return
+		for id: int in _unverified.keys():
+			_unverified[id] -= dt
+			if _unverified[id] <= 0.0:
+				_unverified.erase(id)
+				connection.remove_peer(id)
 	if not active or not game.run:
 		return
 	_steps += 1
@@ -356,11 +440,14 @@ func _physics_process(_dt: float) -> void:
 		_judge()
 		if _steps % FRAME_STEPS == 0:
 			_send_frame()
+			if not held:
+				_send_poses()
 	elif not _claims.is_empty() and _steps % STATE_STEPS == 0:
 		claim.rpc_id(1, _epoch(), _claims)
 		_claims = []
 	if _steps % STATE_STEPS == 0:
-		_send_state()
+		if not held:
+			_send_state()
 		_send_build()
 
 # Called by the game on each step that the world moves.
@@ -373,18 +460,7 @@ func tick(dt: float) -> void:
 		_jumped = p.jump_number
 	_landed = maxf(_landed, p.landing_speed)
 	for id in friends:
-		var body := friends[id]
-		body.advance(dt)
-		var model := models[id]
-		if model.held != body.kind:
-			model.equip(body.kind as Weapon.Kind)
-		model.rotation.x = 0.0
-		model.draw = move_toward(model.draw, 1.0, dt / Weapon.BOW_DRAW) if body.drawing else 0.0
-		model.loaded = body.drawing or body.firing <= 0.0
-		model.pose(body, body.yaw, body.aim, dt, body.firing > 0.0)
-		_lay_down(model, body.down())
-		if _images.has(id):
-			_images[id].run_down(dt)
+		friends[id].advance(dt)
 	_rescue(dt)
 	for id: int in _doubts.keys():
 		_doubts[id] -= dt
@@ -584,7 +660,7 @@ func _shot(shot: Weapon.Shot) -> void:
 		return
 	var ends := PackedVector3Array()
 	for impact in shot.impacts:
-		if ends.size() < 8:
+		if ends.size() < 16:
 			ends.append(impact.point)
 	if ends.is_empty():
 		ends.append(game.model.muzzle() + shot.heading * 60.0)
@@ -593,7 +669,7 @@ func _shot(shot: Weapon.Shot) -> void:
 @rpc("any_peer", "call_remote", "unreliable", 1)
 func gunfire(kind: int, ends: PackedVector3Array) -> void:
 	var id := multiplayer.get_remote_sender_id()
-	if not models.has(id) or not active or ends.size() > 8:
+	if not models.has(id) or not active or ends.size() > 16:
 		return
 	var model := models[id]
 	friends[id].firing = 0.25
@@ -612,8 +688,9 @@ func show_pulse(at: Vector3, reach: float) -> void:
 
 @rpc("any_peer", "call_remote", "unreliable", 1)
 func pulse(at: Vector3, reach: float) -> void:
-	if active and game.run and friends.has(multiplayer.get_remote_sender_id()) and at.is_finite():
-		game.run.shock.wave(at, clampf(reach, 0.0, 40.0), 0.35, TINTS[friends[multiplayer.get_remote_sender_id()].slot - 1], 0.45)
+	var id := multiplayer.get_remote_sender_id()
+	if active and game.run and friends.has(id) and at.is_finite():
+		game.run.shock.wave(at, clampf(reach, 0.0, 40.0), 0.35, TINTS[clampi(friends[id].slot - 1, 0, TINTS.size() - 1)], 0.45)
 
 func show_copy(seconds: float) -> void:
 	if active:
@@ -622,12 +699,22 @@ func show_copy(seconds: float) -> void:
 @rpc("any_peer", "call_remote", "unreliable", 1)
 func copied(seconds: float) -> void:
 	var id := multiplayer.get_remote_sender_id()
-	if not active or not models.has(id):
+	if not active or not models.has(id) or not _image_pool.has(id):
 		return
-	if not _images.has(id):
-		_images[id] = Afterimage.new()
-		game.add_child(_images[id])
-	_images[id].appear(models[id], clampf(seconds, 0.0, 5.0))
+	var pool: Array = _image_pool[id]
+	var pick: Afterimage = pool[0]
+	for ghost: Afterimage in pool:
+		if not ghost.visible:
+			pick = ghost
+			break
+		if ghost._life < pick._life:
+			pick = ghost
+	pick.appear(models[id], clampf(seconds, 0.0, 5.0))
+	_images[id] = pick
+
+func note_agent_hit(kind: int, weak: bool) -> void:
+	_last_agent_shot_kind = kind
+	_last_agent_shot_weak = weak
 
 # A machine touched someone else's character, so tell their game.
 func pass_on(body: StandIn, amount: int, source: String) -> void:
@@ -683,7 +770,6 @@ func _send_frame() -> void:
 		_events.clear()
 		return
 	_note_spawns()
-	var out := StreamPeerBuffer.new()
 	var here := {}
 	for enemy: Enemy in game.enemies:
 		here[enemy.entity_id] = true
@@ -699,15 +785,33 @@ func _send_frame() -> void:
 		if mark != _marks[id]:
 			_marks[id] = mark
 			_note(["mark", id, mark])
-		_feeds[id].write(out, id)
-	sent += out.data_array.size()
-	sending += float(FRAME_STEPS) / Engine.physics_ticks_per_second
 	var hunt = game.wave_spawner
-	frame.rpc(_epoch(), hunt.preparation_left, hunt.districts.clock(), hunt.status(), _events, out.data_array)
+	var status: Array = hunt.status()
+	_frame_heartbeat += 1
+	if _events.is_empty() and status == _last_status and _frame_heartbeat < 4:
+		return
+	_frame_heartbeat = 0
+	_last_status = status
+	frame.rpc(_epoch(), hunt.preparation_left, hunt.districts.clock(), status, _events)
 	_events = []
 
+func _send_poses() -> void:
+	if friends.is_empty():
+		return
+	_pose_out.clear()
+	_pose_seq += 1
+	for id: int in _feeds:
+		var feed: Feed = _feeds[id]
+		if is_instance_valid(feed.enemy) and feed.enemy.hp > 0:
+			feed.write(_pose_out, id, (_pose_seq + id) % 10 == 0)
+	sending += float(FRAME_STEPS) / Engine.physics_ticks_per_second
+	if _pose_out.data_array.is_empty():
+		return
+	sent += _pose_out.data_array.size()
+	poses.rpc(_epoch(), _pose_seq, _pose_out.data_array)
+
 @rpc("authority", "call_remote", "reliable")
-func frame(epoch: int, preparation: float, clock: float, status: Array, events: Array, poses: PackedByteArray) -> void:
+func frame(epoch: int, preparation: float, clock: float, status: Array, events: Array) -> void:
 	if not active or hosting or not game.run or epoch != _epoch():
 		return
 	var hunt = game.wave_spawner
@@ -716,10 +820,18 @@ func frame(epoch: int, preparation: float, clock: float, status: Array, events: 
 	for event: Array in events:
 		_replay(event)
 	hunt.apply_status(status)
-	var from := StreamPeerBuffer.new()
-	from.data_array = poses
-	while from.get_available_bytes() >= 6:
-		Feed.read(from, _feed(from.get_u32()))
+
+@rpc("authority", "call_remote", "unreliable_ordered", 1)
+func poses(epoch: int, seq: int, data: PackedByteArray) -> void:
+	if not active or hosting or not game.run or epoch != _epoch() or seq <= _last_pose_seq:
+		return
+	_last_pose_seq = seq
+	_pose_in.data_array = data
+	_pose_in.seek(0)
+	while _pose_in.get_available_bytes() >= 5:
+		var eid := _pose_in.get_u32()
+		if not Feed.read(_pose_in, _feed(eid)):
+			break
 
 func _feed(id: int) -> Feed:
 	var feed: Feed = _feeds.get(id)
@@ -766,6 +878,32 @@ func _replay(event: Array) -> void:
 					enemy.present_hit(false, lethal, game.fx)
 					if enemy.struck_by == 0:
 						game.run._destroyed(enemy, 0)
+						if enemy.agent and _last_agent_shot_kind >= 0:
+							game.player.add_hover_charge(game.motion.hover_kill_bonus)
+							var gun = game.weapon
+							var build = game.run.build
+							if build.top("paid_in_full") and _last_agent_shot_weak:
+								gun.refund(ceili(gun.capacity / 3.0))
+							if _last_agent_shot_kind == Weapon.Kind.SHOTGUN and build.has("personal_space") \
+									and game.run.center(enemy).distance_to(game.player.chest()) <= game.run.CLOSE_KILL + enemy.marker_height * 0.3:
+								gun.refund(int(build.stat("personal_space", "shells")))
+							if _last_agent_shot_kind == Weapon.Kind.BOW and build.has("forwarding"):
+								var from: Vector3 = game.run.center(enemy)
+								var next: Array[Enemy] = game.run.nearest(from, 40.0, int(build.stat("forwarding", "arrows")), [enemy])
+								if not next.is_empty():
+									var fake := Weapon.Shot.new()
+									fake.kind = Weapon.Kind.BOW
+									fake.draw = 1.0
+									fake.eye = game.cam.eye
+									fake.base = Weapon.BOW_DAMAGE
+									fake.scale = game.run.shot_power()
+									fake.weak_multiplier = game.tune.weak_multiplier
+									fake.front_multiplier = game.tune.front_multiplier
+									game.run.arm(fake)
+									for i in next.size():
+										game.rounds.fork(game.rounds.dart(fake, i + 1, build.percent("forwarding", "damage_pct")), from, next[i])
+							_last_agent_shot_kind = -1
+							_last_agent_shot_weak = false
 				hunt.lose(enemy)
 		"gone":
 			var enemy := _machine(event[1])
@@ -823,10 +961,20 @@ func _apply_mark(id: int, mark: Array) -> void:
 # --- Hits on machines, from the guests -----------------------------------
 
 func _claim_hit(kind: String, amount: float, way: Vector3, id: int) -> void:
-	_claims.append([kind, id, amount, way])
 	var enemy := _machine(id)
-	if enemy and enemy.hp <= 0 and not _doubts.has(id):
+	var killed := kind == "hit" and enemy != null and enemy.hp <= 0
+	_claims.append([kind, id, amount, way, killed] if kind == "hit" else [kind, id, amount, way])
+	if killed and not _doubts.has(id):
 		_doubts[id] = DOUBT
+
+@rpc("authority", "call_remote", "reliable")
+func claim_ack(id: int, left: int) -> void:
+	if not active or hosting:
+		return
+	_doubts.erase(id)
+	var enemy := _machine(id)
+	if enemy and enemy.hp <= 0:
+		enemy.rise(maxi(1, left))
 
 @rpc("any_peer", "call_remote", "reliable")
 func claim(epoch: int, list: Array) -> void:
@@ -849,6 +997,8 @@ func claim(epoch: int, list: Array) -> void:
 				var lethal := enemy.damage(int(each[2]))
 				enemy.claimant = 0
 				enemy.present_hit(false, lethal, game.fx)
+				if each.size() > 4 and each[4] and is_instance_valid(enemy) and enemy.hp > 0:
+					claim_ack.rpc_id(id, each[1], enemy.hp)
 			"slow", "seize":
 				var enemy := _machine(each[1])
 				if not enemy or enemy.hp <= 0 or not each[3] is Vector3:

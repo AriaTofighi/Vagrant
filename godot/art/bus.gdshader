@@ -24,7 +24,7 @@ void fragment() {
 	float side = floor(dot(off, vec3(-way.z, 0., way.x)) * 8.) / 8.;
 	float blur = 1. - smoothstep(.2, 1., length(fwidth(off.xz)));
 	float seam = step(1.2, mod(side + 30., 1.5)) * blur;
-	vec3 paint = pow(COLOR.rgb, vec3(2.2)) * (1. - .55 * seam);
+	vec3 paint = COLOR.rgb * (1. - .55 * seam);
 	// At rest a small green pulse drifts the way a surge will go.
 	float drift = step(.94, fract(along / 24. - surge.z * .35));
 	vec3 light = calm * drift * (1. - seam) * .5;

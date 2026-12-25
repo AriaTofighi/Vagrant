@@ -105,18 +105,28 @@ func groups_in(turn: int, number: int) -> Array:
 	var beat := CALM if number <= 1 or number > 3 else (BUSY if number == 2 else HEAVY)
 	return beat[(turn - 1) % beat.size()].map(func(each: int) -> int: return posmod(each + variation, GROUPS))
 
+var _bus_on: Array[bool] = []
+var _paint_clock := -1.0
+
 func _act(_dt: float, players: Array[Walker], machines: Array, fx: Effects) -> void:
 	var turn := floori(_clock / TURN)
-	if turn != _turn:
+	var turned := turn != _turn
+	if turned:
 		# A new wave changes the beat only here, so nothing comes on unannounced.
 		_turn = turn
 		_shown = stage
 		_groups = [] if _jumped else groups_in(turn, _shown)
 		_jumped = false
+		if not _spared.is_empty():
+			for id: int in _spared.keys():
+				if _clock >= _spared[id]:
+					_spared.erase(id)
 	var age := _clock - turn * TURN
 	var charge := clampf(age / WARNING, 0.0, 1.0) if age < WARNING + LIVE else 0.0
 	var live := age >= WARNING and age < WARNING + LIVE
-	_paint(charge, float(live))
+	var state_changed := turned or (live != _was_live) or ((charge > 0.0) != _was_warned)
+	if state_changed or Engine.get_physics_frames() % 4 == 0:
+		_paint(charge, float(live), state_changed)
 	_sound(charge > 0.0, live, players, fx)
 	if not live or _groups.is_empty():
 		return
@@ -132,7 +142,10 @@ func _act(_dt: float, players: Array[Walker], machines: Array, fx: Effects) -> v
 			batter(machine, MACHINE_DAMAGE, Vector3.UP, 0, fx, MACHINE_STUN)
 
 func _on_live(feet: Vector3, tall: float) -> bool:
-	return buses.any(func(bus: Bus) -> bool: return _groups.has(bus.group) and bus.touches(feet, tall))
+	for bus in buses:
+		if _groups.has(bus.group) and bus.touches(feet, tall):
+			return true
+	return false
 
 # One surge hurts once.
 func _ready_for(body: Node) -> bool:
@@ -141,10 +154,18 @@ func _ready_for(body: Node) -> bool:
 func _spare(body: Node) -> void:
 	_spared[body.get_instance_id()] = _clock + LIVE + 0.2
 
-func _paint(charge: float, live: float) -> void:
-	for bus in buses:
+func _paint(charge: float, live: float, force := true) -> void:
+	if _bus_on.size() != buses.size():
+		_bus_on.resize(buses.size())
+		_bus_on.fill(false)
+		force = true
+	for i in buses.size():
+		var bus := buses[i]
 		var on := _groups.has(bus.group)
-		bus.paint.set_shader_parameter("surge", Vector3(charge if on else 0.0, live if on else 0.0, _clock))
+		var was_on := _bus_on[i]
+		if on or was_on or force:
+			bus.paint.set_shader_parameter("surge", Vector3(charge if on else 0.0, live if on else 0.0, _clock))
+			_bus_on[i] = on
 
 func _sound(warned: bool, live: bool, players: Array[Walker], fx: Effects) -> void:
 	var starting := warned and not _was_warned

@@ -23,6 +23,7 @@ var cursor := 0
 var _chip_mesh: MultiMesh
 var _spark_mesh: MultiMesh
 var _dirty := false
+var _active_chips := 0
 
 func _ready() -> void:
 	add_child(audio)
@@ -66,6 +67,8 @@ func burst(at: Vector3, normal: Vector3, color: Color, count: int, sparks := fal
 	for i in range(count):
 		var chip := pool[cursor]
 		cursor = (cursor + 1) % pool.size()
+		if chip.life <= 0.0:
+			_active_chips += 1
 		var size := rng.randf_range(0.035, 0.095) * (2.4 if count > 15 else 1.0)
 		var scatter := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1))
 		chip.velocity = (normal + scatter).normalized() * rng.randf_range(3, 11)
@@ -86,18 +89,25 @@ func burst(at: Vector3, normal: Vector3, color: Color, count: int, sparks := fal
 				var up := Vector3.RIGHT if absf(axis.y) > 0.99 else Vector3.UP
 				var frame := Basis.looking_at(axis, up).scaled_local(Vector3(.013, .013, length))
 				chip.transform = Transform3D(frame, (at + span_to) * 0.5)
-	_dirty = true
+	if count > 0:
+		_dirty = true
 
 func tick(dt: float) -> void:
 	dust.tick(dt)
 	wreckage.tick(dt)
+	if _active_chips <= 0:
+		return
+	var alive := 0
 	for chip in pool:
 		if chip.life > 0:
 			chip.life -= dt
-			chip.velocity.y -= 19.0 * dt
-			chip.transform.origin += chip.velocity * dt
-			if not chip.spark:
-				chip.transform.basis = chip.transform.basis.rotated(Vector3.RIGHT, dt * 9)
+			if chip.life > 0:
+				chip.velocity.y -= 19.0 * dt
+				chip.transform.origin += chip.velocity * dt
+				if not chip.spark:
+					chip.transform.basis = chip.transform.basis.rotated(Vector3.RIGHT, dt * 9)
+				alive += 1
+	_active_chips = alive
 	_dirty = true
 
 func clear() -> void:
@@ -106,6 +116,7 @@ func clear() -> void:
 	audio.clear()
 	for chip in pool:
 		chip.life = 0.0
+	_active_chips = 0
 	_dirty = false
 	_sync_visuals()
 

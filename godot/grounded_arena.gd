@@ -84,7 +84,7 @@ func _setup_atmosphere() -> void:
 	sun.directional_shadow_split_1 = 0.10
 	sun.directional_shadow_split_2 = 0.25
 	sun.directional_shadow_split_3 = 0.55
-	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_blend_splits = false
 	sun.directional_shadow_max_distance = 176.0
 
 # Whether a machine can land here without hitting something.
@@ -127,7 +127,7 @@ func _drifting_dust() -> void:
 	motes.position = Vector3(0, 16, 0)
 	motes.process_material = field
 	motes.draw_pass_1 = dust
-	motes.amount = 2100
+	motes.amount = 600
 	motes.lifetime = 7.0
 	motes.preprocess = 3.0
 	motes.visibility_aabb = AABB(Vector3(-126, -26, -126), Vector3(252, 54, 252))

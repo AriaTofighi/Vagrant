@@ -501,7 +501,7 @@ func draw_group(area: Vector2) -> void:
 	var coop = run.game.coop
 	var middle := area.x * .5
 	for id: int in coop.friends:
-		mark_friend(coop.friends[id], coop.TINTS[coop.number_of(id) - 1])
+		mark_friend(coop.friends[id], coop.TINTS[clampi(coop.number_of(id) - 1, 0, coop.TINTS.size() - 1)])
 	if coop.down():
 		words(Vector2(middle, area.y * .42), "You are down", BANNER, DANGER, HORIZONTAL_ALIGNMENT_CENTER)
 		var hope := "A teammate next to you can pick you up." if coop.others_up() else "Everyone is down."
@@ -656,7 +656,7 @@ func draw_radar() -> void:
 			var place := Vector2(level.dot(right), -level.dot(ahead)).limit_length(RADAR_RANGE)
 			var spot := center + place * (radius / RADAR_RANGE)
 			draw_circle(spot, 5.5 * _unit, SHADOW, true, -1.0, true)
-			draw_circle(spot, 4.2 * _unit, run.game.coop.TINTS[run.game.coop.number_of(id) - 1], true, -1.0, true)
+			draw_circle(spot, 4.2 * _unit, run.game.coop.TINTS[clampi(run.game.coop.number_of(id) - 1, 0, run.game.coop.TINTS.size() - 1)], true, -1.0, true)
 	for enemy in enemies:
 		if not enemy.visible or enemy.hp <= 0:
 			continue

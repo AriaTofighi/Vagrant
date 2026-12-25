@@ -241,7 +241,11 @@ func _corners() -> void:
 			var corner := Vector3(LOCK_HALF - 3.5, 0, LOCK_HALF - 3.5).rotated(Vector3.UP, i * PI * 0.5)
 			hazards.spawn_strike(at + corner, 4.5, LOCK_WARNING, 6.0, scaled_damage(GRID_DAMAGE))
 
+var _ring_floor := Vector3.ZERO
+var _ring_floor_tick := -1
+
 func _tidy() -> void:
+	_ring_floor_tick = -1
 	if _ring:
 		_ring.hide()
 
@@ -262,6 +266,12 @@ func _animate(dt: float) -> void:
 	_frame.position.y = 10.3 + 0.12 * sin(elapsed * 1.1)
 	if slam and threat_urgent and (puppet or act_left > 0.0):
 		# The first metres the ring will cover, for copies as well.
-		place_ring(_ring, floor_under(position), 2.0 + 10.0 * clampf(_raised / 2.4, 0.0, 1.0))
+		var frame := Engine.get_physics_frames()
+		var moved_sq := Vector2(position.x - _ring_floor.x, position.z - _ring_floor.z).length_squared()
+		if _ring_floor_tick < 0 or frame % 12 == 0 or moved_sq > 0.25:
+			_ring_floor = floor_under(position)
+			_ring_floor_tick = frame
+		place_ring(_ring, _ring_floor, 2.0 + 10.0 * clampf(_raised / 2.4, 0.0, 1.0))
 	else:
+		_ring_floor_tick = -1
 		_ring.hide()

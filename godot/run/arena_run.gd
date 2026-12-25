@@ -524,10 +524,16 @@ func _stage_cleared(number: int) -> void:
 	else:
 		narrator.say("wave")
 
+const Coop = preload("res://network/coop.gd")
+
 # The Agent ends its Space, and improves the next choices. The contract says how.
 func _agent_down(_agent: Enemy) -> void:
 	var p = game.player
-	p.health = mini(p.max_health, p.health + AGENT_HEAL)
+	if p.health <= 0:
+		p.health = mini(p.max_health, AGENT_HEAL)
+		p.protection = Coop.RESCUE_COVER
+	else:
+		heal(AGENT_HEAL)
 	p.hover_charge = 1.0
 	_boss_down = true
 	if _unhurt:

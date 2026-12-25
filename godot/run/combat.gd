@@ -135,9 +135,9 @@ var _smart_hits := 0
 var _smart_rounds := 0
 var _arrow_hits := 0
 var _blasts_fired := 0
-# Which slug is in flight, and everything it has already hit.
-var _slug_number := -1
-var _slug_struck: Dictionary[Enemy, bool] = {}
+# Which slugs are in flight, and everything each has already hit.
+var _slug_struck: Dictionary[int, Dictionary] = {}
+var _slug_order: Array[int] = []
 var _core_run := 0
 var _focus: Enemy
 var _focus_hits := 0
@@ -193,8 +193,8 @@ func _clear_effects() -> void:
 	_smart_rounds = 0
 	_arrow_hits = 0
 	_blasts_fired = 0
-	_slug_number = -1
 	_slug_struck.clear()
+	_slug_order.clear()
 	_core_run = 0
 	_focus = null
 	_focus_hits = 0
@@ -211,7 +211,8 @@ func _clear_effects() -> void:
 
 # Called before an enemy is freed, so nothing here can outlive it.
 func forget(enemy: Enemy) -> void:
-	_slug_struck.erase(enemy)
+	for num in _slug_struck:
+		_slug_struck[num].erase(enemy)
 	for tracked: Dictionary in [_charged, _burning, _links, _fees, _crossed]:
 		tracked.erase(enemy)
 	for next in _blasts:
@@ -458,7 +459,8 @@ func _advance_effects(dt: float) -> void:
 	for part in _parts():
 		part.tick(dt)
 	shock.tick(dt)
-	scrap.tick(dt, p.chest())
+	if p.health > 0:
+		scrap.tick(dt, p.chest())
 
 # Tricks load the gun in your hands. Repeating one still pays, but only a
 # different one extends the chain.
@@ -578,9 +580,14 @@ func before_damage(shot: Weapon.Shot) -> void:
 # A slug is wide. The first thing it reaches settles everything beside its line
 # too, and nothing is hit twice.
 func _widen(shot: Weapon.Shot) -> void:
-	if shot.number != _slug_number:
-		_slug_number = shot.number
-		_slug_struck.clear()
+	var seen: Dictionary
+	var first_settle := not _slug_struck.has(shot.number)
+	if first_settle:
+		seen = {}
+		_slug_struck[shot.number] = seen
+		_slug_order.append(shot.number)
+		while _slug_order.size() > 8:
+			_slug_struck.erase(_slug_order.pop_front())
 		var space: PhysicsDirectSpaceState3D = game.get_world_3d().direct_space_state
 		var far: Vector3 = shot.eye + shot.heading * build.evolved("Weapon", "range_m", 3)
 		var width := build.evolved("Weapon", "width", 3)
@@ -597,12 +604,15 @@ func _widen(shot: Weapon.Shot) -> void:
 			beside.normal = -shot.heading
 			beside.victim = enemy
 			shot.strike(beside)
-			_slug_struck[enemy] = true
+			seen[enemy] = true
+	else:
+		seen = _slug_struck[shot.number]
 	for victim: Target in shot.hits.keys():
-		if victim is Enemy and not _slug_struck.has(victim):
-			_slug_struck[victim as Enemy] = true
-		elif victim is Enemy and shot.impacts[0].victim == victim:
-			shot.hits.erase(victim)
+		if victim is Enemy:
+			if not first_settle and seen.has(victim):
+				shot.hits.erase(victim)
+			elif not seen.has(victim):
+				seen[victim as Enemy] = true
 
 func _personal_bonus(enemy: Enemy, shot: Weapon.Shot) -> float:
 	var amount := 0.0
@@ -614,6 +624,10 @@ func _personal_bonus(enemy: Enemy, shot: Weapon.Shot) -> float:
 		amount += build.percent("wall_tax", "damage_pct") * (1.0 - smoothstep(reach * 0.4, reach, game.player.chest().distance_to(at)))
 	if build.has("feedback_loop") and enemy == _focus and _focus_left > 0.0:
 		amount += build.percent("feedback_loop", "damage_pct") * _focus_hits
+	if shot.kind == Weapon.Kind.BOW and shot.can(Source.ON_HIT) and build.has("late_fees"):
+		var owed: Vector2 = _fees.get(enemy, Vector2.ZERO)
+		if owed.x > 0.0:
+			amount += owed.x * build.percent("late_fees", "damage_pct")
 	if _charged.has(enemy):
 		_charged.erase(enemy)
 		game.fx.burst(at, Vector3.UP, Kit.GOLD, 8, true)
@@ -644,6 +658,8 @@ func after_shot(shot: Weapon.Shot) -> void:
 	for enemy in struck:
 		var victim: Target = enemy
 		var dealt := shot.hits[victim]
+		if enemy.hp <= 0 and not dealt.lethal:
+			continue
 		if shot.can(Source.SHOT):
 			_shot_hit(enemy, dealt, shot)
 		if on_hit:
@@ -737,8 +753,6 @@ func _arrow_hit(enemy: Enemy, dealt: Weapon.Damage, shot: Weapon.Shot, struck: A
 	if build.has("late_fees") and not dealt.lethal:
 		var owed: Vector2 = _fees.get(enemy, Vector2.ZERO)
 		_fees[enemy] = Vector2(minf(owed.x + 1.0, build.stat("late_fees", "stacks")), FEE_TIME)
-		if owed.x > 0.0 and _budget > 0:
-			_deal(enemy, dealt.raw * owed.x * build.percent("late_fees", "damage_pct"), shot.heading, Source.Kind.STATUS)
 	# An arrow that goes through a line of enemies uses the line once.
 	var first := enemy == struck[0] and not shot.follow_up
 	if tier > 0:
@@ -778,23 +792,24 @@ func _count_smart(shot: Weapon.Shot, enemy: Enemy, core: bool) -> void:
 	var every := int(build.evolved("Weapon", "hits", 1))
 	if _smart_hits < every:
 		return
-	_smart_hits -= every
-	_smart_rounds += 1
 	var tier := build.tier("Weapon")
-	var launched := Rounds.dart(shot, 1, build.evolved("Weapon", "damage_pct", 1) / 100.0)
-	var from: Vector3 = game.player.chest() + Vector3.UP * 0.7
 	var others := nearest(center(enemy), 26.0, 1, [enemy])
 	var prey := enemy if others.is_empty() else others[0]
+	if tier > 2 and (_smart_rounds + 1) % int(build.evolved("Weapon", "rounds", 3)) == 0 and enemy.hp > 0:
+		prey = enemy
+	if prey.hp <= 0:
+		return
+	_smart_hits -= every
+	_smart_rounds += 1
+	var launched := Rounds.dart(shot, 1, build.evolved("Weapon", "damage_pct", 1) / 100.0)
+	var from: Vector3 = game.player.chest() + Vector3.UP * 0.7
 	if tier > 1:
 		launched.payload = Vector2(build.evolved("Weapon", "radius", 2), build.evolved("Weapon", "damage", 2))
 	if tier > 2 and _smart_rounds % int(build.evolved("Weapon", "rounds", 3)) == 0:
 		launched.missile = true
 		launched.payload = Vector2(build.evolved("Weapon", "radius", 3), build.evolved("Weapon", "damage", 3))
-		if enemy.hp > 0:
-			prey = enemy
-	if prey.hp > 0:
-		game.rounds.fork(launched, from, prey)
-		game.fx.audio.play("release", -15, &"Weapons", 0.8 if launched.missile else 1.5)
+	game.rounds.fork(launched, from, prey)
+	game.fx.audio.play("release", -15, &"Weapons", 0.8 if launched.missile else 1.5)
 
 # Something that explodes has arrived, on an enemy or in the open.
 func burst(shot: Weapon.Shot, at: Vector3) -> void:
@@ -993,7 +1008,7 @@ func _nearest_distance() -> float:
 	var best := INF
 	var from: Vector3 = game.player.chest()
 	for enemy: Enemy in game.enemies:
-		if enemy.hp > 0:
+		if enemy.hp > 0 and not enemy.dormant and enemy.arriving <= 0.0:
 			best = minf(best, center(enemy).distance_squared_to(from))
 	return sqrt(best)
 

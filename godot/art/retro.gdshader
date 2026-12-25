@@ -14,6 +14,7 @@ uniform vec3 hunter_feet = vec3(0., -1000., 0.);
 varying vec3 world;
 varying flat vec2 kind;
 varying flat vec4 paint_in;
+varying flat vec3 world_normal;
 
 float grain(vec2 p) {
 	vec3 h = fract(p.xyx * vec3(.1031, .1099, .1087));
@@ -23,6 +24,7 @@ float grain(vec2 p) {
 
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.)).xyz;
+	world_normal = normalize(mat3(MODEL_MATRIX) * NORMAL);
 	kind = UV;
 	paint_in = COLOR;
 }
@@ -33,18 +35,18 @@ float blob(vec3 feet, float reach) {
 }
 
 void fragment() {
-	// The gradient down a wall lives in COLOR, and the face's own number in paint_in.
-	vec3 paint = pow(COLOR.rgb, vec3(2.2));
+	// The gradient down a wall lives in COLOR (pre-converted with pow(2.2) in lowpoly.gd).
+	vec3 paint = COLOR.rgb;
 	float number = paint_in.a;
 	int what = int(kind.x + .5);
 	vec2 texel = floor(UV2 * texels);
 	vec2 p = (texel + .5) / texels;
 	// Patterns fade into their average before they can shimmer.
-	float blur = length(fwidth(UV2));
+	vec2 uv2_fw = fwidth(UV2);
+	float blur = length(uv2_fw);
 	float near = 1. - smoothstep(.04, .22, blur);
 	float far = 1. - smoothstep(.25, 1.2, blur);
 	vec3 light = vec3(0.);
-	vec3 world_normal = (INV_VIEW_MATRIX * vec4(NORMAL, 0.)).xyz;
 	float speck = grain(texel + number * 91.);
 	if (what != 5) paint *= 1. + .13 * (speck - .5) * near;
 	if (what == 1) {
@@ -84,10 +86,10 @@ void fragment() {
 		paint *= mix(1., .45, step(.27, max(bar.x, bar.y) - .02) * near);
 	} else if (what == 6) {
 		vec2 edge = abs(fract(UV2 / 4. + .5) - .5) * 4.;
-		vec2 aa = fwidth(UV2) + .0001;
+		vec2 aa = uv2_fw + .0001;
 		vec2 line = 1. - smoothstep(vec2(.03), vec2(.03) + aa * 1.5, edge);
 		float shown = 1. - smoothstep(.1, 1.5, blur);
-		paint = mix(paint, pow(line_tint, vec3(1.)), max(line.x, line.y) * shown * .8);
+		paint = mix(paint, line_tint, max(line.x, line.y) * shown * .8);
 	}
 	if (what == 5) {
 		light = paint * max(kind.y, .0);
@@ -95,8 +97,10 @@ void fragment() {
 	} else {
 		light += paint * kind.y;
 	}
-	float up = step(.6, world_normal.y);
-	float shade = max(blob(player_feet, .85), .8 * blob(hunter_feet, 1.7)) * up;
+	float shade = 0.0;
+	if (world_normal.y > 0.6) {
+		shade = max(blob(player_feet, .85), .8 * blob(hunter_feet, 1.7));
+	}
 	ALBEDO = paint * (1. - .55 * shade);
 	EMISSION = light;
 	ROUGHNESS = 1.;

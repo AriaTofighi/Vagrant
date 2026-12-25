@@ -167,15 +167,40 @@ func _ready_flight(bullet: Bullet, draw: float) -> void:
 static func _heavy(shot: Weapon.Shot) -> bool:
 	return shot.form == Weapon.Form.SLUG
 
+var _orb_mesh: SphereMesh
+var _orb_paint: StandardMaterial3D
+var _spare_orbs: Array[MeshInstance3D] = []
+
 func _take(kind: Weapon.Kind) -> MeshInstance3D:
 	if kind == Weapon.Kind.BOW:
 		return _take_arrow()
+	if kind == Weapon.Kind.BLASTER:
+		return _take_orb()
 	if not _spare.is_empty():
 		return _spare.pop_back()
 	var part := MeshInstance3D.new()
 	part.mesh = _streak
 	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Streaks are posed in world space every step.
+	part.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	part.hide()
+	add_child(part)
+	return part
+
+func _take_orb() -> MeshInstance3D:
+	if not _spare_orbs.is_empty():
+		return _spare_orbs.pop_back()
+	if not _orb_mesh:
+		_orb_mesh = SphereMesh.new()
+		_orb_mesh.radius = 0.28
+		_orb_mesh.height = 0.56
+		_orb_mesh.radial_segments = 8
+		_orb_mesh.rings = 4
+		_orb_paint = Kit.material(Color("9465ff"), 3.2)
+	var part := MeshInstance3D.new()
+	part.mesh = _orb_mesh
+	part.material_override = _orb_paint
+	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	part.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	part.hide()
 	add_child(part)
@@ -198,33 +223,77 @@ func _take_arrow() -> MeshInstance3D:
 
 # --- Fixed step ----------------------------------------------------------
 
-func tick(dt: float) -> void:
+var _targets_aabb := AABB()
+var _has_targets := false
+
+func tick(dt: float, targets: Array[Target] = []) -> void:
 	stuck.tick(dt)
-	_advance(bullets.duplicate(), dt)
+	_build_targets_aabb(targets)
+	var space := get_world_3d().direct_space_state
+	var write := 0
+	var count := bullets.size()
+	for i in count:
+		var bullet := bullets[i]
+		if _step_bullet(bullet, dt, space):
+			if write != i:
+				bullets[write] = bullet
+			write += 1
+		else:
+			_retire(bullet)
+			if bullet.volley:
+				bullet.volley.flying -= 1
+	if write < count:
+		bullets.resize(write)
 	# A hit can clear everything, so check that each volley is still wanted.
-	for volley: Volley in _volleys.duplicate():
-		if not _volleys.has(volley):
+	for j in range(_volleys.size() - 1, -1, -1):
+		if j >= _volleys.size():
 			continue
+		var volley := _volleys[j]
 		if not volley.found.is_empty():
 			volley.gather -= 1
 		if volley.flying == 0 or volley.gather <= 0:
 			_settle(volley)
+	_has_targets = false
+
+func _build_targets_aabb(targets: Array[Target]) -> void:
+	_has_targets = false
+	if targets.is_empty():
+		return
+	var first := true
+	var pad := maxf(HEAVY_CATCH, CATCH[2]) + 6.0
+	for target in targets:
+		if not is_instance_valid(target) or not target.is_inside_tree() or target.hp <= 0:
+			continue
+		var p := target.global_position
+		var h := (target as Enemy).marker_height if target is Enemy else 2.5
+		var box := AABB(p - Vector3(pad, pad, pad), Vector3(pad * 2.0, h + pad * 2.0, pad * 2.0))
+		if first:
+			_targets_aabb = box
+			first = false
+		else:
+			_targets_aabb = _targets_aabb.merge(box)
+	_has_targets = not first
+
+func _step_bullet(bullet: Bullet, dt: float, space: PhysicsDirectSpaceState3D) -> bool:
+	var going := true
+	var left := minf(bullet.speed * dt, bullet.limit - bullet.travelled)
+	if bullet.drop > 0.0:
+		bullet.heading = (bullet.heading * bullet.speed + Vector3.DOWN * bullet.drop * dt).normalized()
+	if bullet.volley:
+		_follow(bullet, space)
+		going = _fly(bullet, left, space)
+	else:
+		bullet.position += bullet.heading * left
+		bullet.travelled += left
+	if going and bullet.travelled < bullet.limit - .001:
+		_draw_streak(bullet)
+		return true
+	return false
 
 func _advance(moving: Array[Bullet], dt: float) -> void:
 	var space := get_world_3d().direct_space_state
 	for bullet in moving:
-		var going := true
-		var left := minf(bullet.speed * dt, bullet.limit - bullet.travelled)
-		if bullet.drop > 0.0:
-			bullet.heading = (bullet.heading * bullet.speed + Vector3.DOWN * bullet.drop * dt).normalized()
-		if bullet.volley:
-			_follow(bullet, space)
-			going = _fly(bullet, left, space)
-		else:
-			bullet.position += bullet.heading * left
-			bullet.travelled += left
-		if going and bullet.travelled < bullet.limit - .001:
-			_draw_streak(bullet)
+		if _step_bullet(bullet, dt, space):
 			continue
 		bullets.erase(bullet)
 		_retire(bullet)
@@ -291,10 +360,18 @@ func _contact(bullet: Bullet, to: Vector3, space: PhysicsDirectSpaceState3D) -> 
 	var hit := _ray(bullet, to, space)
 	if Weapon.target_of(hit):
 		return hit
+	var end_pt: Vector3 = hit.get("position", to)
+	if _has_targets:
+		var seg_min := bullet.position.min(end_pt)
+		var seg_max := bullet.position.max(end_pt)
+		var r := HEAVY_CATCH if _heavy(bullet.volley.shot) else CATCH[bullet.kind]
+		var seg_box := AABB(seg_min - Vector3(r, r, r), (seg_max - seg_min) + Vector3(r * 2.0, r * 2.0, r * 2.0))
+		if not _targets_aabb.intersects(seg_box):
+			return hit
 	_ball.radius = HEAVY_CATCH if _heavy(bullet.volley.shot) else CATCH[bullet.kind]
 	_shape_query.exclude = bullet.passed
 	_shape_query.transform.origin = bullet.position
-	_shape_query.motion = hit.get("position", to) - bullet.position
+	_shape_query.motion = end_pt - bullet.position
 	_shape_query.margin = 0.0
 	var reached := space.cast_motion(_shape_query)[1]
 	if reached >= 1.0:
@@ -343,6 +420,10 @@ func _draw_streak(bullet: Bullet) -> void:
 	if bullet.kind == Weapon.Kind.BOW:
 		_draw_arrow(bullet, head)
 		return
+	if bullet.kind == Weapon.Kind.BLASTER:
+		bullet.part.global_transform = Transform3D(Basis.IDENTITY, bullet.position)
+		bullet.part.show()
+		return
 	Kit.span(bullet.part, tail, head, WIDTH[bullet.kind] * bullet.width)
 
 func _draw_arrow(bullet: Bullet, head: Vector3) -> void:
@@ -357,7 +438,12 @@ func _draw_arrow(bullet: Bullet, head: Vector3) -> void:
 
 func _retire(bullet: Bullet) -> void:
 	bullet.part.hide()
-	(_spare_arrows if bullet.kind == Weapon.Kind.BOW else _spare).append(bullet.part)
+	if bullet.kind == Weapon.Kind.BOW:
+		_spare_arrows.append(bullet.part)
+	elif bullet.kind == Weapon.Kind.BLASTER:
+		_spare_orbs.append(bullet.part)
+	else:
+		_spare.append(bullet.part)
 
 func forget(target: Target) -> void:
 	stuck.forget(target)
