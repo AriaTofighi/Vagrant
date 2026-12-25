@@ -2,6 +2,7 @@ extends ColorRect
 
 # Upgrade choice and end-of-run results for a run. The fight stands still
 # underneath. Pick with the mouse, the number keys, or arrows and Enter.
+const Progression = preload("res://tuning/progression.gd")
 const Kit = preload("res://art/kit.gd")
 # The HUD's typeface, so the screens read as part of the same display.
 const HEADING = preload("res://art/fonts/Tomorrow-ExtraBoldItalic.ttf")
@@ -659,12 +660,52 @@ func _result_build(column: Control, build: Build) -> void:
 	for id: String in build.upgrades.slice(start, start + PIECES_PER_PAGE):
 		_result_piece(grid, id, Build.title(id), build.level(id))
 
-func _result_summary(column: Control, run, won: bool) -> void:
+func _score_part(row: Control, title: String, value: String, points: float, target: String) -> void:
+	var cell := VBoxContainer.new()
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.add_theme_constant_override("separation", _px(7))
+	row.add_child(cell)
+	var line := HBoxContainer.new()
+	cell.add_child(line)
+	_text(line, title, 21, MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_text(line, "%.1f / %d" % [points, Progression.MAX_POINTS], 21, Kit.GOLD, true)
+	_text(cell, value, 40).add_theme_font_override("font", _numbers)
+	var bar := ColorRect.new()
+	bar.color = Color("39485e")
+	bar.custom_minimum_size.y = _px(7)
+	cell.add_child(bar)
+	var fill := ColorRect.new()
+	fill.color = Kit.GOLD
+	fill.anchor_right = points / Progression.MAX_POINTS
+	fill.anchor_bottom = 1.0
+	bar.add_child(fill)
+	_text(cell, target, 17, MUTED)
+
+func _performance(column: Control, run) -> void:
+	var score: Dictionary = run.record
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", _px(42))
+	column.add_child(row)
+	_score_part(row, "Damage taken", str(run.damage_taken), score.damage_points,
+		"Full points at 0   /   None at %d" % Progression.DAMAGE_LIMIT)
+	_score_part(row, "Completion time", _clock(run.elapsed), score.time_points,
+		"Full points to %s   /   None at %s" % [_clock(Progression.FULL_TIME), _clock(Progression.TIME_LIMIT)])
+	_gap(column, 4)
+	var detail := HBoxContainer.new()
+	column.add_child(detail)
+	var goal := "Highest rank reached"
+	if score.has("next_rank"):
+		var unit := "point" if score.needed == 1.0 else "points"
+		goal = "%.1f %s to %s rank" % [score.needed, unit, score.next_rank]
+	_text(detail, goal, 21, Kit.GOLD).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_text(detail, "%d %s    /    Level %d" % [run.kills, "kill" if run.kills == 1 else "kills", run.experience.level], 19, MUTED)
+
+func _failure_stats(column: Control, run) -> void:
 	var strip := HBoxContainer.new()
 	strip.add_theme_constant_override("separation", _px(16))
 	column.add_child(strip)
 	var stats := [["Time", _clock(run.elapsed)], ["Kills", str(run.kills)],
-		["Damage taken", str(run.damage_taken)], ["Core hits", "%d%%" % roundi(run.core_ratio() * 100)],
+		["Damage taken", str(run.damage_taken)],
 		["Level", str(run.experience.level)]]
 	for stat: Array in stats:
 		var cell := VBoxContainer.new()
@@ -677,6 +718,12 @@ func _result_summary(column: Control, run, won: bool) -> void:
 		cell.add_child(rule)
 		_text(cell, stat[1], 40).add_theme_font_override("font", _numbers)
 		_text(cell, stat[0], 19, MUTED)
+
+func _result_summary(column: Control, run, won: bool) -> void:
+	if won:
+		_performance(column, run)
+	else:
+		_failure_stats(column, run)
 	_gap(column, 10)
 	var rewards := PackedStringArray()
 	if won and run.record.get("unlocked_next", false) and not run.progression.save_failed:
@@ -712,12 +759,15 @@ func _build_results(run) -> void:
 	var words := VBoxContainer.new()
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(words)
-	_text(words, "NOTICE REFUSED" if won else "EVICTED", 52, Kit.WHITE, true)
+	_text(words, "RUN COMPLETE" if won else "RUN FAILED", 52, Kit.WHITE, true)
 	var mode := "Co-op" if run.game.coop.active else "Solo"
 	var summary := "%s defeated" % Catalog.title(run.game.wave_spawner.agent_id) if won else "%s, Space %d of %d" % [run.game.wave_spawner.theme, run.space, run.last_space]
 	_text(words, "%s    /    Tier %d    /    %s" % [mode, run.game.active_difficulty.tier, summary], 20, MUTED)
 	if won:
-		var badge := _text(top, run.record.rank, 92, Kit.GOLD, true)
+		var points := _text(top, "%.1f / 100" % run.record.total, 30, Kit.WHITE, true)
+		points.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		top.add_theme_constant_override("separation", _px(24))
+		var badge := _text(top, run.record.rank, 84, Kit.GOLD, true)
 		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_gap(column, 12)
 	if _result_page == 0:

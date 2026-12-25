@@ -334,6 +334,8 @@ Up to four players, one of them hosting. Offline play never needs a connection.
 
 Death ends the run. You keep new **options**, never permanent power. Feats unlock weapons and upgrades, and [unlocks.gd](godot/run/unlocks.gd) lists them. Clearing a run opens the next Clearance Tier. Every run has a seed that plays it again. Best times and ranks are saved.
 
+**Run Complete** grades only damage taken and completion time. Each is worth 50 points. Damage points fall linearly from 50 at zero damage to zero at 700 damage. Time points stay at 50 through 15 minutes and fall linearly to zero at 45 minutes. Add the two displayed scores, each rounded to tenths. S starts at 85, A at 70 and B at 50. Other clears earn C. **Run Failed** shows the run stats without a grade.
+
 ### Design rules
 
 1. **Movement is the best defence and the best offence.** If standing still or floating safely wins, fix that first.
@@ -344,7 +346,6 @@ Death ends the run. You keep new **options**, never permanent power. Feats unloc
 
 ### Dropped
 
-- Loitering, Trespass, Breaking In, Resisting and Eviction, their nine Agents and the Landlord. Git history keeps them.
 - The ten-wave run. There is one way to play, so there is no run to choose.
 - Three Agents at once, picked in any order, with survivors learning new attacks. The best plan was to ignore everything else, and it took reading to follow.
 - The grapple, and the Traversal Trial that was built around it.

@@ -4,14 +4,15 @@ extends RefCounted
 const SAVE := "user://progression-v1.dat"
 const MAX_TIER := 5
 const RANKS := ["C", "B", "A", "S"]
-const PAR_TIME := 75.0
+const RANK_MINIMUMS := [0, 50, 70, 85]
+const MAX_POINTS := 50
+const FULL_TIME := 15 * 60
+const TIME_LIMIT := 45 * 60
+const DAMAGE_LIMIT := 700
+
 var path := SAVE
 # An older save to take the open tiers from, the first time there is no save here.
 var earlier := ""
-# What a perfect score asks for. Longer modes set their own before recording.
-var par_time := PAR_TIME
-var damage_limit := 100.0
-var chain_goal := 8.0
 var highest_unlocked_tier := 0
 var selected_tier := 0
 var tier_stats := {}
@@ -30,22 +31,23 @@ func _reset() -> void:
 static func blank() -> Dictionary:
 	return {"clears": 0, "best_time": 0.0, "best_rank": "", "lowest_damage_taken": 0}
 
-# Out of 100: damage avoided 40 (none taken = 40, a full 100 HP bar or more = 0),
-# core accuracy 30 (share of hits on Gold cores), pace 20 (full at PAR_TIME,
-# none at 2.5x par) and tech chains 10 (full at 8). S >= 85, A >= 70, B >= 50, else C.
-static func rank_for(elapsed: float, damage_taken: int, core_ratio: float, tech_chains: int,
-		par := PAR_TIME, damage_cap := 100.0, chains := 8.0) -> String:
-	var score := 40.0 * clampf(1.0 - damage_taken / damage_cap, 0.0, 1.0)
-	score += 30.0 * clampf(core_ratio, 0.0, 1.0)
-	score += 20.0 * clampf((2.5 * par - elapsed) / (1.5 * par), 0.0, 1.0)
-	score += 10.0 * clampf(tech_chains / chains, 0.0, 1.0)
-	if score >= 85.0:
-		return "S"
-	if score >= 70.0:
-		return "A"
-	if score >= 50.0:
-		return "B"
-	return "C"
+# Grade the same tenths of a point that the player sees. A clear is scored
+# identically whether or not it qualifies for a personal record.
+static func score_run(elapsed: float, damage_taken: int) -> Dictionary:
+	var time_fraction := inverse_lerp(float(TIME_LIMIT), float(FULL_TIME), elapsed)
+	var damage_fraction := 1.0 - float(damage_taken) / DAMAGE_LIMIT
+	var time_points := roundi(MAX_POINTS * 10 * clampf(time_fraction, 0.0, 1.0))
+	var damage_points := roundi(MAX_POINTS * 10 * clampf(damage_fraction, 0.0, 1.0))
+	var total := time_points + damage_points
+	var index := 0
+	while index + 1 < RANKS.size() and total >= RANK_MINIMUMS[index + 1] * 10:
+		index += 1
+	var score := {"rank": RANKS[index], "total": total / 10.0,
+		"time_points": time_points / 10.0, "damage_points": damage_points / 10.0}
+	if index + 1 < RANKS.size():
+		score.next_rank = RANKS[index + 1]
+		score.needed = (RANK_MINIMUMS[index + 1] * 10 - total) / 10.0
+	return score
 
 func select_tier(tier: int) -> void:
 	selected_tier = clampi(tier, 0, highest_unlocked_tier)
@@ -58,10 +60,10 @@ func record_coop_clear(tier: int) -> bool:
 	save_data()
 	return true
 
-func record_run_clear(tier: int, elapsed: float, damage_taken: int, core_ratio: float,
-		tech_chains: int) -> Dictionary:
+func record_run_clear(tier: int, elapsed: float, damage_taken: int) -> Dictionary:
 	tier = clampi(tier, 0, MAX_TIER)
-	var rank := rank_for(elapsed, damage_taken, core_ratio, tech_chains, par_time, damage_limit, chain_goal)
+	var result := score_run(elapsed, damage_taken)
+	var rank: String = result.rank
 	var stats: Dictionary = tier_stats[tier]
 	var first: bool = stats.clears == 0
 	var best_time: bool = first or elapsed < stats.best_time
@@ -77,9 +79,10 @@ func record_run_clear(tier: int, elapsed: float, damage_taken: int, core_ratio: 
 	if unlocked:
 		highest_unlocked_tier = tier + 1
 	save_data()
-	return {"unlocked_next": unlocked, "rank": rank, "tier": tier,
+	result.merge({"unlocked_next": unlocked, "tier": tier,
 		"highest_unlocked_tier": highest_unlocked_tier, "new_best_time": best_time,
-		"new_best_rank": best_rank, "stats": stats.duplicate()}
+		"new_best_rank": best_rank, "stats": stats.duplicate()})
+	return result
 
 func save_data() -> void:
 	var file := FileAccess.open_compressed(path + ".tmp", FileAccess.WRITE)

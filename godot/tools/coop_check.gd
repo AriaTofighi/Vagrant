@@ -535,7 +535,7 @@ func _world() -> void:
 		host.wave_spawner.idle = 0.0
 		await step()
 		seen = seen or host.wave_spawner.wave_size >= before + 3
-	expect(guest.wave_spawner.exposed and seen, "a guest who loiters is caught by everyone's machines")
+	expect(guest.wave_spawner.exposed and seen, "a guest who stays still is caught by everyone's machines")
 	expect(not host.wave_spawner.exposed, "and the host is not")
 
 func _spaces() -> void:

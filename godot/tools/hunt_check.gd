@@ -555,9 +555,9 @@ func check_hud() -> void:
 	var caught := [0]
 	hunt.caught.connect(func() -> void: caught[0] += 1)
 	game.player.position = Vector3(0, 0.02, 24)
-	await step(int((Hunt.LOITER_TIME + 0.5) * 120))
-	expect(caught[0] == 1 and hunt.exposed, "loitering is noticed")
-	await step(int(Hunt.LOITER_REPEAT * 120))
+	await step(int((Hunt.IDLE_TIME + 0.5) * 120))
+	expect(caught[0] == 1 and hunt.exposed, "inactivity is detected")
+	await step(int(Hunt.IDLE_REPEAT * 120))
 	expect(caught[0] == 2, "and noticed again")
 	game.player.velocity = Vector3(0, 0, -14)
 	await step(2)
@@ -635,6 +635,20 @@ func check_run() -> void:
 	await step(420)
 	expect(run.build.spent() == 4, "four evolutions in a run")
 	expect(run.state == run.State.WON and run.record.has("rank"), "beating the last Agent wins the run, with a rank")
+	var expected := run.Progression.score_run(run.elapsed, run.damage_taken)
+	expect(run.record == expected, "automated clears show the full two-part score without saving")
+	for window in [Vector2i(900, 580), Vector2i(1280, 720), Vector2i(3840, 2160)]:
+		root.size = window
+		for i in 3:
+			await process_frame
+		var labels := PackedStringArray()
+		for node in game.screen.find_children("*", "Control", true, false):
+			if node is Label or node is Button:
+				labels.append(node.text)
+				expect(game.screen.get_global_rect().encloses(node.get_global_rect()), "%s result fits: %s" % [window, node.text])
+		expect("RUN COMPLETE" in labels and "Damage taken" in labels and "Completion time" in labels,
+			"%s shows both grading factors" % window)
+		expect("%.1f / 100" % expected.total in labels, "%s shows the final score" % window)
 	finished += 1
 
 func check_dev() -> void:

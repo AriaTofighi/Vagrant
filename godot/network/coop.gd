@@ -431,7 +431,7 @@ func _judge() -> void:
 @rpc("authority", "call_local", "reliable")
 func lose() -> void:
 	if active and game.run:
-		game.run.evict()
+		game.run.end_run_loss()
 
 # --- Waiting for each other ----------------------------------------------
 
