@@ -150,3 +150,7 @@ fieldset{border:none;padding:0;margin:0;min-width:0}
 @media(max-width:900px){.results{display:flex;flex-direction:column-reverse}.ranking,#review{width:100%}#review{position:static}.compare-heading h1{font-size:23px}.offer .game{min-height:0}.columns>div{margin-bottom:16px}.comparison-stats{min-height:0}}
 @media(max-width:900px){.controls{display:block}.preview{position:static;margin-top:24px}.columns{grid-template-columns:1fr}.columns .game{min-height:280px}.brand{font-size:0}.actions{gap:2px}.brand svg{width:24px}nav button{padding:3px 7px 0}.paper.split{display:flex;flex-direction:column}.split #source,.split article{height:50%}}
 @media(max-width:720px){header{height:auto;min-height:92px;flex-wrap:wrap;gap:0 6px;padding:9px 10px 0}.brand{font-size:20px}nav{order:3;width:100%;height:42px;overflow-x:auto}.actions button{padding:6px 9px}main{display:block;height:auto}aside{max-height:290px}aside>div:first-child{padding:12px 14px 4px}aside .row{margin-bottom:5px}#list{min-height:88px}.paper{height:78dvh;flex:auto}article{padding:24px}.titlebar{padding:12px 18px}#status:not(.error){display:none}.stats .row{grid-template-columns:1fr repeat(var(--levels,3),minmax(40px,62px))}.comparison{padding:25px 18px}}
+
+.font-lab{font-size:14px;font-weight:600;color:var(--sky);white-space:nowrap;text-decoration:none;padding:12px 6px}
+.font-lab:hover{text-decoration:underline}
+header nav{overflow-x:auto}
