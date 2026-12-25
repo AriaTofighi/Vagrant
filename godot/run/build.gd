@@ -97,6 +97,15 @@ static func rarity(id: String) -> String:
 static func top_level(id: String) -> int:
 	return int(Catalogue.DATA[id].levels)
 
+# Upgrades by family, in the order of the families.
+func by_family() -> Dictionary:
+	var groups := {}
+	for one in FAMILIES:
+		var some := upgrades.filter(func(id: String) -> bool: return family(id) == one)
+		if not some.is_empty():
+			groups[one] = some
+	return groups
+
 static func numeral(rank: int) -> String:
 	return ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"][clampi(rank, 0, 10)]
 

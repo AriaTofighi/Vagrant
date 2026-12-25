@@ -192,7 +192,7 @@ func _fill_alone(page: Control, build: Build) -> void:
 		title.custom_minimum_size.y = _px(62)
 	var families := _stack(row, PAGE - PERSON - 40, 12)
 	families.alignment = BoxContainer.ALIGNMENT_CENTER
-	var groups := _groups(build)
+	var groups := build.by_family()
 	if groups.is_empty():
 		_text(families, "No upgrades yet", BODY, 24, MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		return
@@ -216,15 +216,6 @@ func _tall(groups: Dictionary, wide: float, side: float) -> float:
 
 static func _across(wide: float, side: float) -> int:
 	return maxi(1, floori((wide + GAP) / (side + GAP)))
-
-# Upgrades by family, in the order of the families.
-static func _groups(build: Build) -> Dictionary:
-	var groups := {}
-	for family in Build.FAMILIES:
-		var some := build.upgrades.filter(func(id: String) -> bool: return Build.family(id) == family)
-		if not some.is_empty():
-			groups[family] = some
-	return groups
 
 # --- Co-op ---------------------------------------------------------------
 
@@ -272,7 +263,7 @@ func _fill_group(page: Control, everyone: Array) -> void:
 		for slot in Build.Evolutions.SLOTS:
 			_core(cores, number, build, slot, 60)
 		var ids := []
-		for some: Array in _groups(build).values():
+		for some: Array in build.by_family().values():
 			ids.append_array(some)
 		if ids.is_empty():
 			_text(row, "No upgrades yet", BODY, 18, MUTED).size_flags_vertical = Control.SIZE_SHRINK_CENTER

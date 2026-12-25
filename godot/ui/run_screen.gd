@@ -112,7 +112,8 @@ signal picked(index: int)
 signal retry
 signal _kept
 signal _next_result
-const PIECES_PER_PAGE := 18
+const ROWS_PER_PAGE := 8
+const FAMILY_NAMES: Array[String] = ["Weapon", "Exploit", "Movement", "Stats"]
 var _result_page := 0
 var _build_pages := 0
 signal replay
@@ -239,7 +240,10 @@ func choose_contract(contracts: Array) -> void:
 
 func results(run) -> void:
 	_result_page = 0
-	_build_pages = ceili(run.build.upgrades.size() / float(PIECES_PER_PAGE))
+	_build_pages = 0
+	if not run.build.upgrades.is_empty():
+		for pieces: Array in _result_columns(run.build):
+			_build_pages = maxi(_build_pages, ceili(pieces.size() / float(ROWS_PER_PAGE)))
 	for slot in Build.Evolutions.SLOTS:
 		if run.build.tier(slot) > 0:
 			_build_pages = maxi(1, _build_pages)
@@ -662,26 +666,32 @@ func _build_owned(parent: Control, build: Build) -> void:
 	row.custom_minimum_size.y = _px(50)
 	parent.add_child(row)
 	var owned: Array = build.upgrades
-	# A long run's worth still fits on one line.
-	var pitch := minf(_px(45), size.x * 0.94 / maxi(1, owned.size()))
+	var families := build.by_family()
+	# A long run's worth still fits on one line, with a gap between families.
+	var pitch := minf(_px(45), size.x * 0.94 / maxf(1.0, owned.size() + families.size() * 0.5))
 	row.add_theme_constant_override("separation", floori(pitch * 0.2))
 	_tiles.prepare(owned, floori(pitch * 0.8))
-	for id: String in owned:
-		var group := VBoxContainer.new()
-		group.add_theme_constant_override("separation", _px(4))
-		row.add_child(group)
-		group.add_child(_tiles.picture(id))
-		var marks := Pips.new()
-		marks.owned = build.level(id)
-		marks.top = marks.owned
-		marks.tint = Symbol.ink(id)
-		marks.custom_minimum_size.y = _px(3)
-		group.add_child(marks)
-		_owned[id] = group
+	for family: String in families:
+		if row.get_child_count() > 0:
+			var space := Control.new()
+			space.custom_minimum_size.x = floori(pitch * 0.3)
+			row.add_child(space)
+		for id: String in families[family]:
+			var group := VBoxContainer.new()
+			group.add_theme_constant_override("separation", _px(4))
+			row.add_child(group)
+			group.add_child(_tiles.picture(id))
+			var marks := Pips.new()
+			marks.owned = build.level(id)
+			marks.top = marks.owned
+			marks.tint = Symbol.ink(id)
+			marks.custom_minimum_size.y = _px(3)
+			group.add_child(marks)
+			_owned[id] = group
 
 func _result_piece(grid: Control, id: String, title: String, level: int) -> void:
 	var row := HBoxContainer.new()
-	row.custom_minimum_size.x = _px(290)
+	row.custom_minimum_size.x = _px(220)
 	row.add_theme_constant_override("separation", _px(10))
 	grid.add_child(row)
 	if Build.UPGRADES.has(id):
@@ -690,30 +700,46 @@ func _result_piece(grid: Control, id: String, title: String, level: int) -> void
 		var icon := Symbol.new(id)
 		icon.custom_minimum_size = Vector2.ONE * _px(36)
 		row.add_child(icon)
-	var label := _text(row, title, 19)
+	var label := _text(row, title, 17)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var count := _text(row, str(level), 19, Symbol.ink(id))
+	var count := _text(row, str(level), 17, Symbol.ink(id))
 	count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 func _result_build(column: Control, build: Build) -> void:
 	var page := "   %d / %d" % [_result_page, _build_pages] if _build_pages > 1 else ""
 	_text(column, "Build" + page, 22, MUTED, true)
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", _px(30))
-	grid.add_theme_constant_override("v_separation", _px(9))
-	column.add_child(grid)
-	for slot in Build.Evolutions.SLOTS:
-		var tier := build.tier(slot)
-		if tier > 0:
-			var path := build.path(slot)
-			_result_piece(grid, path, Build.Evolutions.title(path, tier), tier)
 	_tiles.prepare(build.upgrades, _px(36))
-	var start := (_result_page - 1) * PIECES_PER_PAGE
-	for id: String in build.upgrades.slice(start, start + PIECES_PER_PAGE):
-		_result_piece(grid, id, Build.title(id), build.level(id))
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", _px(20))
+	column.add_child(columns)
+	var sorted := _result_columns(build)
+	for i in Build.FAMILIES.size():
+		var family := VBoxContainer.new()
+		family.add_theme_constant_override("separation", _px(9))
+		family.custom_minimum_size.x = _px(220)
+		columns.add_child(family)
+		_text(family, FAMILY_NAMES[i], 17, Symbol.tint(Build.FAMILIES[i]), true)
+		var start := (_result_page - 1) * ROWS_PER_PAGE
+		for id: String in sorted[i].slice(start, start + ROWS_PER_PAGE):
+			if Build.UPGRADES.has(id):
+				_result_piece(family, id, Build.title(id), build.level(id))
+			else:
+				var tier := build.tier(Build.Evolutions.SLOTS[i])
+				_result_piece(family, id, Build.Evolutions.title(id, tier), tier)
+
+# One column for each family, with the evolution that shares its color on top.
+static func _result_columns(build: Build) -> Array[Array]:
+	var families := build.by_family()
+	var columns: Array[Array] = []
+	for i in Build.FAMILIES.size():
+		var pieces: Array = families.get(Build.FAMILIES[i], []).duplicate()
+		var slot: String = Build.Evolutions.SLOTS[i]
+		if build.tier(slot) > 0:
+			pieces.push_front(build.path(slot))
+		columns.append(pieces)
+	return columns
 
 func _input(event: InputEvent) -> void:
 	if visible and event is InputEventScreenTouch and event.pressed:

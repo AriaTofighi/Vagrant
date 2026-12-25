@@ -721,6 +721,22 @@ func check_run() -> void:
 	expect(run.state == run.State.WON and run.record.has("rank"), "beating the last Agent wins the run, with a rank")
 	var expected := run.Progression.score_run(run.elapsed, run.damage_taken)
 	expect(run.record == expected, "automated clears show the full two-part score without saving")
+	# The build pages, with one family as full as it gets.
+	for id: String in Build.UPGRADES:
+		if run.build.family(id) == "Weapon":
+			run.build.add(id)
+	game.screen.results(run)
+	for window in [Vector2i(900, 580), Vector2i(1280, 720), Vector2i(3840, 2160)]:
+		root.size = window
+		for page in range(1, game.screen._build_pages + 1):
+			game.screen._result_page = page
+			game.screen._rebuild.call()
+			for i in 3:
+				await process_frame
+			for node in game.screen.find_children("*", "Control", true, false):
+				if node is Label or node is Button:
+					expect(game.screen.get_global_rect().encloses(node.get_global_rect()), "%s build page %d fits: %s" % [window, page, node.text])
+	game.screen.results(run)
 	for window in [Vector2i(900, 580), Vector2i(1280, 720), Vector2i(3840, 2160)]:
 		root.size = window
 		for i in 3:
