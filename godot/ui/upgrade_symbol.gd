@@ -1,6 +1,6 @@
 extends Control
 
-# The picture for one upgrade or evolution path, drawn at its final pixel size. Cards show the glyph alone. Small inventory icons keep the hexagon.
+# The picture for one upgrade or evolution path, drawn at its final pixel size. Evolution cards show the glyph alone, and upgrade cards show art/upgrade_art.gd. Small inventory icons keep the hexagon.
 const Kit = preload("res://art/kit.gd")
 const Build = preload("res://run/build.gd")
 const Glyphs = preload("res://ui/glyphs.gd")

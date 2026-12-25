@@ -15,6 +15,8 @@ const Weapon = preload("res://combat/weapon.gd")
 const Enemy = preload("res://combat/enemy.gd")
 const Target = preload("res://combat/target.gd")
 const Glyphs = preload("res://ui/glyphs.gd")
+const UpgradeArt = preload("res://art/upgrade_art.gd")
+const UpgradePicture = preload("res://ui/upgrade_picture.gd")
 const DT := 1.0 / 120.0
 const TESTS := ["curve", "data", "offers", "stacking", "distributions", "order", "budget", "choices", "emp", "field", "statuses",
 	"dash", "copies", "desync", "carbine", "shotgun", "bow", "blaster", "limits", "reset", "dev", "soak"]
@@ -144,6 +146,11 @@ func test_data() -> void:
 		var record: Dictionary = Build.UPGRADES[id]
 		families[record.family] = families.get(record.family, 0) + 1
 		expect(Glyphs.LIST.has(id), "a picture for " + id)
+		var model := UpgradeArt.mesh(id, UpgradePicture.field(id))
+		expect(model != null, "a model for " + id)
+		if model:
+			var room := model.get_aabb()
+			expect(room.position.x > -2.0 and room.end.x < 2.0 and room.end.y < 1.35 and room.size.y > 0.5, "the model of %s fits its card (%s)" % [id, room])
 		expect(Build.RARITIES.has(record.rarity) and Build.FAMILIES.has(record.family), "the kind of " + id)
 		for mod: Array in record.mods:
 			expect(Stats.TABLE.has(mod[0]) and ["flat", "add", "times", "cut"].has(mod[1]) and record.stats.has(mod[2]), "a modifier of " + id)

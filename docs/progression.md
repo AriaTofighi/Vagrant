@@ -200,7 +200,7 @@ The header of each measuring tool shows how to run it. `progression_check.gd` is
 ## Add an upgrade
 
 1. Add a record to `catalogue.gd`. The comment at the top explains each field. Keep the block valid JSON.
-2. Add a picture under the same ID to `LIST` in [glyphs.gd](../godot/ui/glyphs.gd).
+2. Add a small icon under the same ID to `LIST` in [glyphs.gd](../godot/ui/glyphs.gd), and a low-poly model for the card to `_model` in [upgrade_art.gd](../godot/art/upgrade_art.gd). Use only the paints listed there. `card_gallery.gd` in `godot/tools` saves a picture of each card.
 3. If it only changes numbers, use `mods` and skip to step 7.
 4. If it needs a new condition, add it to `Combat.strength`.
 5. For anything else, add the behaviour to `combat.gd`. Read values with `build.stat`. Deal damage through `strike`, `blast` or `add_pool`, with the right source. Give refunds and healing a limit with `_ration`.

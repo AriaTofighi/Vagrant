@@ -2,7 +2,7 @@ extends RefCounted
 
 # Every regular upgrade, one record per line. Edit with Open Vagrant Studio.cmd.
 # Keep the data block valid JSON. An upgrade that only changes numbers needs a
-# record here and a glyph in ui/glyphs.gd, and no other code.
+# record here, a glyph in ui/glyphs.gd and a model in art/upgrade_art.gd.
 #
 # family    Weapon, Exploit, Movement, Stat or Synergy.
 # rarity    Common, Rare, Epic or Legendary. levels.gd holds the weights.

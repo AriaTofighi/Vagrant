@@ -8,6 +8,8 @@ const HEADING = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf
 const BODY = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
 const Build = preload("res://run/build.gd")
 const Symbol = preload("res://ui/upgrade_symbol.gd")
+const Picture = preload("res://ui/upgrade_picture.gd")
+const CardFace = preload("res://ui/card_face.gd")
 const AgentSymbol = preload("res://ui/agent_symbol.gd")
 const Contract = preload("res://run/contract.gd")
 const Catalog = preload("res://combat/enemy_catalog.gd")
@@ -16,7 +18,7 @@ const CALM := Color("8fb4e8")
 const MUTED := Color("bdc3cc")
 const QUIET := Color("8794a8")
 const PORTRAITS := "res://art/portraits/%s.png"
-const CARD := Vector2(346, 452)
+const CARD := Vector2(346, 500)
 const CONTRACT := Vector2(400, 520)
 const BRANCH := Vector2(318, 540)
 const STAT_WORDS := {"Weapon": "Weapon Mod", "Exploit": "Exploit Mod", "Movement": "Movement Mod", "Stat": "Stat Upgrade", "Synergy": "Synergy Mod"}
@@ -33,6 +35,8 @@ class Pips extends Control:
 	var owned := 0
 	var top := 1
 	var tint := Color.WHITE
+	var next := Kit.GOLD
+	var empty := Color("2b3a53")
 
 	func _draw() -> void:
 		var wide := size.y * 4.4
@@ -41,19 +45,29 @@ class Pips extends Control:
 		var left := roundf((size.x - top * wide - (top - 1) * gap) * 0.5)
 		for i in top:
 			var x := left + i * (wide + gap)
-			var ink := Color("2b3a53")
+			var ink := empty
 			if i < owned:
 				ink = tint
 			elif i == owned:
-				ink = Kit.GOLD
+				ink = next
 			draw_colored_polygon(PackedVector2Array([Vector2(x + lean, 0), Vector2(x + wide + lean, 0), Vector2(x + wide, size.y), Vector2(x, size.y)]), ink)
 
-# Keep the face quiet. Only the current choice gets an outline.
+# Rarity as one to four diamonds, so it needs no color of its own.
+class Gems extends Control:
+	var count := 1
+	var tint := Color.WHITE
+	var empty := Color.GRAY
+
+	func _draw() -> void:
+		var radius := size.y * 0.5
+		for i in 4:
+			var at := Vector2(radius + i * size.y * 1.15, radius)
+			draw_colored_polygon(PackedVector2Array([at + Vector2(0, -radius), at + Vector2(radius, 0), at + Vector2(0, radius), at + Vector2(-radius, 0)]), tint if i < count else empty)
+
+# The face of evolutions and contracts. Upgrades use card_face.gd. Only the current choice gets an outline.
 class Face extends Control:
 	var tint := Color.WHITE
 	var unit := 1.0
-	# Rarity, along the top edge. Common cards have none.
-	var rim := Color.TRANSPARENT
 	var lit := 0.0:
 		set(value):
 			if lit != value:
@@ -65,8 +79,6 @@ class Face extends Control:
 		var shape := PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0),
 			Vector2(size.x, size.y - cut), Vector2(size.x - cut, size.y), Vector2(0, size.y)])
 		draw_colored_polygon(shape, Color("151e2d").lerp(Color("202e42"), lit))
-		if rim.a > 0.0:
-			draw_rect(Rect2(0, 0, size.x, maxf(2.0, roundf(5 * unit))), rim)
 		if lit > 0.0:
 			shape.append(shape[0])
 			draw_polyline(shape, Color(tint, lit), maxf(1.0, roundf(2 * unit)), true)
@@ -104,6 +116,8 @@ var _build_pages := 0
 signal replay
 signal leave
 
+# The Space the cards belong to, by its name in spaces/directory.gd.
+var place := CardFace.FIRST
 var choosing := false
 # An evolution cannot be undone, so the first press only selects it.
 var evolving := false
@@ -115,7 +129,8 @@ var _selected := 0
 var _cards: Array[Button] = []
 var _families: Array[String] = []
 var _lifts: Array[float] = []
-var _faces: Array[Face] = []
+var _faces: Array[Control] = []
+var _pictures: Array[Picture] = []
 var _owned: Dictionary[String, Control] = {}
 var _confirms: Array[Label] = []
 var _age := 0.0
@@ -280,6 +295,8 @@ func _select(index: int) -> void:
 	if _families.is_empty():
 		return
 	# Light up what the build already has of this type.
+	for i in _pictures.size():
+		_pictures[i].lively = i == index
 	for id in _owned:
 		_owned[id].modulate.a = 1.0 if Build.family(id) == _families[index] else 0.45
 
@@ -304,6 +321,7 @@ func _column(width: float) -> VBoxContainer:
 	_families.clear()
 	_lifts.clear()
 	_faces.clear()
+	_pictures.clear()
 	_owned.clear()
 	_confirms.clear()
 	_unit = maxf(0.7, minf(size.x / 1440.0, size.y / 810.0))
@@ -328,11 +346,14 @@ func _build_choice(offer: Array[String], build: Build, pending := 1) -> void:
 	var row := _card_row(column)
 	for i in offer.size():
 		_families.append(Build.family(offer[i]))
-		var card := _add_card(row, i, CARD, Symbol.tint(_families[i]))
-		var rarity := Build.rarity(offer[i])
-		if rarity != "Common":
-			_faces[i].rim = Symbol.RIMS[rarity]
-		_fill_card(_card_body(card), i, offer[i], build.level(offer[i]))
+		var face := CardFace.new()
+		face.place = place
+		face.variant = i
+		var card := _add_card(row, i, CARD, Picture.field(offer[i]), face)
+		_add_picture(face, offer[i])
+		var body := _card_body(card)
+		body.get_parent().add_theme_constant_override("margin_top", _px(CardFace.FRAME) + _px(CardFace.PICTURE) + _px(CardFace.STRIP) + _px(12))
+		_fill_card(body, i, offer[i], build.level(offer[i]))
 	_gap(column, 14)
 	_build_owned(column, build)
 	_select(mini(_selected, _cards.size() - 1))
@@ -423,7 +444,7 @@ func _card_row(column: Control) -> HBoxContainer:
 	column.add_child(row)
 	return row
 
-func _add_card(row: HBoxContainer, index: int, footprint: Vector2, tint: Color) -> Button:
+func _add_card(row: HBoxContainer, index: int, footprint: Vector2, tint: Color, face: Control = Face.new()) -> Button:
 	_lifts.append(0.0)
 	# The row lays out the slot. The card moves freely inside it.
 	var slot := Control.new()
@@ -436,7 +457,6 @@ func _add_card(row: HBoxContainer, index: int, footprint: Vector2, tint: Color) 
 	for state in ["normal", "hover", "pressed"]:
 		card.add_theme_stylebox_override(state, StyleBoxEmpty.new())
 	slot.add_child(card)
-	var face := Face.new()
 	face.tint = tint
 	face.unit = _unit
 	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -458,7 +478,7 @@ func _build_contracts(contracts: Array) -> void:
 		var tint := DANGER if contract.hard else CALM
 		var card := _add_card(row, i, CONTRACT, tint)
 		var body := _card_body(card)
-		_heading(body, "Hard contract" if contract.hard else "Contract", "", tint)
+		_heading(body, "Hard contract" if contract.hard else "Contract", tint)
 		var path := PORTRAITS % contract.agent.to_lower()
 		if ResourceLoader.exists(path):
 			var portrait := TextureRect.new()
@@ -497,13 +517,11 @@ func _spring(body: Control) -> void:
 	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(space)
 
-func _heading(body: Control, left: String, right: String, tint: Color, quiet := QUIET) -> void:
+func _heading(body: Control, left: String, tint: Color) -> void:
 	var line := HBoxContainer.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_child(line)
 	_text(line, left, 17, tint, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if right != "":
-		_text(line, right, 17, quiet, true)
 
 func _card_body(card: Button) -> VBoxContainer:
 	var margin := MarginContainer.new()
@@ -518,23 +536,41 @@ func _card_body(card: Button) -> VBoxContainer:
 	margin.add_child(body)
 	return body
 
-# Type and rarity, the picture, then everything the upgrade does. A card for a
-# higher level keeps the whole sentence and marks what changes in gold.
+func _add_picture(face: Control, id: String) -> void:
+	var frame := _px(CardFace.FRAME)
+	var picture := Picture.new(id)
+	picture.position = Vector2(frame, frame)
+	picture.size = Vector2(face.size.x - frame * 2, _px(CardFace.PICTURE))
+	face.add_child(picture)
+	_pictures.append(picture)
+
+# Type and rarity under the picture, then everything the upgrade does. A card for
+# a higher level keeps the whole sentence and marks what changes in one color.
 func _fill_card(body: VBoxContainer, index: int, id: String, owned: int) -> void:
-	var rarity := Build.rarity(id)
-	var tint := Symbol.ink(id)
-	_heading(body, STAT_WORDS[Build.family(id)], rarity, tint, Symbol.RIMS[rarity])
-	var symbol := Symbol.new(id, true)
-	symbol.custom_minimum_size = Vector2.ONE * _px(86)
-	symbol.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	body.add_child(symbol)
+	var look := CardFace.skin(place)
+	var gain: String = "#" + look.gain.to_html(false)
+	body.add_theme_constant_override("separation", _px(7))
+	var kind := HBoxContainer.new()
+	kind.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	kind.add_theme_constant_override("separation", _px(9))
+	body.add_child(kind)
+	_text(kind, STAT_WORDS[Build.family(id)], 17, look.soft, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_text(kind, Build.rarity(id), 17, look.soft, true)
+	var gems := Gems.new()
+	gems.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gems.count = Build.RARITIES.find(Build.rarity(id)) + 1
+	gems.tint = look.words
+	gems.empty = look.empty
+	gems.custom_minimum_size = Vector2(_px(10) * 4.45, _px(10))
+	gems.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	kind.add_child(gems)
 	var top := Build.top_level(id)
-	var title := _text(body, Build.title(id) + (" " + Build.numeral(owned + 1) if top > 1 else ""), 32, Kit.WHITE, true)
+	var title := _text(body, Build.title(id) + (" " + Build.numeral(owned + 1) if top > 1 else ""), 32, look.words, true)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_rich(body, Build.preview(id, owned, "#" + Kit.GOLD.to_html(false), "#" + QUIET.to_html(false)), 20)
+	_rich(body, Build.preview(id, owned, gain, "#" + look.faint.to_html(false)), 20, look.soft)
 	var extra := Build.bonus(id, owned)
 	if extra != "":
-		_rich(body, "[color=#%s]%s[/color]" % [Kit.GOLD.to_html(false), extra], 18)
+		_rich(body, "[color=%s]%s[/color]" % [gain, extra], 18, look.soft)
 	_spring(body)
 	var footer := HBoxContainer.new()
 	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -543,17 +579,19 @@ func _fill_card(body: VBoxContainer, index: int, id: String, owned: int) -> void
 	state.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	state.add_theme_constant_override("separation", _px(5))
 	footer.add_child(state)
-	_text(state, "Level %d → %d" % [owned, owned + 1] if owned > 0 else "New", 17, Kit.GOLD if owned == 0 else MUTED)
+	_text(state, "Level %d → %d" % [owned, owned + 1] if owned > 0 else "New", 17, look.gain if owned == 0 else look.soft)
 	if top > 1:
 		var marks := Pips.new()
 		marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		marks.owned = owned
 		marks.top = top
-		marks.tint = tint
+		marks.tint = look.words
+		marks.next = look.gain
+		marks.empty = look.empty
 		marks.custom_minimum_size = Vector2(top * 5.5 * _px(5), _px(5))
 		state.add_child(marks)
 	_spring_x(footer)
-	_key_cap(footer, index)
+	_key_cap(footer, index, look.soft, look.faint)
 
 func _spring_x(parent: Control) -> void:
 	var space := Control.new()
@@ -561,7 +599,7 @@ func _spring_x(parent: Control) -> void:
 	space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(space)
 
-func _rich(parent: Control, words: String, points: float) -> RichTextLabel:
+func _rich(parent: Control, words: String, points: float, tint: Color) -> RichTextLabel:
 	var label := RichTextLabel.new()
 	label.bbcode_enabled = true
 	label.fit_content = true
@@ -570,19 +608,19 @@ func _rich(parent: Control, words: String, points: float) -> RichTextLabel:
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.add_theme_font_override("normal_font", BODY)
 	label.add_theme_font_size_override("normal_font_size", maxi(13, _px(points)))
-	label.add_theme_color_override("default_color", Color("d5dbe5"))
+	label.add_theme_color_override("default_color", tint)
 	label.text = words
 	parent.add_child(label)
 	return label
 
-func _key_cap(body: Control, index: int) -> void:
-	var key := _text(body, str(index + 1), 19, MUTED, true)
+func _key_cap(body: Control, index: int, tint := MUTED, border := Color("52647f")) -> void:
+	var key := _text(body, str(index + 1), 19, tint, true)
 	key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	key.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	key.custom_minimum_size.x = _px(32)
 	var cap := StyleBoxFlat.new()
 	cap.bg_color = Color(0, 0, 0, 0)
-	cap.border_color = Color("52647f")
+	cap.border_color = border
 	cap.set_border_width_all(_px(2))
 	cap.set_corner_radius_all(_px(5))
 	key.add_theme_stylebox_override("normal", cap)

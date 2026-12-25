@@ -40,12 +40,6 @@ What is left to do. [DESIGN.md](DESIGN.md) says what the game is, what has been 
 
 - [ ] Make upgrades something you can see. Each one adds to how your projectiles look or changes how a class ability looks. This covers both the regular upgrades from levels and the evolution paths.
 
-**Upgrade cards**
-
-- [ ] Redesign the cards to match the look of the Spaces.
-- [ ] Simplify the colors. Three cards should be easy to tell apart at a glance.
-- [ ] Give every upgrade its own artwork: simple, beautiful and possibly low-poly, so you can recognize it before reading.
-
 **Enemies**
 
 - [ ] At least 9 types of ordinary machine. There are 5 today: the Skitterer, Weaver, Strider, Kestrel and Warden.

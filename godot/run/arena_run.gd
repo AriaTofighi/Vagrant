@@ -285,6 +285,7 @@ func _open_offer() -> bool:
 			experience.picks += 1
 			continue
 		_choose()
+		game.screen.place = game.wave_spawner.theme
 		game.screen.choose(offer, build, experience.pending())
 		return true
 	if points() > 0 and not _kept_points and build.can_evolve_any():
