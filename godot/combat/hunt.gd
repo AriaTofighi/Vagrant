@@ -1,8 +1,8 @@
 extends "res://combat/wave_spawner.gd"
 
 # A Space is three waves of machines and then an Agent. A wave lands in groups,
-# each on several flanks. The next group starts arriving while most of the
-# previous group can still be alive. After the third, the Agent drops in.
+# each on several flanks. The next group starts arriving when half of the
+# previous group remains or the timer expires. After the third, the Agent drops in.
 # At half health it calls guards, and nothing hurts it until they fall, so the
 # small machines matter to the end. The last Agent of a run has phases instead.
 # Machines pay experience, which the whole group shares. Each Space has a fixed
@@ -21,9 +21,9 @@ const WAVE_COUNT := 3
 # One letter per machine, and one string per group.
 const LETTERS := {"S": "SKITTERER", "W": "WEAVER", "T": "STRIDER", "K": "KESTREL", "D": "WARDEN"}
 const SPACE_WAVES: Array[Array] = [
-	[["WSSSS", "WSSS", "WSSWSSS", "SSSWSSSS"],
-		["WSSWSSS", "WSSSTSSS", "SSSSWSSSS", "WSKSWSS", "WSSTSSWSS"],
-		["WSSWSSSS", "TSSSWSSS", "WSKSWSSS", "SSSSSWSSSS", "WSSTSSWSSS", "KSSWSSTSSS"]],
+	[["WSSSS", "WSSS", "WSSWSS", "SSWSS"],
+		["WSSWSS", "WSSSTSS", "SSSWSSS", "WSKSWSS", "WSSTSWSS"],
+		["WSSWSSSS", "TSSSWSSS", "WSKSWSSS", "SSSSWSSS", "WSSTSSWSS", "KSSWSSTSSS"]],
 	[["WSSSWSSSS", "WSSTSSWSS", "KSSSWSSSS", "WSSTSSWSSS", "SSSSSSWSSSS"],
 		["KSSSWSSSS", "WSSSWSSSTS", "WSTSSWSSSS", "WSSKSSWSSS", "DSSSWSSSS", "WSSTSSWSTSS"],
 		["WSSTSSWSSS", "WSSKSSSWSSS", "DSWSSWSTSS", "SSSSSSWSSSSS", "WSKSSWSTSSS", "WSSTSSWSSSS", "DSSWSSKSSS"]],
@@ -48,15 +48,15 @@ const SMALL_HEALTH: Array[float] = [0.65, 0.80, 1.0]
 const AGENT_REST: Array[float] = [1.0, 0.9, 1.0]
 const HARD_REST := 0.8
 # The next group comes when this share of the last is left, or after a while.
-const REINFORCE_AT := 0.65
+const REINFORCE_AT := 0.50
 const LANDING_ANGLES: Array[float] = [42.0, -52.0, 112.0]
-const GROUP_PATIENCE := 6.0
+const GROUP_PATIENCE := 7.0
 # No group is called while more machines than this are standing, by Space, however
 # long the last one has been ignored. Every other player adds some.
 const CROWD_LIMIT: Array[int] = [16, 22, 28]
 const CROWD_PER_PLAYER := 4
 const DROP_GAP := 0.085
-const BREATH := 1.2
+const BREATH := 2.0
 # Guards who cannot be found do not keep an Agent safe for ever.
 const GUARD_PATIENCE := 24.0
 const OPENED := 1.7

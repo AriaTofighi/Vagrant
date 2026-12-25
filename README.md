@@ -31,8 +31,8 @@ The first drop beacon appears after a three-second countdown, when the run clock
 
 A Space is three waves and then one Agent. A run is three Spaces: Server Central, Memory Lane and The White Room. Each has a rule of its own, and [the design page](DESIGN.md#the-game-today) lists them with every Agent's attacks and how to answer them.
 
-1. **Groups overlap.** Look for drop warnings on up to three sides. The next group gets its warning when the number of enemies left falls to 65% of the last group size, or after 6 seconds. Change direction often. If you keep running in a straight line, a group can land beside your route. The three bars at the upper left fill as you go.
-2. **Clearing a wave opens your upgrades,** one for each level you gained, and restores 15 HP.
+1. **Groups overlap.** Look for drop warnings on up to three sides. The next group gets its warning when the number of enemies left falls to half the last group size or less, or after 7 seconds. Large crowds can delay the next group. Change direction often. If you keep running in a straight line, a group can land beside your route. The three bars at the upper left fill as you go.
+2. **Clearing a wave opens your upgrades,** one for each level you gained, and restores 20 HP. You have 2 seconds to recover before the next fight.
 3. **After the third wave, the Agent drops in.** It wears a crown in the world, on the radar and on its health bar.
 4. **At half health, the first two Agents call guards.** Bright lines join the Agent to them, and nothing hurts it until they fall. Then it is stunned and open. The Oracle changes phase instead.
 

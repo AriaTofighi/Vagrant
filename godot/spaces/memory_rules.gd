@@ -123,7 +123,7 @@ func _act(_dt: float, players: Array[Walker], machines: Array, fx: Effects) -> v
 	for walker in players:
 		if walker.health > 0 and _ready_for(walker) and _on_live(walker.position, 1.10 if walker.low else Bus.WALKER):
 			_spare(walker)
-			harmed.emit(walker, DAMAGE)
+			harmed.emit(walker, roundi(DAMAGE * damage_scale))
 	if guest:
 		return
 	for machine in machines:

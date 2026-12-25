@@ -11,13 +11,13 @@ const MAX_TIER := 5
 @export var move_scale := 1.0
 # How fast enemy bolts fly.
 @export var bolt_scale := 1.0
-@export var damage_scale := 1.0
+@export var damage_scale := 0.92
 @export var windup_scale := 1.0
 @export var recovery_scale := 1.0
 @export var cooldown_scale := 1.0
 @export var armor_multiplier := 0.55
 @export var weak_multiplier := 2.0
-@export var player_protection := 0.45
+@export var player_protection := 0.55
 @export var kestrel_turn_deg := 42.0
 @export var kestrel_double_shot := false
 @export var warden_lingering_ring := false
@@ -31,13 +31,13 @@ const TABLE := {
 	# From Tier 3 a Skitterer keeps up with a sprint. A dash still outruns it.
 	"move_scale": [1.00, 1.05, 1.09, 1.25, 1.35, 1.44],
 	"bolt_scale": [1.00, 1.00, 1.00, 1.15, 1.25, 1.35],
-	"damage_scale": [1.00, 1.00, 1.00, 1.05, 1.20, 1.25],
+	"damage_scale": [0.92, 0.96, 1.00, 1.05, 1.20, 1.25],
 	"windup_scale": [1.00, 0.88, 0.85, 0.82, 0.78, 0.75],
 	"recovery_scale": [1.00, 0.88, 0.85, 0.82, 0.78, 0.75],
 	"cooldown_scale": [1.00, 0.90, 0.86, 0.82, 0.78, 0.75],
 	"armor_multiplier": [0.55, 0.55, 0.55, 0.40, 0.40, 0.40],
 	"weak_multiplier": [2.00, 2.00, 2.00, 2.25, 2.25, 2.25],
-	"player_protection": [0.45, 0.45, 0.45, 0.45, 0.32, 0.30],
+	"player_protection": [0.55, 0.50, 0.45, 0.45, 0.32, 0.30],
 	"kestrel_turn_deg": [42.0, 48.0, 55.0, 58.0, 62.0, 65.0],
 	"director_stagger": [0.60, 0.50, 0.45, 0.40, 0.35, 0.30],
 }

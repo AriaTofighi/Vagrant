@@ -41,7 +41,7 @@ const HAND_SCRAP := 2
 var last_space := Levels.route().size()
 const AGENT_HEAL := 40
 # A breather after each wave.
-const STAGE_HEAL := 15
+const STAGE_HEAL := 20
 const CACHE_HEAL := 60
 const FEAT_DODGES := 8
 const FEAT_CLOSE := 5

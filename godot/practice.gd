@@ -414,6 +414,7 @@ func _open_arena() -> void:
 	hunt.districts = arena.districts
 	var rules: Rules = arena.districts
 	rules.hazards = hazards
+	rules.damage_scale = minf(1.0, active_difficulty.damage_scale)
 	rules.guest = hunt.guest
 	if not rules.harmed.is_connected(hurt):
 		rules.harmed.connect(hurt.bind("SPACE", true))
@@ -720,6 +721,7 @@ func configure_practice(restart := false) -> void:
 			encounter_tier = coop.tier if coop.active else mini(menu.practice_tier, menu.solo_limit(tier_limit()))
 			active_difficulty = DifficultyProfile.for_tier(encounter_tier)
 			director.difficulty = active_difficulty
+			(arena.districts as Rules).damage_scale = minf(1.0, active_difficulty.damage_scale)
 			tune.front_multiplier = active_difficulty.armor_multiplier
 			tune.weak_multiplier = active_difficulty.weak_multiplier
 			reset_targets()

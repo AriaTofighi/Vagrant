@@ -120,7 +120,7 @@ func _act(dt: float, players: Array[Walker], machines: Array, fx: Effects) -> vo
 		for bar in bars:
 			if bar.live and touches(bar, player, dt):
 				_rest[player.entity_id] = REST
-				harmed.emit(player, DAMAGE)
+				harmed.emit(player, roundi(DAMAGE * damage_scale))
 				break
 	if agent_here:
 		# The fight ends with the Agent, and nothing moves the bars after that.

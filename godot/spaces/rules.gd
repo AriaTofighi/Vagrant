@@ -12,6 +12,8 @@ const Hazards = preload("res://combat/hazards.gd")
 
 # Filled in by the game before the first tick.
 var hazards: Hazards
+# Space hazards get the early-tier discount but never the high-tier enemy bonus.
+var damage_scale := 1.0
 # Someone else runs the machines.
 var guest := false
 # Everybody in the run. tick() is given only the players to hurt.

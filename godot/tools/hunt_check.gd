@@ -353,10 +353,10 @@ func check_waves() -> void:
 				for enemy: Enemy in left.slice(threshold + 1):
 					kill(enemy)
 				await step(2)
-				expect(hunt._groups.size() == waiting, "hold while more than 65 percent remain")
+				expect(hunt._groups.size() == waiting, "hold above the reinforcement threshold")
 				kill(left[threshold])
 				await step(2)
-				expect(hunt._groups.size() == waiting - 1, "reinforce with most of the group still alive")
+				expect(hunt._groups.size() == waiting - 1, "reinforce at the threshold")
 				left = left.slice(0, threshold)
 			for enemy: Enemy in left:
 				kill(enemy)

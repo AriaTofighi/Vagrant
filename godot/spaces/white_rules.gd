@@ -302,7 +302,7 @@ func _aim(watch: Watch, walker: Walker, now: Array[float], mine: bool) -> void:
 	watch.spot = watch.path[watch.path.size() - 1]
 	watch.lands = _clock + wait
 	if not guest and hazards:
-		hazards.spawn_strike(watch.spot, watch.reach, wait, HEIGHT, DAMAGE, tag_for(walker, TAG_ROOM))
+		hazards.spawn_strike(watch.spot, watch.reach, wait, HEIGHT, roundi(DAMAGE * damage_scale), tag_for(walker, TAG_ROOM))
 		if _fx:
 			_fx.audio.spatial("lock", watch.spot, -14, &"Enemies", 1.5)
 	watch.fired = number
