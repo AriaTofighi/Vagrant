@@ -538,8 +538,30 @@ func check_cards() -> void:
 				game.sheet.present(game.run)
 				for i in 3:
 					await process_frame
-				var page := (game.sheet.get_child(0) as Control).get_child(0) as Control
+				var page := game.sheet._spots[0].get_parent() as Control
+				while not page.get_parent() is CenterContainer:
+					page = page.get_parent()
 				expect(Rect2(Vector2.ZERO, game.sheet.size).encloses(page.get_global_rect()), "%s shows %d upgrades and tiers %s (%s)" % [window, count, tiers, page.get_global_rect()])
+				if count != 29 or tiers[0] == 0:
+					continue
+				game.run.build.set_tiers([3, 3, 3, 3])
+				game.sheet.present(game.run)
+				await process_frame
+				for spot in game.sheet._spots:
+					game.sheet._point(spot)
+					for i in 2:
+						await process_frame
+					expect(Rect2(Vector2.ZERO, game.sheet.size).encloses(game.sheet._card.get_global_rect()), "%s shows the details of %s (%s)" % [window, spot.key, game.sheet._card.get_global_rect()])
+					expect(not game.sheet._card.get_global_rect().intersects(spot.get_global_rect()), "%s keeps %s uncovered" % [window, spot.key])
+	screen.hide()
+	var over := InputEventMouseMotion.new()
+	over.position = game.sheet._spots[8].get_global_rect().get_center()
+	root.push_input(over)
+	await process_frame
+	expect(game.sheet._pointed == game.sheet._spots[8].key, "the mouse shows the details of what it is on")
+	game.sheet.move(Vector2.RIGHT)
+	expect(game.sheet._pointed == game.sheet._spots[9].key, "and the D-pad moves on to the next")
+	screen.show()
 	game.sheet.hide()
 	game.run.build.levels.clear()
 	game.run.build.upgrades.clear()

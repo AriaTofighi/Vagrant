@@ -245,6 +245,24 @@ func _choices() -> void:
 			expect(run.evolve(slot), "and can spend it")
 		expect(run.points() == 0 and not run.evolve(slot) and run.build.tier(slot) == due, "but only once")
 	expect(worlds[0].run.build.tiers != worlds[1].run.build.tiers and worlds[1].run.build.tiers != worlds[2].run.build.tiers, "each on a path of their own")
+	# Everyone can look over everyone's build.
+	await wait(0.2)
+	for here in worlds:
+		for there in worlds:
+			var id := there.multiplayer.get_unique_id()
+			if here != there:
+				expect(here.coop.build_of(id).pack() == there.run.build.pack(), "each player sees what the others carry")
+		here.sheet.present(here.run)
+		var rows := {}
+		for spot in here.sheet._spots:
+			rows[spot.key.get_slice(":", 0)] = true
+		expect(rows.size() == 3, "the build screen has a row for each player")
+		here.sheet.hide()
+	var real: Array = worlds[1].run.build.pack()
+	for wrong: Array in [[], ["nobody", 0, [], [0, 0, 0, 0]], ["glitch", 9, [], [0, 0, 0, 0]], ["glitch", 0, [["nothing", 1]], [0, 0, 0, 0]], ["glitch", 0, [], [0, "", 0, 0]]]:
+		worlds[1].coop.loadout.rpc(worlds[1].coop._number, wrong)
+	await wait(0.2)
+	expect(worlds[0].coop.build_of(worlds[1].multiplayer.get_unique_id()).pack() == real, "and a broken message changes nothing")
 	choosing = true
 
 func _fight() -> void:

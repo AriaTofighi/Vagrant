@@ -281,7 +281,7 @@ The look is low-poly and almost liminal, like a game from the 90s: big plain sha
 - **Groups overlap** and come from several sides. Upgrades wait until a wave ends.
 - **Small machines matter.** They leave scrap that heals, and an Agent's guards have to fall before it can.
 - **Two kinds of growth.** Each level gives one of three upgrades, up to level 30. Levels 6, 12, 18 and 24 also give an evolution point, for four paths of three tiers. The [progression guide](docs/progression.md) holds the rules.
-- **A card has one color,** its family's, behind a low-poly model of the upgrade. Diamonds show rarity, and gold marks only what a pick changes. The rest of the card is dark in every Space. The **Tab** menu names the families.
+- **A card has one color,** its family's, behind a low-poly model of the upgrade. Diamonds show rarity, and gold marks only what a pick changes. The rest of the card is dark in every Space. The **Tab** menu names the families. It shows pictures and levels, and words only for what you point at.
 - **Builds come together.** Upgrades you own come up more often. Until a build has four upgrades, each ordinary offer has a Weapon or Exploit card.
 - **Later is harder.** The first Space is short, with a weaker Agent and a smaller crowd. Later Spaces build from there.
 

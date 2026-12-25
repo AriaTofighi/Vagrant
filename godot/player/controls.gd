@@ -275,6 +275,13 @@ func snapshot() -> Command:
 func cancel_hover() -> void:
 	_hover_on = false
 
+# Stop whatever the mouse buttons are doing, except holding the build open.
+func let_go() -> void:
+	for action: String in bindings:
+		if bindings[action] < 0 and action != "Build":
+			held.erase(action)
+			edges.erase(action)
+
 func clear() -> void:
 	held.clear()
 	edges.clear()

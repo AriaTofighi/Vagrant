@@ -258,6 +258,31 @@ func set_tiers(to: Array) -> void:
 		if to[i] > 0:
 			tiers[Evolutions.SLOTS[i]] = clampi(to[i], 0, Evolutions.TIERS)
 
+# --- Showing it to friends -----------------------------------------------
+
+func pack() -> Array:
+	return [class_id, gun, upgrades.map(func(id: String) -> Array: return [id, level(id)]), Evolutions.SLOTS.map(tier)]
+
+# The build another player sent, or null when it is not one.
+static func unpack(data: Array):
+	if data.size() != 4 or not data[0] is String or not data[1] is int or not data[2] is Array or not data[3] is Array:
+		return null
+	if not Classes.CLASSES.has(data[0]) or data[1] < 0 or data[1] >= Weapon.NAMES.size() \
+			or data[2].size() > UPGRADES.size() or data[3].size() != Evolutions.SLOTS.size():
+		return null
+	for each: Variant in data[2]:
+		if not each is Array or each.size() != 2 or not each[0] is String or not each[1] is int or not UPGRADES.has(each[0]):
+			return null
+	if not data[3].all(func(each: Variant) -> bool: return each is int):
+		return null
+	var build := new()
+	build.class_id = data[0]
+	build.gun = data[1]
+	for each: Array in data[2]:
+		build.set_level(each[0], each[1])
+	build.set_tiers(data[3])
+	return build
+
 # --- Applying ------------------------------------------------------------
 
 # Everything is worked out from the defaults, so nothing can stack twice.

@@ -69,6 +69,7 @@ var range_root := Node3D.new()
 var _pad_homes: Array[Vector3] = []
 
 # Shortcuts for the Dev page of the pause menu, in debug builds.
+const SHEET_WAYS := {JOY_BUTTON_DPAD_UP: Vector2.UP, JOY_BUTTON_DPAD_DOWN: Vector2.DOWN, JOY_BUTTON_DPAD_LEFT: Vector2.LEFT, JOY_BUTTON_DPAD_RIGHT: Vector2.RIGHT}
 const DEV_KEYS := {KEY_F1: "offer", KEY_F2: "refill", KEY_F4: "kill", KEY_F10: "clear"}
 
 signal shot_fired(shot: Weapon.Shot)
@@ -713,8 +714,14 @@ func close_settings(to_main := false) -> void:
 func update_mouse() -> void:
 	if automated or at_home or menu.visible:
 		return
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if screen.is_open() else Input.MOUSE_MODE_CAPTURED
+	_place_pointer()
 	controls.clear()
+
+# Cards and the build screen need a pointer. The fight needs it out of the way.
+func _place_pointer() -> void:
+	if automated or at_home or menu.visible:
+		return
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if screen.is_open() or sheet.visible else Input.MOUSE_MODE_CAPTURED
 
 func configure_practice(restart := false) -> void:
 	var aids := not coop.active
@@ -906,6 +913,14 @@ func _input(event: InputEvent) -> void:
 					new_run()
 				reset_requested = true
 		return
+	if sheet.visible:
+		# The pointer is for looking things up, so it neither aims nor fires.
+		if event is InputEventMouseMotion or (event is InputEventMouseButton and event.pressed):
+			return
+		if event is InputEventJoypadButton and SHEET_WAYS.has(event.button_index):
+			if event.pressed:
+				sheet.move(SHEET_WAYS[event.button_index])
+			return
 	if event is InputEventMouseMotion:
 		cam.look(event.screen_relative, tune)
 		return
@@ -1043,8 +1058,10 @@ func _physics_process(dt: float) -> void:
 	if looking != sheet.visible:
 		if looking:
 			sheet.present(run)
+			controls.let_go()
 		else:
 			sheet.hide()
+		_place_pointer()
 	if looking and not coop.active:
 		training.interrupt()
 		controls.edges.clear()

@@ -22,10 +22,11 @@ const Enemy = preload("res://combat/enemy.gd")
 const Contract = preload("res://run/contract.gd")
 const Hazards = preload("res://combat/hazards.gd")
 const Weapon = preload("res://combat/weapon.gd")
+const Build = preload("res://run/build.gd")
 const Afterimage = preload("res://art/afterimage.gd")
 
 # Raise this whenever a message changes. Both sides have to match.
-const VERSION := 9
+const VERSION := 10
 const PORT := 27641
 const FRAME_STEPS := 6
 const STATE_STEPS := 4
@@ -63,6 +64,9 @@ var held := false
 var slots: Array[int] = []
 var friends: Dictionary[int, StandIn] = {}
 var models: Dictionary[int, Wanderer] = {}
+# Every friend's build and the number of the run it belongs to.
+var _builds: Dictionary[int, Array] = {}
+var _shown := 0
 var run_seed := 0
 var run_pool := 0
 var tier := 0
@@ -174,6 +178,7 @@ func _ended(reason: String) -> void:
 	_close_run()
 	slots.clear()
 	_heard.clear()
+	_builds.clear()
 	hosting = false
 	connection.stop()
 	if playing and reason != "" and game.home:
@@ -231,6 +236,7 @@ func lobby(everyone: Array) -> void:
 func _peer_left(id: int) -> void:
 	slots.erase(id)
 	_heard.erase(id)
+	_builds.erase(id)
 	_drop_friend(id)
 	if hosting:
 		for record: Dictionary in [_busy, _arrived, _votes]:
@@ -263,6 +269,7 @@ func open_run(number: int, value: int, pool: int, level: int, everyone: Array) -
 	active = true
 	held = true
 	_told = true
+	_shown = 0
 	for id in slots:
 		_busy[id] = true
 		if id != multiplayer.get_unique_id():
@@ -354,6 +361,7 @@ func _physics_process(_dt: float) -> void:
 		_claims = []
 	if _steps % STATE_STEPS == 0:
 		_send_state()
+		_send_build()
 
 # Called by the game on each step that the world moves.
 func tick(dt: float) -> void:
@@ -546,6 +554,30 @@ func state(step: int, data: Array) -> void:
 	if body and step > _heard.get(id, -1):
 		_heard[id] = step
 		body.receive(data)
+
+# Only when it changes, for the build screen.
+func _send_build() -> void:
+	var mine: Array = game.run.build.pack()
+	if mine.hash() != _shown:
+		_shown = mine.hash()
+		loadout.rpc(_number, mine)
+
+# It can arrive before the host's word that the run has started, so it is kept
+# with the number of its run.
+@rpc("any_peer", "call_remote", "reliable")
+func loadout(number: int, data: Array) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	var build: Build = Build.unpack(data)
+	if build and slots.has(id):
+		_builds[id] = [number, build]
+
+# What a friend is carrying. Until they say, only the gun in their hands.
+func build_of(id: int) -> Build:
+	if _builds.has(id) and _builds[id][0] == _number:
+		return _builds[id][1]
+	var build := Build.new()
+	build.gun = friends[id].kind as Weapon.Kind
+	return build
 
 func _shot(shot: Weapon.Shot) -> void:
 	if not active:

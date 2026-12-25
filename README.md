@@ -45,7 +45,7 @@ A Space is three waves and then one Agent. A run is three Spaces: Server Central
 - **Each Agent improves your next choices.** One of your upgrades is Rare or better.
 - **Contracts:** after each Agent, choose one of two ways into the next Space. The first shows a kind of upgrade, and your next choices lean that way. The hard one brings a tougher Agent and bigger groups, and pays an Epic or better upgrade.
 - **You heal between Spaces.** You enter the next one at full health with your build.
-- **Your build** is under the wave bars. Hold **Tab**, or press the right stick, for the full list and what each upgrade does.
+- **Your build** is under the wave bars. Hold **Tab**, or press the right stick, to see it as pictures by family. Point at one, or use the D-pad, for its details. In co-op this shows every player's weapon, class, evolutions and upgrades.
 - A card for an upgrade you own shows its whole effect, with the old number struck out beside the new one.
 - A gold beam marks the upgrade crate at the end of a climb. Its place changes between runs. Opening it brings two larger machines. It makes your next upgrade Rare or better. A white beam marks a medical crate.
 - In your first runs, a key appears for each move you have not made yet. It goes once you make it.
