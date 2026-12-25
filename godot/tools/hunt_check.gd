@@ -500,6 +500,51 @@ func check_cards() -> void:
 	for i in 60:
 		await process_frame
 	expect(screen._cards[1].position.y < screen._cards[0].position.y, "the selected card stands out")
+	var clicked: Array[int] = []
+	var note := func(index: int) -> void: clicked.append(index)
+	var real := screen.picked.get_connections()
+	for link in real:
+		screen.picked.disconnect(link.callable)
+	screen.picked.connect(note)
+	for i in 3:
+		var at := screen._cards[i].get_global_rect().get_center()
+		var move := InputEventMouseMotion.new()
+		move.position = at
+		root.push_input(move)
+		await process_frame
+		expect(screen._selected == i, "the mouse selects card %d" % (i + 1))
+		for down in [true, false]:
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.position = at
+			click.pressed = down
+			root.push_input(click)
+		await process_frame
+	expect(clicked == ([0, 1, 2] as Array[int]), "a click takes the card under the mouse (%s)" % [clicked])
+	screen.picked.disconnect(note)
+	for link in real:
+		screen.picked.connect(link.callable)
+	# The Tab menu names each family and keeps a whole run's build on the screen.
+	var ids := Build.UPGRADES.keys()
+	for window: Vector2i in [Vector2i(960, 600), Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(3840, 2160)]:
+		root.size = window
+		for count: int in [1, 5, 12, 13, 20, 29]:
+			for tiers: Array in [[0, 0, 0, 0], [1, 1, 1, 1]]:
+				game.run.build.levels.clear()
+				game.run.build.upgrades.clear()
+				for i in count:
+					game.run.build.add(ids[i * 7 % ids.size()])
+				game.run.build.set_tiers(tiers)
+				game.sheet.present(game.run)
+				for i in 3:
+					await process_frame
+				var page := (game.sheet.get_child(0) as Control).get_child(0) as Control
+				expect(Rect2(Vector2.ZERO, game.sheet.size).encloses(page.get_global_rect()), "%s shows %d upgrades and tiers %s (%s)" % [window, count, tiers, page.get_global_rect()])
+	game.sheet.hide()
+	game.run.build.levels.clear()
+	game.run.build.upgrades.clear()
+	game.run.build.set_tiers([0, 0, 0, 0])
+	game.run.build.stats.rebuild({})
 	var draw := RandomNumberGenerator.new()
 	for window: Vector2i in [Vector2i(900, 580), Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1080), Vector2i(3840, 2160)]:
 		root.size = window

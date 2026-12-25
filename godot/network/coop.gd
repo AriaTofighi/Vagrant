@@ -25,7 +25,7 @@ const Weapon = preload("res://combat/weapon.gd")
 const Afterimage = preload("res://art/afterimage.gd")
 
 # Raise this whenever a message changes. Both sides have to match.
-const VERSION := 8
+const VERSION := 9
 const PORT := 27641
 const FRAME_STEPS := 6
 const STATE_STEPS := 4

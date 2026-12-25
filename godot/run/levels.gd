@@ -23,7 +23,7 @@ const DATA := {
 	"agent_share": 0.2,
 	"effect_growth": 0.04,
 	"rarity": {"Common": 50, "Rare": 30, "Epic": 15, "Legendary": 5},
-	"family": {"Weapon": 25, "Exploit": 20, "Movement": 15, "Stat": 20, "Synergy": 20},
+	"family": {"Weapon": 32, "Exploit": 25, "Movement": 20, "Stat": 23},
 	"owned_pull": 2.2,
 	"tag_pull": 0.2,
 	"plans": {

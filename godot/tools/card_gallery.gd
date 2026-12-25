@@ -1,10 +1,9 @@
 extends SceneTree
 
-# Saves a picture of every upgrade card, as the game draws it in one Space.
+# Saves a picture of every upgrade card, as the game draws it.
 # Needs a window, so do not pass --headless.
-#   godot --path godot --script res://tools/card_gallery.gd -- folder [Space] [id ...]
+#   godot --path godot --script res://tools/card_gallery.gd -- folder [id ...]
 const RunScreen = preload("res://ui/run_screen.gd")
-const CardFace = preload("res://ui/card_face.gd")
 const Build = preload("res://run/build.gd")
 # Twice the size of a card in a 1440 by 810 window.
 const WINDOW := Vector2i(2880, 1620)
@@ -19,7 +18,6 @@ func save_all() -> void:
 		quit(1)
 		return
 	var folder: String = args.pop_front()
-	var place: String = args.pop_front() if not args.is_empty() else CardFace.FIRST
 	var ids: Array = args if not args.is_empty() else Build.UPGRADES.keys()
 	DirAccess.make_dir_recursive_absolute(folder)
 	var view := SubViewport.new()
@@ -28,7 +26,6 @@ func save_all() -> void:
 	root.add_child(view)
 	var screen := RunScreen.new()
 	view.add_child(screen)
-	screen.place = place
 	for start in range(0, ids.size(), 3):
 		var offer: Array[String] = []
 		offer.assign(ids.slice(start, start + 3))

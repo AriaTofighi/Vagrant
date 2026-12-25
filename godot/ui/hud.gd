@@ -301,7 +301,7 @@ func draw_exploit(at: Vector2) -> void:
 		for i in most:
 			_diamond(middle + Vector2((i - (most - 1) * .5) * 13.0, -31) * _unit, 4.5 * _unit, Kit.GOLD if i < exploit.charges else Color(MUTED, .6))
 	if run.battery() > 0.0:
-		draw_arc(middle, radius - 3.0 * _unit, PI * .5, PI * .5 + TAU * run.battery(), 40, Symbol.tint("Synergy"), 2.5 * _unit, true)
+		draw_arc(middle, radius - 3.0 * _unit, PI * .5, PI * .5 + TAU * run.battery(), 40, Symbol.ink("kinetic_battery"), 2.5 * _unit, true)
 	words(at + Vector2(32, 6), controls.label("Exploit"), LABEL, Kit.WHITE if ready else MUTED)
 
 # The team's level and how far the next one is, with a mark for each upgrade

@@ -21,7 +21,8 @@ const PORTRAITS := "res://art/portraits/%s.png"
 const CARD := Vector2(346, 500)
 const CONTRACT := Vector2(400, 520)
 const BRANCH := Vector2(318, 540)
-const STAT_WORDS := {"Weapon": "Weapon Mod", "Exploit": "Exploit Mod", "Movement": "Movement Mod", "Stat": "Stat Upgrade", "Synergy": "Synergy Mod"}
+# What a contract calls the upgrades it pays with.
+const STAT_WORDS := {"Weapon": "Weapon Mod", "Exploit": "Exploit Mod", "Movement": "Movement Mod", "Stat": "Stat Upgrade"}
 # Cards rise into place one after another, and the selected one stands proud.
 const DEAL_GAP := 0.07
 const DEAL_TIME := 0.24
@@ -35,7 +36,6 @@ class Pips extends Control:
 	var owned := 0
 	var top := 1
 	var tint := Color.WHITE
-	var next := Kit.GOLD
 	var empty := Color("2b3a53")
 
 	func _draw() -> void:
@@ -49,7 +49,7 @@ class Pips extends Control:
 			if i < owned:
 				ink = tint
 			elif i == owned:
-				ink = next
+				ink = Kit.GOLD
 			draw_colored_polygon(PackedVector2Array([Vector2(x + lean, 0), Vector2(x + wide + lean, 0), Vector2(x + wide, size.y), Vector2(x, size.y)]), ink)
 
 # Rarity as one to four diamonds, so it needs no color of its own.
@@ -116,8 +116,6 @@ var _build_pages := 0
 signal replay
 signal leave
 
-# The Space the cards belong to, by its name in spaces/directory.gd.
-var place := CardFace.FIRST
 var choosing := false
 # An evolution cannot be undone, so the first press only selects it.
 var evolving := false
@@ -347,12 +345,10 @@ func _build_choice(offer: Array[String], build: Build, pending := 1) -> void:
 	for i in offer.size():
 		_families.append(Build.family(offer[i]))
 		var face := CardFace.new()
-		face.place = place
-		face.variant = i
 		var card := _add_card(row, i, CARD, Picture.field(offer[i]), face)
 		_add_picture(face, offer[i])
 		var body := _card_body(card)
-		body.get_parent().add_theme_constant_override("margin_top", _px(CardFace.FRAME) + _px(CardFace.PICTURE) + _px(CardFace.STRIP) + _px(12))
+		body.get_parent().add_theme_constant_override("margin_top", _px(CardFace.FRAME) + _px(CardFace.PICTURE) + _px(16))
 		_fill_card(body, i, offer[i], build.level(offer[i]))
 	_gap(column, 14)
 	_build_owned(column, build)
@@ -544,33 +540,31 @@ func _add_picture(face: Control, id: String) -> void:
 	face.add_child(picture)
 	_pictures.append(picture)
 
-# Type and rarity under the picture, then everything the upgrade does. A card for
-# a higher level keeps the whole sentence and marks what changes in one color.
+# Rarity under the picture, then everything the upgrade does. A card for
+# a higher level keeps the whole sentence and marks what changes in gold.
 func _fill_card(body: VBoxContainer, index: int, id: String, owned: int) -> void:
-	var look := CardFace.skin(place)
-	var gain: String = "#" + look.gain.to_html(false)
+	var gain := "#" + Kit.GOLD.to_html(false)
 	body.add_theme_constant_override("separation", _px(7))
 	var kind := HBoxContainer.new()
 	kind.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	kind.add_theme_constant_override("separation", _px(9))
 	body.add_child(kind)
-	_text(kind, STAT_WORDS[Build.family(id)], 17, look.soft, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_text(kind, Build.rarity(id), 17, look.soft, true)
 	var gems := Gems.new()
 	gems.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	gems.count = Build.RARITIES.find(Build.rarity(id)) + 1
-	gems.tint = look.words
-	gems.empty = look.empty
+	gems.tint = CardFace.WORDS
+	gems.empty = CardFace.EMPTY
 	gems.custom_minimum_size = Vector2(_px(10) * 4.45, _px(10))
 	gems.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	kind.add_child(gems)
+	_text(kind, Build.rarity(id), 17, CardFace.SOFT, true)
 	var top := Build.top_level(id)
-	var title := _text(body, Build.title(id) + (" " + Build.numeral(owned + 1) if top > 1 else ""), 32, look.words, true)
+	var title := _text(body, Build.title(id) + (" " + Build.numeral(owned + 1) if top > 1 else ""), 32, CardFace.WORDS, true)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_rich(body, Build.preview(id, owned, gain, "#" + look.faint.to_html(false)), 20, look.soft)
+	_rich(body, Build.preview(id, owned, gain, "#" + CardFace.FAINT.to_html(false)), 20, CardFace.SOFT)
 	var extra := Build.bonus(id, owned)
 	if extra != "":
-		_rich(body, "[color=%s]%s[/color]" % [gain, extra], 18, look.soft)
+		_rich(body, "[color=%s]%s[/color]" % [gain, extra], 18, CardFace.SOFT)
 	_spring(body)
 	var footer := HBoxContainer.new()
 	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -579,19 +573,18 @@ func _fill_card(body: VBoxContainer, index: int, id: String, owned: int) -> void
 	state.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	state.add_theme_constant_override("separation", _px(5))
 	footer.add_child(state)
-	_text(state, "Level %d → %d" % [owned, owned + 1] if owned > 0 else "New", 17, look.gain if owned == 0 else look.soft)
+	_text(state, "Level %d → %d" % [owned, owned + 1] if owned > 0 else "New", 17, Kit.GOLD if owned == 0 else CardFace.SOFT)
 	if top > 1:
 		var marks := Pips.new()
 		marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		marks.owned = owned
 		marks.top = top
-		marks.tint = look.words
-		marks.next = look.gain
-		marks.empty = look.empty
+		marks.tint = CardFace.WORDS
+		marks.empty = CardFace.EMPTY
 		marks.custom_minimum_size = Vector2(top * 5.5 * _px(5), _px(5))
 		state.add_child(marks)
 	_spring_x(footer)
-	_key_cap(footer, index, look.soft, look.faint)
+	_key_cap(footer, index, CardFace.SOFT, CardFace.FAINT)
 
 func _spring_x(parent: Control) -> void:
 	var space := Control.new()

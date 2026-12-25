@@ -630,7 +630,7 @@ func _model(id: String) -> bool:
 					box(INK, at + Vector3(-0.92 + k * 0.46, 0.08, 0.07), Vector3(0.32, 0.42, 0.06))
 				for k in 11:
 					box(DEEP, at + Vector3(-1.05 + k * 0.21, -0.34, 0.06), Vector3(0.12, 0.13, 0.03))
-		# Synergy
+		# Several of these join two kinds of upgrade.
 		"kinetic_conversion":
 			gear(PAPER, Vector3(-0.85, 0, 0), 0.66, 10, 0)
 			arrow(LIGHT, Vector3(-0.08, 0, 0), Vector3(0.5, 0, 0), 0.08)

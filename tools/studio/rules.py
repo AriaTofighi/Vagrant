@@ -6,7 +6,7 @@ the locks a new player starts with.
 from random import random
 
 RARITIES = ["Common", "Rare", "Epic", "Legendary"]
-FAMILIES = ["Weapon", "Exploit", "Movement", "Stat", "Synergy"]
+FAMILIES = ["Weapon", "Exploit", "Movement", "Stat"]
 WEAPONS = ["Carbine", "Shotgun", "Bow", "Blaster"]
 CHOICES = 3
 OPENING = 4

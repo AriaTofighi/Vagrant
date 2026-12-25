@@ -284,17 +284,17 @@ func _open_offer() -> bool:
 			# The build has everything it can hold.
 			experience.picks += 1
 			continue
-		_choose()
-		game.screen.place = game.wave_spawner.theme
 		game.screen.choose(offer, build, experience.pending())
+		_choose()
 		return true
 	if points() > 0 and not _kept_points and build.can_evolve_any():
-		_choose()
 		evolving = true
 		game.screen.evolve(build, points())
+		_choose()
 		return true
 	return false
 
+# Call this once the screen is open, or the mouse stays locked to the camera.
 func _choose() -> void:
 	state = State.CHOOSING
 	game.fx.audio.rest()

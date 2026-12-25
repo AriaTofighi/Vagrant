@@ -6,7 +6,7 @@ const Build = preload("res://run/build.gd")
 const Glyphs = preload("res://ui/glyphs.gd")
 const TINTS := {
 	"Weapon": Color("7de38d"), "Exploit": Color("27f5fa"), "Movement": Color("c08cff"),
-	"Stat": Color("9db7dd"), "Synergy": Color("ff8b3d"), "Passive": Color("6f9dff"),
+	"Stat": Color("9db7dd"), "Passive": Color("6f9dff"),
 }
 const RIMS := {"Common": Color("7288a8"), "Rare": Color("fff4d6"), "Epic": Color("d07bff"), "Legendary": Color("ffbd31")}
 const PLATE := Color("0a111e")

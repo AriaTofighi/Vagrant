@@ -211,8 +211,8 @@ function previewDoc() {
   }
 }
 // The first row matches ui/upgrade_symbol.gd. The second is for cards from earlier versions.
-const colors={Weapon:'#7de38d',Exploit:'#27f5fa',Movement:'#c08cff',Stat:'#9db7dd',Synergy:'#ff8b3d',Passive:'#6f9dff',
-  Speed:'#27f5fa',Tricks:'#c08cff',Blasts:'#ff8b3d',Shots:'#fff4d6',Shock:'#6f9dff',Salvage:'#ffbc32'}
+const colors={Weapon:'#7de38d',Exploit:'#27f5fa',Movement:'#c08cff',Stat:'#9db7dd',Passive:'#6f9dff',
+  Synergy:'#ff8b3d',Speed:'#27f5fa',Tricks:'#c08cff',Blasts:'#ff8b3d',Shots:'#fff4d6',Shock:'#6f9dff',Salvage:'#ffbc32'}
 function glyph(id,size) {
   if(!db.icons[id]) return ''
   const svg=db.icons[id].map(stroke=>{

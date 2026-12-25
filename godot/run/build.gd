@@ -19,7 +19,7 @@ const Stats = preload("res://run/stats.gd")
 
 const UPGRADES := Catalogue.DATA
 const RARITIES: Array[String] = ["Common", "Rare", "Epic", "Legendary"]
-const FAMILIES: Array[String] = ["Weapon", "Exploit", "Movement", "Stat", "Synergy"]
+const FAMILIES: Array[String] = ["Weapon", "Exploit", "Movement", "Stat"]
 const CHOICES := 3
 # While a build is this small, one card is always a way to deal damage.
 const OPENING := 4

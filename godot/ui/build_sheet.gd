@@ -1,7 +1,7 @@
 extends ColorRect
 
 # Everything about the build now: who you are, what the numbers add up to, the
-# evolutions and every upgrade. It shows while the Build key is held, and the
+# evolutions and every upgrade by family. It shows while the Build key is held, and the
 # fight waits when playing alone.
 const Kit = preload("res://art/kit.gd")
 const Build = preload("res://run/build.gd")
@@ -11,6 +11,9 @@ const HEADING = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf
 const BODY = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
 const MUTED := Color("bdc3cc")
 const TEXT := Color("d5dbe5")
+const FAMILY_NAMES := {"Weapon": "Weapon", "Exploit": "Exploit", "Movement": "Movement", "Stat": "Stats"}
+# Height of a family's name, in points.
+const HEAD := 28.0
 # Always listed. The rest appear once the build changes them.
 const ALWAYS: Array[String] = ["weapon_damage", "fire_rate", "exploit_damage", "health", "speed"]
 
@@ -87,11 +90,15 @@ func _fill_pieces(column: VBoxContainer) -> void:
 	var build: Build = _run.build
 	var evolved: Array = Build.Evolutions.SLOTS.filter(func(slot: String) -> bool: return build.tier(slot) > 0)
 	var pieces: Array = build.upgrades
-	var columns := 2 if pieces.size() <= 14 else 3
+	var columns := 2 if pieces.size() <= 12 else 3
 	var wide := 440.0 if columns == 2 else 326.0
+	var stacks := _split(pieces, columns)
 	# A long build gets tighter rows, so all of it stays on the screen.
 	var room := 690.0 - 96.0 * ceili(evolved.size() / 2.0)
-	var tall := minf(84.0, room / maxi(1, ceili(float(pieces.size()) / columns)))
+	var tall := 84.0
+	for stack: Array in stacks:
+		var heads := stack.filter(func(entry: String) -> bool: return Build.FAMILIES.has(entry)).size()
+		tall = minf(tall, (room - heads * HEAD) / maxi(1, stack.size() - heads))
 	if not evolved.is_empty():
 		_text(column, "EVOLUTIONS", HEADING, 17, MUTED)
 		var top := _grid(column, 2)
@@ -101,22 +108,62 @@ func _fill_pieces(column: VBoxContainer) -> void:
 			for tier in range(1, build.tier(slot) + 1):
 				var entry := _text(words, "%s: %s" % [Build.Evolutions.title(path, tier), Build.Evolutions.detail(path, tier)], BODY, 13.5, TEXT)
 				entry.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_text(column, "UPGRADES", HEADING, 17, MUTED)
 	if pieces.is_empty():
+		_text(column, "UPGRADES", HEADING, 17, MUTED)
 		_text(column, "Nothing yet.", BODY, 20, MUTED)
-	var grid := _grid(column, columns)
-	for id: String in pieces:
-		var level := build.level(id)
-		var most := Build.top_level(id)
-		var words := _line(grid, id, level, wide, tall)
-		var top := HBoxContainer.new()
-		top.add_theme_constant_override("separation", _px(10))
-		words.add_child(top)
-		_text(top, Build.title(id).to_upper(), HEADING, 18, Kit.WHITE)
-		if most > 1:
-			_text(top, "%d / %d" % [level, most], BODY, 15, Kit.GOLD if level == most else MUTED)
-		var detail := _text(words, Build.detail(id, level), BODY, 15 if columns == 2 else 13.5, TEXT)
-		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", _px(26))
+	column.add_child(row)
+	for stack: Array in stacks:
+		var list := _stack(row, wide)
+		list.add_theme_constant_override("separation", 0)
+		for id: String in stack:
+			if Build.FAMILIES.has(id):
+				var head := _text(list, FAMILY_NAMES[id].to_upper(), HEADING, 17, Symbol.tint(id))
+				head.custom_minimum_size.y = _px(HEAD)
+				head.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+				continue
+			_piece(list, id, wide, tall, columns)
+
+# Upgrades by family, under the family's name, in columns of about the same
+# length. A family that runs on into the next column is named again there.
+func _split(pieces: Array, columns: int) -> Array:
+	var stacks := []
+	var per := ceili(pieces.size() / float(columns))
+	var count := per
+	var last := ""
+	for family in Build.FAMILIES:
+		for id: String in pieces:
+			if Build.family(id) != family:
+				continue
+			if count == per:
+				stacks.append([])
+				count = 0
+				last = ""
+			if last != family:
+				stacks.back().append(family)
+				last = family
+			stacks.back().append(id)
+			count += 1
+	return stacks
+
+func _piece(list: Control, id: String, wide: float, tall: float, columns: int) -> void:
+	var build: Build = _run.build
+	var level := build.level(id)
+	var most := Build.top_level(id)
+	var words := _line(list, id, level, wide, tall)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", _px(10))
+	words.add_child(top)
+	_text(top, Build.title(id).to_upper(), HEADING, 18, Kit.WHITE)
+	if most > 1:
+		_text(top, "%d / %d" % [level, most], BODY, 15, Kit.GOLD if level == most else MUTED)
+	var detail := _text(words, Build.detail(id, level), BODY, 15 if columns == 2 else 13.5, TEXT)
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# A full build in the smallest window has room for one line each.
+	if _px(tall) < 32:
+		detail.max_lines_visible = 1
+		detail.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 func _grid(parent: Control, columns: int) -> GridContainer:
 	var grid := GridContainer.new()
@@ -127,7 +174,7 @@ func _grid(parent: Control, columns: int) -> GridContainer:
 	return grid
 
 # A picture with words beside it. Returns where the words go.
-func _line(grid: GridContainer, id: String, level: int, wide: float, tall: float) -> VBoxContainer:
+func _line(grid: Control, id: String, level: int, wide: float, tall: float) -> VBoxContainer:
 	var line := HBoxContainer.new()
 	line.custom_minimum_size = Vector2(_px(wide), _px(tall))
 	line.add_theme_constant_override("separation", _px(12))

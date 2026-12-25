@@ -7,7 +7,7 @@ const Art = preload("res://art/upgrade_art.gd")
 const Build = preload("res://run/build.gd")
 const FIELDS := {
 	"Weapon": Color("3f9b5c"), "Exploit": Color("1a93b8"), "Movement": Color("8258cf"),
-	"Stat": Color("66789a"), "Synergy": Color("d17a22"),
+	"Stat": Color("66789a"),
 }
 # Overhead light and fill add up to 1 on the floor, so it melts into the field
 # and only the shadow shows.
