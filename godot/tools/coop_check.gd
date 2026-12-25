@@ -65,6 +65,7 @@ func open(amount: int, launch := true) -> void:
 		world.automated = true
 		world.load_saved_settings = false
 		view.add_child(world)
+		world.hud.set_process(false)
 		worlds.append(world)
 		if i == 0:
 			expect(world.coop.host(ENetTransport.new("127.0.0.1", port)) == OK, "the host opens a session")
