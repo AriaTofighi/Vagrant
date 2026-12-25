@@ -648,7 +648,16 @@ func check_run() -> void:
 				expect(game.screen.get_global_rect().encloses(node.get_global_rect()), "%s result fits: %s" % [window, node.text])
 		expect("RUN COMPLETE" in labels and "Damage taken" in labels and "Completion time" in labels,
 			"%s shows both grading factors" % window)
-		expect(not "\n".join(labels).contains("Full points"), "%s keeps scoring rules off the results screen" % window)
+		var hints := game.screen._score_hints
+		expect(hints.size() == 2 and not hints[0].visible and not hints[1].visible, "%s keeps targets hidden by default" % window)
+		for index in 2:
+			var key := InputEventKey.new()
+			key.physical_keycode = KEY_LEFT if index == 0 else KEY_RIGHT
+			key.pressed = true
+			game.screen.key(key)
+			await process_frame
+			expect(hints[index].visible and not hints[1 - index].visible, "only selected target appears")
+		game.screen._show_target(-1)
 		expect("%s / 100" % str(expected.total).trim_suffix(".0") in labels, "%s shows the final score" % window)
 	finished += 1
 

@@ -49,6 +49,20 @@ static func score_run(elapsed: float, damage_taken: int) -> Dictionary:
 		score.needed = (RANK_MINIMUMS[index + 1] * 10 - total) / 10.0
 	return score
 
+# Largest whole damage or tenth of a second that earns the requested points.
+# Use the scorer itself so rounding at rank boundaries stays identical.
+static func score_target(points: float, timed: bool) -> int:
+	var low := 0
+	var high := TIME_LIMIT * 10 if timed else DAMAGE_LIMIT
+	while low < high:
+		var mid := ceili((low + high) * 0.5)
+		var earned: float = score_run(mid / 10.0, 0).time_points if timed else score_run(0, mid).damage_points
+		if earned >= points:
+			low = mid
+		else:
+			high = mid - 1
+	return low
+
 func select_tier(tier: int) -> void:
 	selected_tier = clampi(tier, 0, highest_unlocked_tier)
 

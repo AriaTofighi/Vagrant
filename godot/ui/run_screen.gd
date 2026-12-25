@@ -126,6 +126,7 @@ var _rebuild: Callable
 var _unit := 1.0
 # Which way the left stick leans, so one push moves one card.
 var _tilt := 0
+var _score_hints: Array[Label] = []
 
 static func _tight(face: Font) -> FontVariation:
 	var font := FontVariation.new()
@@ -235,6 +236,11 @@ func results(run) -> void:
 	_rebuild.call()
 
 func key(event: InputEventKey) -> void:
+	if not _score_hints.is_empty() and event.pressed and not event.echo:
+		match event.physical_keycode:
+			KEY_LEFT, KEY_A: _show_target(0)
+			KEY_RIGHT, KEY_D: _show_target(1)
+			KEY_DOWN, KEY_S: _show_target(-1)
 	if not choosing or _guard > 0.0 or not event.pressed or event.echo:
 		return
 	match event.physical_keycode:
@@ -253,6 +259,8 @@ func pad(event: InputEvent) -> void:
 		var side := int(signf(event.axis_value)) if absf(event.axis_value) > 0.6 else 0
 		if side != _tilt and not (side == 0 and absf(event.axis_value) > 0.35):
 			_tilt = side
+			if side and not _score_hints.is_empty():
+				_show_target(0 if side < 0 else 1)
 			if side and choosing and _guard <= 0.0:
 				_select(wrapi(_selected + side, 0, _cards.size()))
 		return
@@ -261,6 +269,9 @@ func pad(event: InputEvent) -> void:
 	match event.button_index:
 		JOY_BUTTON_DPAD_LEFT when choosing: _select(wrapi(_selected - 1, 0, _cards.size()))
 		JOY_BUTTON_DPAD_RIGHT when choosing: _select(wrapi(_selected + 1, 0, _cards.size()))
+		JOY_BUTTON_DPAD_LEFT when not _score_hints.is_empty(): _show_target(0)
+		JOY_BUTTON_DPAD_RIGHT when not _score_hints.is_empty(): _show_target(1)
+		JOY_BUTTON_DPAD_DOWN when not _score_hints.is_empty(): _show_target(-1)
 		JOY_BUTTON_A when choosing: _pick(_selected)
 		JOY_BUTTON_Y when evolving: _later()
 		JOY_BUTTON_X when not choosing and _build_pages > 0: _next_result.emit()
@@ -309,6 +320,7 @@ func _column(width: float) -> VBoxContainer:
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
+	_score_hints.clear()
 	_cards.clear()
 	_families.clear()
 	_lifts.clear()
@@ -660,7 +672,32 @@ func _result_build(column: Control, build: Build) -> void:
 	for id: String in build.upgrades.slice(start, start + PIECES_PER_PAGE):
 		_result_piece(grid, id, Build.title(id), build.level(id))
 
-func _score_part(row: Control, title: String, value: String, points: float) -> void:
+func _input(event: InputEvent) -> void:
+	if visible and event is InputEventScreenTouch and event.pressed:
+		# Clear on any tap before the tapped cell reveals its own target.
+		_show_target(-1)
+
+func _show_target(index: int) -> void:
+	for i in _score_hints.size():
+		_score_hints[i].visible = i == index
+
+func _score_hint(score: Dictionary, timed: bool) -> String:
+	var points: float = score.time_points if timed else score.damage_points
+	if points == Progression.MAX_POINTS:
+		return "Maximum points"
+	var goal := roundi((points + score.get("needed", 0.0)) * 10) / 10.0
+	var rank_goal := score.has("next_rank") and goal <= Progression.MAX_POINTS
+	var caption := "For %d / %d" % [Progression.MAX_POINTS, Progression.MAX_POINTS]
+	if rank_goal:
+		caption = "%s rank at this %s" % [score.next_rank, "damage" if timed else "time"]
+	var target := Progression.score_target(goal if rank_goal else Progression.MAX_POINTS, timed)
+	if timed:
+		return caption + "\n%s.%d or faster" % [_clock(target / 10.0), target % 10]
+	if target == 0:
+		return caption + "\nTake no damage"
+	return caption + "\n%d damage or less" % target
+
+func _score_part(row: Control, title: String, value: String, points: float, hint: String) -> void:
 	var cell := VBoxContainer.new()
 	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cell.add_theme_constant_override("separation", _px(7))
@@ -669,7 +706,24 @@ func _score_part(row: Control, title: String, value: String, points: float) -> v
 	cell.add_child(line)
 	_text(line, title, 21, MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_text(line, "%s / %d" % [str(points).trim_suffix(".0"), Progression.MAX_POINTS], 21, Kit.GOLD, true)
-	_text(cell, value, 40).add_theme_font_override("font", _numbers)
+	var detail := HBoxContainer.new()
+	cell.add_child(detail)
+	_text(detail, value, 40).add_theme_font_override("font", _numbers)
+	var target := _text(detail, hint, 18, Kit.GOLD)
+	target.add_theme_constant_override("line_spacing", mini(3, _px(2)))
+	target.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	target.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	target.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	target.hide()
+	var index := _score_hints.size()
+	_score_hints.append(target)
+	cell.mouse_filter = Control.MOUSE_FILTER_STOP
+	cell.mouse_default_cursor_shape = Control.CURSOR_HELP
+	cell.mouse_entered.connect(_show_target.bind(index))
+	cell.mouse_exited.connect(_show_target.bind(-1))
+	cell.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventScreenTouch and event.pressed:
+			_show_target(index))
 	var bar := ColorRect.new()
 	bar.color = Color("39485e")
 	bar.custom_minimum_size.y = _px(7)
@@ -679,14 +733,16 @@ func _score_part(row: Control, title: String, value: String, points: float) -> v
 	fill.anchor_right = points / Progression.MAX_POINTS
 	fill.anchor_bottom = 1.0
 	bar.add_child(fill)
+	for child in [line, detail, bar, fill]:
+		child.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _performance(column: Control, run) -> void:
 	var score: Dictionary = run.record
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", _px(42))
 	column.add_child(row)
-	_score_part(row, "Damage taken", str(run.damage_taken), score.damage_points)
-	_score_part(row, "Completion time", _clock(run.elapsed), score.time_points)
+	_score_part(row, "Damage taken", str(run.damage_taken), score.damage_points, _score_hint(score, false))
+	_score_part(row, "Completion time", _clock(run.elapsed), score.time_points, _score_hint(score, true))
 
 func _rank(top: Control, score: Dictionary) -> void:
 	var points := VBoxContainer.new()

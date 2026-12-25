@@ -31,6 +31,12 @@ func _initialize() -> void:
 	expect(close.total == 84.9 and close.next_rank == "S" and close.needed == 0.1, "next rank uses the displayed score")
 	expect(Progression.score_run(900, 700).time_points == 50 and Progression.score_run(2700, 0).time_points == 0, "independent limits")
 
+	var damage := Progression.score_target(46, false)
+	var tenths := Progression.score_target(44, true)
+	expect(Progression.score_run(1296, damage).rank == "S" and Progression.score_run(1296, damage + 1).rank == "A", "damage target is the last qualifying hit point")
+	expect(Progression.score_run(tenths / 10.0, 126).rank == "S" and Progression.score_run((tenths + 1) / 10.0, 126).rank == "A", "time target is the last qualifying tenth")
+	expect(Progression.score_target(50, false) == 0, "maximum damage score requires a clean run")
+
 	var r: Dictionary = p.record_run_clear(0, 80.0, 30)
 	expect(r.unlocked_next and p.highest_unlocked_tier == 1, "clearing tier 0 unlocks tier 1")
 	expect(not p.save_failed, "save succeeds")
