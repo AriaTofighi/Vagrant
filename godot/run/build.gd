@@ -63,10 +63,10 @@ static func _format(id: String, field: String, rank: int, previous := -1, bright
 		if not words.contains(token):
 			continue
 		var suffix := "%" if words.contains(token + "%") else ""
-		var value := String.num(Catalogue.value(id, key, rank), 2) + suffix
+		var value := Stats.number(Catalogue.value(id, key, rank)) + suffix
 		var display := value
 		if previous >= 0:
-			var old := String.num(Catalogue.value(id, key, previous), 2) + suffix
+			var old := Stats.number(Catalogue.value(id, key, previous)) + suffix
 			if previous == 0 or value != old:
 				display = "[color=%s]%s[/color]" % [bright, value]
 				if previous > 0:

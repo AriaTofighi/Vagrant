@@ -100,9 +100,13 @@ func _work_out(stat: String, strength: Callable) -> float:
 			"cut": product *= 1.0 - amount / 100.0
 	return clampf(flat * share * product, row[2], row[3])
 
+# A number for a sentence. Whole numbers lose the ".0" that Godot adds to them.
+static func number(amount: float, places := 2) -> String:
+	return String.num(amount, places).trim_suffix(".0")
+
 static func show(stat: String, amount: float) -> String:
 	match TABLE[stat][4]:
 		"x": return "%d%%" % roundi(amount * 100.0)
 		"%": return "%d%%" % roundi(amount)
 		"+%": return "+%d%%" % roundi(amount)
-	return String.num(amount, 1)
+	return number(amount, 1)

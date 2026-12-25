@@ -41,6 +41,8 @@ var _recent_hp := 0.0
 var wave_spawner: Node = null
 var run = null
 var show_speed := false
+# In a white Space, everything gets a dark edge. Colors keep their meaning.
+var bright := false
 var peak_speed := 0.0
 var combat_active := false
 var _chain := 0
@@ -196,6 +198,8 @@ func viewport_text(at: Vector2, title: String, points: int, color: Color, align 
 	var drift := smoothstep(20.0, 34.0, points)
 	var offset := Vector2(pixels * .035 * drift, maxf(1.6 * _unit, pixels * .055)).round()
 	draw_string(_display, at + offset, title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, Color(SHADOW, .78 * color.a))
+	if bright:
+		draw_string_outline(_display, at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, roundi(maxf(4.0, pixels * .2)), Color(Kit.INK, color.a))
 	draw_string(_display, at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
 
 func warning_text(at: Vector2, title: String, color := DANGER) -> void:
@@ -221,7 +225,10 @@ func slab(rect: Rect2, tint: Color) -> void:
 func meter(rect: Rect2, fraction: float, tint: Color, alpha := 1.0, trail := 0.0) -> void:
 	rect = Rect2(rect.position.round(), rect.size.round())
 	fraction = clampf(fraction, 0.0, 1.0)
-	slab(rect, Color(TRACK, TRACK.a * alpha))
+	if bright:
+		slab(rect.grow(maxf(1.0, roundf(2.0 * _unit))), Color(Kit.INK, alpha))
+	else:
+		slab(rect, Color(TRACK, TRACK.a * alpha))
 	if trail > fraction:
 		slab(Rect2(rect.position, Vector2(rect.size.x * minf(trail, 1.0), rect.size.y)), Color(DANGER, .8 * alpha))
 	slab(Rect2(rect.position, Vector2(rect.size.x * fraction, rect.size.y)), Color(tint, alpha))
@@ -357,6 +364,10 @@ func draw_weapon_icon(origin: Vector2, kind: Weapon.Kind) -> void:
 	var transform_px := Transform2D(0.0, Vector2.ONE * _unit, 0.0, (origin * _unit).round())
 	var offset := (Vector2(2, 3) * _unit).round()
 	draw_weapon_shape(transform_px.translated(offset), kind, Color(SHADOW, .64))
+	if bright:
+		var edge := transform_px * Outlines.of(kind)
+		edge.append(edge[0])
+		draw_polyline(edge, Kit.INK, 5.0 * _unit, true)
 	draw_weapon_shape(transform_px, kind, Kit.WHITE)
 
 func draw_weapon_shape(transform_px: Transform2D, kind: Weapon.Kind, tint: Color) -> void:

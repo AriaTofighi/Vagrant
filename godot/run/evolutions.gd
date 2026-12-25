@@ -9,6 +9,7 @@ extends RefCounted
 #
 # The code behind a path asks build.tier(slot), so a new path for a new class
 # needs a record here and its behaviour, and no change to the points or screens.
+const Stats = preload("res://run/stats.gd")
 const SLOTS: Array[String] = ["Weapon", "Exploit", "Movement", "Passive"]
 const TIERS := 3
 
@@ -32,7 +33,7 @@ static func detail(path: String, tier: int) -> String:
 	var step: Dictionary = DATA[path].tiers[tier - 1]
 	var words: String = step.text
 	for key: String in step.stats:
-		words = words.replace("{" + key + "}", String.num(step.stats[key], 2))
+		words = words.replace("{" + key + "}", Stats.number(step.stats[key]))
 	return words
 
 # The path an owner improves, for a weapon or one part of a class.

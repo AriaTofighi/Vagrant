@@ -158,7 +158,7 @@ func values() -> void:
 		menu.restore_defaults(tab)
 	var sliders := menu.find_children("*", "HSlider", true, false)
 	var toggles := menu.find_children("*", "CheckButton", true, false)
-	var switches := 17 if Pause.developer_tools() else 15
+	var switches := 21 if Pause.developer_tools() else 19
 	expect(sliders.size() == 18 and toggles.size() == switches, "every setting has a row (%d sliders, %d switches)" % [sliders.size(), toggles.size()])
 	var before := [menu.tune.fov, menu.tune.sensitivity, menu.master, menu.render_scale, menu.motion.steering, menu.vsync, menu.controls.auto_hop, menu.tune.invert]
 	for track: HSlider in sliders:

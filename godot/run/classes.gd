@@ -6,6 +6,7 @@ extends RefCounted
 # To add a class, add a record to CLASSES, a record to PARTS for each new part
 # with its script in SCRIPTS, and an evolution path in evolutions.gd.
 const Part = preload("res://run/part.gd")
+const Stats = preload("res://run/stats.gd")
 const FIRST := "glitch"
 
 const CLASSES := {
@@ -33,7 +34,7 @@ static func title(part: String) -> String:
 static func detail(part: String) -> String:
 	var words: String = PARTS[part].text
 	for key: String in PARTS[part].stats:
-		words = words.replace("{" + key + "}", String.num(PARTS[part].stats[key], 2))
+		words = words.replace("{" + key + "}", Stats.number(PARTS[part].stats[key]))
 	return words
 
 # Loaded by path, because a part's script reads the run that owns it.

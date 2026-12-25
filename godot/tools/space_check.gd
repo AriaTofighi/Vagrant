@@ -70,6 +70,7 @@ func open(index: int) -> void:
 func check_space(index: int) -> void:
 	await open(index)
 	expect(game.arena.title == place, "loads")
+	expect(game.hud.bright == (place == "The White Room"), "the HUD has dark edges only in the white Space")
 	var space := game.get_world_3d().direct_space_state
 	# The ground: a floor under everything, and a wall round it.
 	var holes := 0
