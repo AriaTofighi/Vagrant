@@ -15,6 +15,8 @@ const Controls = preload("res://player/controls.gd")
 const Motion = preload("res://tuning/motion.gd")
 const DISPLAY = preload("res://art/fonts/Tomorrow-BoldItalic.ttf")
 const HEADLINE = preload("res://art/fonts/heading.tres")
+# How far a line of owned upgrades reaches before it wraps, in points.
+const BUILD_WIDTH := 250.0
 const SHADOW := Color(0, 0, 0, .94)
 const MUTED := Color("bdc3cc")
 const TRACK := Color(.05, .07, .12, .55)
@@ -454,23 +456,31 @@ func draw_build() -> void:
 		lines += 1
 	if lines > 0:
 		at.y += 48
-	var placed := 0
-	for id: String in run.build.upgrades:
-		var middle := (at + Vector2((placed % 8) * 33, floorf(placed / 8.0) * 40)) * _unit
-		if not _tiles.has(id):
-			continue
-		var side := roundf(28.0 * _unit)
-		var tile := Rect2((middle - Vector2.ONE * side * 0.5).round(), Vector2.ONE * side)
-		draw_texture_rect_region(_tiles.get_texture(), tile, _tiles.area(id))
-		var rest: float = run.upgrade_recharge(id)
-		if rest > 0.0:
-			# The dark part shrinks as it recharges.
-			draw_rect(Rect2(tile.position, Vector2(side, roundf(side * rest))), Color(Kit.INK, 0.78))
-		var level: int = run.build.level(id)
-		if run.build.top_level(id) > 1:
-			for i in level:
-				draw_rect(Rect2(middle + Vector2(-9 + i * 6.5, 16) * _unit, Vector2(5, 2.4) * _unit), Symbol.ink(id))
-		placed += 1
+	# One family after another, with a gap between them.
+	var families: Dictionary = run.build.by_family()
+	var spot := Vector2.ZERO
+	for family: String in families:
+		for id: String in families[family]:
+			if spot.x > BUILD_WIDTH:
+				spot = Vector2(0, spot.y + 40)
+			_draw_upgrade(id, (at + spot) * _unit)
+			spot.x += 33
+		spot.x += 10
+
+func _draw_upgrade(id: String, middle: Vector2) -> void:
+	if not _tiles.has(id):
+		return
+	var side := roundf(28.0 * _unit)
+	var tile := Rect2((middle - Vector2.ONE * side * 0.5).round(), Vector2.ONE * side)
+	draw_texture_rect_region(_tiles.get_texture(), tile, _tiles.area(id))
+	var rest: float = run.upgrade_recharge(id)
+	if rest > 0.0:
+		# The dark part shrinks as it recharges.
+		draw_rect(Rect2(tile.position, Vector2(side, roundf(side * rest))), Color(Kit.INK, 0.78))
+	var level: int = run.build.level(id)
+	if run.build.top_level(id) > 1:
+		for i in level:
+			draw_rect(Rect2(middle + Vector2(-9 + i * 6.5, 16) * _unit, Vector2(5, 2.4) * _unit), Symbol.ink(id))
 
 # An open eye over the sight, with the time left under it.
 func draw_spotted(area: Vector2) -> void:
