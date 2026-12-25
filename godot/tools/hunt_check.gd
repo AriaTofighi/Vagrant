@@ -5,6 +5,7 @@ extends SceneTree
 # still, and a whole run. Each Space and its Agent have checks of their own.
 # Name parts after -- to run them alone.
 const Practice = preload("res://practice.gd")
+const BareGame = preload("res://tools/bare_game.gd")
 const Pause = preload("res://ui/pause.gd")
 const Command = preload("res://player/command.gd")
 const Enemy = preload("res://combat/enemy.gd")
@@ -105,7 +106,9 @@ func finish_wave() -> void:
 		await step()
 
 func begin() -> void:
-	game = Practice.new()
+	var parts := OS.get_cmdline_user_args()
+	# The map check watches the HUD draw. The other parts only need the run and its menus.
+	game = Practice.new() if parts.is_empty() or parts.has("map") else BareGame.new()
 	game.automated = true
 	game.load_saved_settings = false
 	root.add_child(game)
@@ -113,7 +116,6 @@ func begin() -> void:
 	game.set_process_input(false)
 	await physics_frame
 	game.menu.select_mode(Pause.PracticeMode.ARENA)
-	var parts := OS.get_cmdline_user_args()
 	if parts.is_empty():
 		parts = PackedStringArray(["start", "lessons", "waves", "stranded", "guards", "scrap", "cards", "map", "crates", "dev", "run", "contracts", "unlocks"])
 	for part in parts:
@@ -470,18 +472,21 @@ func check_scrap() -> void:
 func check_cards() -> void:
 	var screen := game.screen
 	var home := root.size
+	# The screen only reads these five builds. Reuse them for every offer and size.
+	var ids := Build.UPGRADES.keys()
+	var builds: Array[Build] = []
+	for level in 5:
+		var build := Build.new()
+		for id: String in ids:
+			build.set_level(id, mini(level, Build.top_level(id) - 1))
+		builds.append(build)
 	for window: Vector2i in [Vector2i(900, 580), Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1080), Vector2i(3840, 2160)]:
 		root.size = window
-		var ids := Build.UPGRADES.keys()
 		for start in range(0, ids.size(), 3):
 			var offer: Array[String] = []
 			offer.assign(ids.slice(start, start + 3))
-			for level in 5:
-				var build := Build.new()
-				for id: String in ids:
-					for i in mini(level, Build.top_level(id) - 1):
-						build.add(id)
-				screen.choose(offer, build)
+			for level in builds.size():
+				screen.choose(offer, builds[level])
 				screen._age = 5.0
 				for i in 3:
 					await process_frame
@@ -509,8 +514,9 @@ func check_cards() -> void:
 				expect(need.y <= card.size.y + 1.0 and need.x <= card.size.x + 1.0, "%s gun %d evolution fits its card (%s in %s)" % [window, gun, need, card.size])
 	screen.choose(["hard_landing", "sonic_boom", "wall_runner"] as Array[String], Build.new())
 	screen._select(1)
+	# Allow half a second regardless of how often the runner draws.
 	for i in 60:
-		await process_frame
+		await physics_frame
 	expect(screen._cards[1].position.y < screen._cards[0].position.y, "the selected card stands out")
 	var clicked: Array[int] = []
 	var note := func(index: int) -> void: clicked.append(index)
@@ -537,7 +543,6 @@ func check_cards() -> void:
 	for link in real:
 		screen.picked.connect(link.callable)
 	# The Tab menu names each family and keeps a whole run's build on the screen.
-	var ids := Build.UPGRADES.keys()
 	for window: Vector2i in [Vector2i(960, 600), Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(3840, 2160)]:
 		root.size = window
 		for count: int in [1, 5, 12, 13, 20, 29]:

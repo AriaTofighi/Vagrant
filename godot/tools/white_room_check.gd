@@ -4,6 +4,7 @@ extends SceneTree
 # commands: one who carries on is hit, and one who reads the warnings is not.
 # Pass any of map, routes, rule, machines, oracle to run only those.
 const Practice = preload("res://practice.gd")
+const BareGame = preload("res://tools/bare_game.gd")
 const Pause = preload("res://ui/pause.gd")
 const Command = preload("res://player/command.gd")
 const Enemy = preload("res://combat/enemy.gd")
@@ -58,7 +59,7 @@ func place(at: Vector3) -> void:
 	hits = 0
 
 func begin() -> void:
-	game = Practice.new()
+	game = BareGame.new()
 	game.automated = true
 	game.load_saved_settings = false
 	root.add_child(game)
@@ -234,8 +235,9 @@ func check_rule() -> void:
 		return Vector3.ZERO)
 	rules.guest = false
 	expect(made == 0 and shown[0], "a guest sees a line and makes no strike")
+	# Allow half a second regardless of how often the runner draws.
 	for i in 60:
-		await process_frame
+		await physics_frame
 	expect(not rules.trail.visible, "and the line goes away by itself")
 
 func check_machines() -> void:

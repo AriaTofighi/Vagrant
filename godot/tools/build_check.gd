@@ -1,7 +1,7 @@
 extends SceneTree
 
 # Headless checks for levels, offers, stats, evolutions and the Glitch class.
-# Name tests after -- to run only those.
+# Name tests after -- to run only those. soak:Bow runs both Bow builds.
 const Practice = preload("res://practice.gd")
 const Pause = preload("res://ui/pause.gd")
 const Command = preload("res://player/command.gd")
@@ -40,12 +40,19 @@ func begin() -> void:
 	root.add_child(game)
 	game.set_physics_process(false)
 	game.set_process_input(false)
+	game.hud.set_process(false)
 	await physics_frame
 	var chosen := OS.get_cmdline_user_args()
 	if chosen.is_empty():
 		chosen = PackedStringArray(TESTS)
 	for test in chosen:
-		await call("test_" + test)
+		if test.begins_with("soak:"):
+			var gun := Weapon.NAMES.find(test.get_slice(":", 1))
+			expect(gun >= 0, "known weapon: " + test)
+			if gun >= 0:
+				await test_soak(gun)
+		else:
+			await call("test_" + test)
 	game.fx.audio.clear()
 	var ok := failures == 0 and finished == chosen.size()
 	print("BUILD_CHECK ", "PASS" if ok else "FAIL", " (%d of %d tests finished)" % [finished, chosen.size()])
@@ -691,8 +698,10 @@ func test_dev() -> void:
 	finished += 1
 
 # Random builds against a real crowd, for errors that only combinations cause.
-func test_soak() -> void:
+func test_soak(gun := -1) -> void:
 	for turn in 8:
+		if gun >= 0 and turn % 4 != gun:
+			continue
 		await quiet((turn % 4) as Weapon.Kind)
 		var run = game.run
 		run._luck.seed = turn * 37 + 5

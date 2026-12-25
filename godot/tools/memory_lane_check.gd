@@ -5,6 +5,7 @@ extends SceneTree
 # stands still and to someone who gives the right answer.
 # Parts: rule surge routes buses crowd savant. With no arguments, all of them.
 const Practice = preload("res://practice.gd")
+const BareGame = preload("res://tools/bare_game.gd")
 const Pause = preload("res://ui/pause.gd")
 const Command = preload("res://player/command.gd")
 const Rules = preload("res://spaces/memory_rules.gd")
@@ -28,7 +29,7 @@ func expect(ok: bool, label: String) -> void:
 		failures.append(label)
 
 func begin() -> void:
-	game = Practice.new()
+	game = BareGame.new()
 	game.automated = true
 	game.load_saved_settings = false
 	root.add_child(game)
@@ -289,17 +290,22 @@ func check_buses() -> void:
 func check_crowd() -> void:
 	rules.quiet = true
 	for spot: Vector3 in [Vector3(90, 0, 25), Vector3(-80, 0, 75), Vector3(-30, 0, -88)]:
-		var best: Dictionary[Practice.Enemy, float] = {}
+		var waiting: Array[Practice.Enemy] = []
 		for at: Vector3 in game.arena.ground_spawn_points:
 			if at.y < 1.0:
-				best[game.wave_spawner.spawn_callback.call("SKITTERER" if best.size() % 2 == 0 else "STRIDER", at)] = INF
+				var kind := "SKITTERER" if waiting.size() % 2 == 0 else "STRIDER"
+				waiting.append(game.wave_spawner.spawn_callback.call(kind, at))
+		var total := waiting.size()
 		for i in 120 * 18:
 			place(spot)
 			await step()
-			for machine in best:
-				best[machine] = minf(best[machine], machine.position.distance_to(spot))
-		var lost := best.values().filter(func(gap: float) -> bool: return gap > 22.0).size()
-		expect(lost <= 1, "%d of %d machines never reached %s" % [lost, best.size(), spot])
+			# Machines that arrived still block the others. Only stop tracking them.
+			for index in range(waiting.size() - 1, -1, -1):
+				if waiting[index].position.distance_to(spot) <= 22.0:
+					waiting.remove_at(index)
+			if waiting.size() <= 1:
+				break
+		expect(waiting.size() <= 1, "%d of %d machines never reached %s" % [waiting.size(), total, spot])
 		game.clear_enemies()
 	rules.quiet = false
 

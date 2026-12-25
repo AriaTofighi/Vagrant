@@ -19,7 +19,14 @@ Studio saves the three offers, their levels, your pick and your review decisions
 
 ## Checks
 
-While you work, run `python tools/check.py changed`. It runs only the checks for files you edited since they last passed. Run `python tools/check.py` for every check before you finish, which takes about two minutes. Add words to pick checks by name, such as `python tools/check.py hunt hover`. Checks never write to your saved settings or records.
+| When | Command | Coverage |
+| --- | --- | --- |
+| Iterating on gameplay | `python tools/check.py quick` | Eight jobs covering the opening, hover and dash, all four weapons, upgrade choices, a scripted clear of all three Spaces, scoring, death and reset. No network setup needed. |
+| Checking local edits | `python tools/check.py changed` | Checks affected by files edited since each job last passed. A fresh checkout or a change without a known mapping runs everything. |
+| Working on one feature | `python tools/check.py hunt hover` | Jobs matching either word. Use `pilot` for the AI training checks or `soak` for long combat tests. |
+| Broad changes, check runner changes or release validation | `python tools/check.py` | Every check, including the pilot, long fights, individual maps and enemies, menus, audio, updater and co-op. |
+
+Set `GODOT` to the Godot 4.8 executable outside the default Windows installation. Import the project once before running checks. Set `CHECK_WORKERS` to override the number of parallel jobs. Checks leave saved settings and records alone.
 
 Each check is a script in `godot/tools`, and the comment at the top says what it covers. To run one yourself:
 
@@ -27,7 +34,7 @@ Each check is a script in `godot/tools`, and the comment at the top says what it
 godot --headless --fixed-fps 120 --path godot --script res://tools/hunt_check.gd -- waves
 ```
 
-Without `--fixed-fps 120`, Godot holds the simulation to real time. Most checks take names after `--` to run only those parts.
+Without `--fixed-fps`, Godot holds the simulation to real time. The runner uses `--fixed-fps 10` for selected simulations so Godot can run twelve physics ticks between draws. Physics still runs at 120 ticks per game second. Menu and network checks keep one frame per tick. Most checks take names after `--` to run only those parts.
 
 | Working on | Checks |
 | --- | --- |

@@ -2,6 +2,7 @@ extends SceneTree
 
 # Headless check that a styled pilot uses the moves it has and none it was denied.
 const Practice = preload("res://practice.gd")
+const BareGame = preload("res://tools/bare_game.gd")
 const Run = preload("res://tools/pilot_run.gd")
 const Style = preload("res://tools/pilot_style.gd")
 const PilotBuild = preload("res://tools/pilot_build.gd")
@@ -20,7 +21,7 @@ func expect(ok: bool, label: String) -> void:
 		print("  FAIL: ", label)
 
 func fight(banned: Array[String]) -> Dictionary:
-	var game := Practice.new()
+	var game := BareGame.new()
 	game.automated = true
 	game.load_saved_settings = false
 	root.add_child(game)

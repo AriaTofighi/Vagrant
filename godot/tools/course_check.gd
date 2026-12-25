@@ -5,6 +5,7 @@ extends SceneTree
 # into each gap, walks to the squad and the range, and counts what the map costs.
 # Pass any of lap, falls, fight, range, budget to run only those.
 const Practice = preload("res://practice.gd")
+const BareGame = preload("res://tools/bare_game.gd")
 const Command = preload("res://player/command.gd")
 const Course = Practice.Course
 const Kit = preload("res://art/kit.gd")
@@ -27,7 +28,7 @@ func expect(ok: bool, label: String) -> void:
 		failures.append(label)
 
 func begin() -> void:
-	game = Practice.new()
+	game = BareGame.new()
 	game.automated = true
 	game.load_saved_settings = false
 	root.add_child(game)

@@ -1,6 +1,7 @@
 """Run the headless checks side by side, faster than real time.
 
     python tools/check.py              every check
+    python tools/check.py quick        core gameplay, without network or stress tests
     python tools/check.py changed      only checks for files edited since they last passed
     python tools/check.py hunt hover   only checks whose names contain these words
 
@@ -24,24 +25,45 @@ GODOT = os.environ.get("GODOT") or str(Path(os.environ.get("LOCALAPPDATA", ""))
     / "Programs/Godot/4.8-stable/Godot_v4.8-stable_win64_console.exe")
 # Long checks, split into parts that do not depend on each other. Each part pays
 # about two seconds to start, so keep them longer than that.
+SOAKS = ["soak:Carbine", "soak:Shotgun", "soak:Bow", "soak:Blaster"]
 PARTS = {
     "hunt_check": ["start lessons scrap map", "waves", "guards crates stranded", "cards", "dev contracts", "unlocks", "run"],
-    "arena_run_check": ["seeds tricks loadout falloff weapon_lock passives", "air_attacks",
-        "survival triggers shots criticals exploits chains", "dives removed", "loss cleanup dash_rest"],
+    "arena_run_check": ["seeds tricks loadout falloff weapon_lock passives air_attacks",
+        "survival triggers shots criticals exploits chains dives removed loss cleanup dash_rest"],
     "space_check": ["server_central", "memory_lane", "the_white_room"],
     "memory_lane_check": ["rule surge", "routes buses", "crowd", "savant"],
+    "white_room_check": ["map routes machines", "rule", "oracle"],
     "gun_check": ["flight follow pierce carbine_mods double shotgun_mods cleanup",
-        "volley bow bow_mods sinkhole blaster_mods",
-        "soak:Carbine", "soak:Shotgun", "soak:Bow", "soak:Blaster"],
+        "volley bow bow_mods sinkhole blaster_mods", *SOAKS],
     "build_check": ["curve data stacking distributions order budget choices", "offers", "emp field statuses dash copies desync",
-        "carbine shotgun bow blaster limits reset dev", "soak"],
+        "carbine shotgun bow blaster limits reset dev", *SOAKS],
     "coop_check": ["session leaving", "fight rescue", "world", "spaces", "finale", "copies0", "copies1", "copies2"],
     "online_check": ["session", "lobby", "away"],
-    "arsenal_check": ["selection model damage_rates draw crowd", "blast flak cover flight kills"],
+    "arsenal_check": ["selection model damage_rates draw crowd blast flak cover flight kills"],
+}
+# One trip through all three Spaces, plus focused checks of the controls,
+# weapons, upgrades, loss, reset and scoring. Partial jobs keep their own cache keys.
+QUICK = [
+    ("hunt_check", "run"),
+    ("opening_check", ""),
+    ("hover_check", ""),
+    ("roll_check", ""),
+    ("gun_check", "flight double bow sinkhole"),
+    ("arena_run_check", "seeds loss cleanup"),
+    ("build_check", "curve data stacking choices"),
+    ("progression_check", ""),
+]
+# The project allows 12 physics ticks per frame. These simulations step at
+# 120 Hz and can skip intermediate draws. Keep UI and networking at 120 fps.
+SIMULATIONS = {
+    "arena_run_check", "arsenal_check", "benchmark_check", "build_check",
+    "course_check", "encounter_check", "gun_check", "hunt_check",
+    "memory_lane_check", "momentum_check", "opening_check", "pilot_check",
+    "server_central_check", "space_check", "white_room_check",
 }
 # What "changed" runs for each file. The first match wins, and a file with no
 # match runs everything. A check's own script always runs that check. This is a
-# shortcut for working on something, so finish with a full run.
+# shortcut for local edits. See AGENTS.md for when to run the full suite.
 AREAS = [
     ("update/*", "update"),
     ("network/*", "coop online"),
@@ -66,7 +88,9 @@ AREAS = [
     ("art/ward.gdshader", "hunt_check:guards"),
     ("ui/agent_symbol.gd", "hunt_check:cards"),
     ("ui/upgrade_symbol.gd", "hunt_check:cards"),
-    ("ui/run_screen.gd", "hunt_check:cards hunt_check:start arena_run"),
+    ("ui/run_screen.gd", "hunt_check:cards hunt_check:start hunt_check:run arena_run controller"),
+    ("tuning/progression.gd", "progression hunt_check:run coop_check:finale title settings"),
+    ("run/run_seed.gd", "hunt_check:unlocks arena_run_check:seeds controller title coop_check:session"),
     ("run/*", "coop arena_run gun build hunt_check:start hunt_check:run hunt_check:cards hunt_check:contracts hunt_check:unlocks progression title settings"),
     ("combat/source.gd", "build arena_run gun"),
     ("combat/weapon.gd", "arsenal gun range arena_run build"),
@@ -101,6 +125,12 @@ AREAS = [
     ("combat/enemies/kestrel.gd", "kestrel catalog encounter"),
     ("combat/enemies/warden.gd", "warden catalog encounter"),
     ("tools/*_check.gd", ""),
+    ("tools/pilot_build.gd", "pilot coop"),
+    ("tools/pilot_*.gd", "pilot"),
+    ("tools/arena_pilot.gd", "pilot"),
+    ("tools/arena_tape.gd", "pilot"),
+    ("tools/imitation.gd", "pilot"),
+    ("tools/bare_game.gd", "pilot hunt course memory_lane white_room"),
     ("tools/*", "benchmark"),
     ("*.uid", ""),
     ("*.import", ""),
@@ -108,8 +138,9 @@ AREAS = [
 SOURCES = {".gd", ".tscn", ".tres", ".gdshader", ".godot", ".glb", ".cfg", ".uid", ".import"}
 STATE = PROJECT / ".godot" / "check_state.json"
 TIMEOUT = 240
-# Past about ten, more processes only slow each other down on 8 cores.
-WORKERS = int(os.environ.get("CHECK_WORKERS") or max(1, min(10, (os.cpu_count() or 2) * 5 // 8)))
+# Keep two workers on small machines. Leave room for the editor on larger ones.
+CPUS = getattr(os, "process_cpu_count", os.cpu_count)() or 2
+WORKERS = int(os.environ.get("CHECK_WORKERS") or min(10, (CPUS * 5 + 7) // 8))
 # A running editor or game comes first.
 PRIORITY = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
 # Godot lists everything still alive when a check stops early.
@@ -119,7 +150,8 @@ BAD = re.compile(r"SCRIPT ERROR|Parse Error|^\s*FAIL|\bFAIL\b", re.M)
 
 def run(name, part):
     # --fixed-fps lets Godot step as fast as it can. The simulation is the same.
-    command = [GODOT, "--headless", "--fixed-fps", "120", "--path", str(PROJECT),
+    fps = "10" if name in SIMULATIONS and part != "cards" else "120"
+    command = [GODOT, "--headless", "--fixed-fps", fps, "--path", str(PROJECT),
         "--script", f"res://tools/{name}.gd"]
     if part:
         command += ["--", *part.split()]
@@ -169,7 +201,9 @@ def main():
     names = sorted(path.stem for path in (PROJECT / "tools").glob("*_check.gd"))
     jobs = [(name, part) for name in names for part in PARTS.get(name, [""])]
     now = fingerprints()
-    if words == ["changed"]:
+    if words == ["quick"]:
+        jobs = QUICK.copy()
+    elif words == ["changed"]:
         def stale(job):
             # Compare with the files as they were when this job last passed.
             before = state.get(" ".join(job), {}).get("files")
@@ -185,7 +219,14 @@ def main():
         if not jobs:
             sys.exit("No check matches.")
     # Longest first, so nothing long is left running alone at the end.
-    jobs.sort(key=lambda job: -state.get(" ".join(job), {}).get("seconds", 999))
+    def duration(job):
+        name, part = job
+        # Start the expensive fights early even on a fresh checkout.
+        long_run = (name in {"white_room_check", "coop_check", "memory_lane_check", "server_central_check"}
+            or part == "run" or part.startswith("soak:"))
+        return state.get(" ".join(job), {}).get("seconds", 30 if long_run else 5)
+    jobs.sort(key=duration, reverse=True)
+    print(f"Running {len(jobs)} jobs with up to {WORKERS} workers.", flush=True)
     began = time.monotonic()
     failed = 0
     with ThreadPoolExecutor(WORKERS) as pool:
