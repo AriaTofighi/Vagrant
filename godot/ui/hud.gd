@@ -8,6 +8,7 @@ const Weapon = preload("res://combat/weapon.gd")
 const Outlines = preload("res://ui/gun_outlines.gd")
 const Rounds = preload("res://combat/rounds.gd")
 const Symbol = preload("res://ui/upgrade_symbol.gd")
+const Tiles = preload("res://ui/upgrade_tiles.gd")
 const AgentSymbol = preload("res://ui/agent_symbol.gd")
 const Hunt = preload("res://combat/hunt.gd")
 const Controls = preload("res://player/controls.gd")
@@ -37,6 +38,7 @@ const LOW_HEALTH := 30
 const BANNER_SECONDS := 3.0
 const TECH_SECONDS := 1.5
 var _display := FontVariation.new()
+var _tiles := Tiles.new()
 var _unit := 1.0
 var _recent_hp := 0.0
 var wave_spawner: Node = null
@@ -81,6 +83,7 @@ func _ready() -> void:
 	_display.opentype_features = {tabular: 1}
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_tiles)
 
 func _process(delta: float) -> void:
 	frame_ms = lerpf(frame_ms, delta * 1000, 0.1)
@@ -90,6 +93,9 @@ func _process(delta: float) -> void:
 		_recent_hp = maxf(player.health, _recent_hp)
 		if run and is_instance_valid(run.boss):
 			_boss_trail = maxf(run.boss.hp, _boss_trail - delta * run.boss.maximum * .18)
+		# This draws again only after a new pick or a new window size.
+		if run:
+			_tiles.prepare(run.build.upgrades, roundi(28.0 * _unit))
 	queue_redraw()
 
 func clear_tech() -> void:
@@ -442,7 +448,7 @@ func draw_build() -> void:
 		if tier == 0:
 			continue
 		var spot := (at + Vector2(lines * 42, 2)) * _unit
-		Symbol.draw_owned(self, run.build.path(slot), 0, spot, 17.0 * _unit)
+		Symbol.draw_core(self, run.build.path(slot), spot, 17.0 * _unit)
 		for i in tier:
 			_diamond(spot + Vector2((i - (tier - 1) * .5) * 10.0, 23) * _unit, 3.4 * _unit, Symbol.tint(slot))
 		lines += 1
@@ -451,13 +457,15 @@ func draw_build() -> void:
 	var placed := 0
 	for id: String in run.build.upgrades:
 		var middle := (at + Vector2((placed % 8) * 33, floorf(placed / 8.0) * 40)) * _unit
-		Symbol.draw_owned(self, id, run.build.level(id), middle, 14.0 * _unit)
+		if not _tiles.has(id):
+			continue
+		var side := roundf(28.0 * _unit)
+		var tile := Rect2((middle - Vector2.ONE * side * 0.5).round(), Vector2.ONE * side)
+		draw_texture_rect_region(_tiles.get_texture(), tile, _tiles.area(id))
 		var rest: float = run.upgrade_recharge(id)
 		if rest > 0.0:
-			var radius := roundf(13.0 * _unit)
-			draw_colored_polygon(Symbol.hexagon(middle, radius), Color(Kit.INK, 0.68))
-			draw_arc(middle, radius, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - rest), 40,
-				Symbol.ink(id), maxf(1.0, roundf(2.0 * _unit)), true)
+			# The dark part shrinks as it recharges.
+			draw_rect(Rect2(tile.position, Vector2(side, roundf(side * rest))), Color(Kit.INK, 0.78))
 		var level: int = run.build.level(id)
 		if run.build.top_level(id) > 1:
 			for i in level:

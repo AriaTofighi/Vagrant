@@ -1,7 +1,7 @@
 extends SubViewport
 
 # The low-poly models from the upgrade cards as small square pictures. One
-# viewport draws every picture the build screen needs, once, at the size it is
+# viewport draws every picture a screen needs, once, at the size it is
 # shown, so a screen full of them costs no more than one card.
 const Art = preload("res://art/upgrade_art.gd")
 const Build = preload("res://run/build.gd")
@@ -59,6 +59,22 @@ func prepare(ids: Array, side: int) -> void:
 			stale = true
 	if stale:
 		render_target_update_mode = SubViewport.UPDATE_ONCE
+
+func has(id: String) -> bool:
+	return _cells.has(id)
+
+# One of the prepared pictures, for a screen built from containers.
+func picture(id: String) -> TextureRect:
+	var part := AtlasTexture.new()
+	part.atlas = get_texture()
+	part.region = area(id)
+	var rect := TextureRect.new()
+	rect.texture = part
+	rect.custom_minimum_size = Vector2.ONE * _side
+	rect.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return rect
 
 func area(id: String) -> Rect2:
 	var cell := _cells[id]

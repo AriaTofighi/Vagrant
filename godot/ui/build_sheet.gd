@@ -66,7 +66,7 @@ class Core extends Spot:
 		var radius := floorf(minf(size.x, size.y - px(14)) * 0.5)
 		var middle := Vector2(size.x * 0.5, radius).round()
 		var tint := Symbol.tint(what)
-		Symbol.draw_owned(self, build.path(what), 0, middle, radius)
+		Symbol.draw_core(self, build.path(what), middle, radius)
 		for i in Build.Evolutions.TIERS:
 			var at := Vector2(middle.x + (i - 1) * px(12), size.y - px(6))
 			var r := px(5)

@@ -10,6 +10,7 @@ const BODY = preload("res://art/fonts/Tomorrow-Medium.ttf")
 const Build = preload("res://run/build.gd")
 const Symbol = preload("res://ui/upgrade_symbol.gd")
 const Picture = preload("res://ui/upgrade_picture.gd")
+const Tiles = preload("res://ui/upgrade_tiles.gd")
 const CardFace = preload("res://ui/card_face.gd")
 const AgentSymbol = preload("res://ui/agent_symbol.gd")
 const Contract = preload("res://run/contract.gd")
@@ -133,6 +134,7 @@ var _lifts: Array[float] = []
 var _faces: Array[Control] = []
 var _pictures: Array[Picture] = []
 var _owned: Dictionary[String, Control] = {}
+var _tiles := Tiles.new()
 var _confirms: Array[Label] = []
 var _age := 0.0
 var _rebuild: Callable
@@ -153,6 +155,7 @@ func _ready() -> void:
 	color = Color(0.02, 0.036, 0.065, 0.80)
 	theme = Theme.new()
 	theme.default_font = BODY
+	add_child(_tiles)
 	resized.connect(func() -> void:
 		if visible and _rebuild.is_valid():
 			_rebuild.call())
@@ -334,6 +337,8 @@ func _text(parent: Control, words: String, points: float, tint := Kit.WHITE, bol
 
 func _column(width: float) -> VBoxContainer:
 	for child in get_children():
+		if child == _tiles:
+			continue
 		remove_child(child)
 		child.queue_free()
 	_score_hints.clear()
@@ -660,13 +665,12 @@ func _build_owned(parent: Control, build: Build) -> void:
 	# A long run's worth still fits on one line.
 	var pitch := minf(_px(45), size.x * 0.94 / maxi(1, owned.size()))
 	row.add_theme_constant_override("separation", floori(pitch * 0.2))
+	_tiles.prepare(owned, floori(pitch * 0.8))
 	for id: String in owned:
 		var group := VBoxContainer.new()
 		group.add_theme_constant_override("separation", _px(4))
 		row.add_child(group)
-		var symbol := Symbol.new(id, build.level(id))
-		symbol.custom_minimum_size = Vector2.ONE * floori(pitch * 0.8)
-		group.add_child(symbol)
+		group.add_child(_tiles.picture(id))
 		var marks := Pips.new()
 		marks.owned = build.level(id)
 		marks.top = marks.owned
@@ -680,9 +684,12 @@ func _result_piece(grid: Control, id: String, title: String, level: int) -> void
 	row.custom_minimum_size.x = _px(290)
 	row.add_theme_constant_override("separation", _px(10))
 	grid.add_child(row)
-	var icon := Symbol.new(id, level)
-	icon.custom_minimum_size = Vector2.ONE * _px(36)
-	row.add_child(icon)
+	if Build.UPGRADES.has(id):
+		row.add_child(_tiles.picture(id))
+	else:
+		var icon := Symbol.new(id)
+		icon.custom_minimum_size = Vector2.ONE * _px(36)
+		row.add_child(icon)
 	var label := _text(row, title, 19)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -703,6 +710,7 @@ func _result_build(column: Control, build: Build) -> void:
 		if tier > 0:
 			var path := build.path(slot)
 			_result_piece(grid, path, Build.Evolutions.title(path, tier), tier)
+	_tiles.prepare(build.upgrades, _px(36))
 	var start := (_result_page - 1) * PIECES_PER_PAGE
 	for id: String in build.upgrades.slice(start, start + PIECES_PER_PAGE):
 		_result_piece(grid, id, Build.title(id), build.level(id))
