@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#10141b">
+<title>Font Lab · Vagrant Studio</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="lab.css">
+<script defer src="lab.js"></script>
+</head>
+<body>
+<header><div class="bar">
+<div class="brand"><svg width="29" height="26" viewBox="0 0 32 28" fill="currentColor" aria-hidden="true"><path d="M0 2h8l7 13L23 2h9L15 28zM11 2h9l-5 8z"/></svg>Vagrant <span>Studio</span></div>
+<a href="tomorrow.html" style="color:var(--mint);font-size:.9rem">Tomorrow tour</a>
+</div></header>
+<main>
+<div class="top"><h1>Font Lab</h1><nav aria-label="Post-game screen">
+<button data-view="win">Victory</button><button data-view="loss">Defeat</button><button data-view="build">Build</button>
+</nav></div>
+<div class="layout">
+<section aria-label="Post-game preview">
+<div class="frame">
+<button id="enlarge" aria-label="Enlarge screenshot"><img id="shot" alt="Victory screen" width="1600" height="900"><span id="expand"></span></button>
+<span id="tag">Original</span>
+</div>
+<div class="controls">
+<div class="line"><div class="face" aria-live="polite"><h2 id="name"></h2><div id="detail"></div></div>
+<button id="favorite" aria-label="Save favorite"></button>
+<button id="compare">Compare</button></div>
+<div class="line"><button id="prev" aria-label="Previous font"></button><button id="shuffle">Shuffle font</button><button id="next" aria-label="Next font"></button></div>
+</div>
+<p id="hint">Tap the image to zoom. Hold Compare to see the original Barlow.</p>
+</section>
+<aside><div class="library"><select id="collection" aria-label="Font collection"></select><h2 id="savedTitle" hidden>Favorites</h2><button id="saved">Saved</button></div>
+<div id="list"></div>
+</aside>
+</div>
+<footer>Godot captures of a sample run at 1600 × 900. Headings, stats and buttons change. Small labels stay in Barlow. Favorites are saved on this device.</footer>
+</main>
+<dialog><div class="line"><strong id="zoomLabel"></strong><button id="close" aria-label="Close zoom"></button></div><div id="pan"><img id="zoom" alt=""></div></dialog>
+</body></html>

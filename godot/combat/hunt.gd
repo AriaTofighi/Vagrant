@@ -9,7 +9,7 @@ extends "res://combat/wave_spawner.gd"
 # amount to give, split over the machines its waves call for by how hard they
 # are, so a bigger crowd or a longer fight never levels anyone faster.
 # Each Space also has a rule of its own, which its script in spaces/ carries out.
-# Standing still is an offence in all of them.
+# Standing still triggers detection in every Space.
 const Districts = preload("res://combat/districts.gd")
 const Cache = preload("res://combat/cache.gd")
 const Coop = preload("res://network/coop.gd")
@@ -61,9 +61,9 @@ const BREATH := 2.0
 const GUARD_PATIENCE := 24.0
 const OPENED := 1.7
 const HEAVIES: Array[String] = ["STRIDER", "KESTREL", "WARDEN"]
-const LOITER_SPEED := 3.5
-const LOITER_TIME := 4.0
-const LOITER_REPEAT := 7.0
+const IDLE_SPEED := 3.5
+const IDLE_TIME := 4.0
+const IDLE_REPEAT := 7.0
 # Bolts fly this much faster at a spotted player.
 const SPOTTED_HASTE := 1.25
 # A machine that cannot get up or down to anyone is dropped in again, closer. This
@@ -79,15 +79,15 @@ signal cache_opened(cache: Cache)
 signal caught
 
 var districts: Districts
-# The player at this screen. The light and the loitering rule are
+# The player at this screen. The light and inactivity detection are
 # about them. In a co-op run everyone else's game looks after its own.
 var me: Walker
 # Someone else runs the machines, and this only shows them.
 var guest := false
 # Players in the run. More of them means more health and a bigger crowd.
 var party := 1
-# Whether standing still is an offence here.
-var loitering := true
+# Whether inactivity alerts nearby machines.
+var detect_inactivity := true
 # Set by the run before start().
 var agent_id := "ADMINISTRATOR"
 var hard := false
@@ -109,7 +109,7 @@ var earned := 0
 var _goal := 0
 var _unit := 0.0
 var _due: Dictionary[String, int] = {}
-# Seconds the player has stood around. Caught at LOITER_TIME.
+# Seconds the player has stood around. Caught at IDLE_TIME.
 var idle := 0.0
 var exposed := false
 # How fast new bolts fly, for the game to pass on.
@@ -682,16 +682,16 @@ func _watch_player(dt: float, walker: Walker, fx: Effects) -> void:
 	if walker.spotted > 0.0:
 		walker.spotted = maxf(0.0, walker.spotted - dt)
 	bolts_haste = SPOTTED_HASTE if walker.spotted > 0.0 else 1.0
-	if loitering:
-		_watch_loitering(dt, walker, fx)
+	if detect_inactivity:
+		_watch_inactivity(dt, walker, fx)
 
-func _watch_loitering(dt: float, walker: Walker, fx: Effects) -> void:
-	if walker.velocity.length() > LOITER_SPEED:
+func _watch_inactivity(dt: float, walker: Walker, fx: Effects) -> void:
+	if walker.velocity.length() > IDLE_SPEED:
 		idle = 0.0
 		_expose(false)
 		return
 	idle += dt
-	if idle >= LOITER_TIME:
+	if idle >= IDLE_TIME:
 		if not exposed:
 			_expose(true)
 			if fx:
@@ -699,7 +699,7 @@ func _watch_loitering(dt: float, walker: Walker, fx: Effects) -> void:
 		_send(["SKITTERER"], 3)
 		caught.emit()
 		# Anyone still here in a while gets another visit.
-		idle = LOITER_TIME - LOITER_REPEAT
+		idle = IDLE_TIME - IDLE_REPEAT
 	if exposed:
 		_lamp.position = walker.position + Vector3.UP * 26.0
 		_shaft.position = walker.position + Vector3.UP * 13.0

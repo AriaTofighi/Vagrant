@@ -23,10 +23,6 @@ const STAGE_DELAY := 0.8
 # tiers carry over.
 const SAVE := "user://hunt-v3.dat"
 const EARLIER := "user://hunt-v2.dat"
-# What the best rank asks for.
-const PAR_TIME := 1800.0
-const DAMAGE_LIMIT := 700.0
-const CHAIN_GOAL := 25.0
 # Pieces of scrap from a machine. Each mends one health.
 const SMALL_SCRAP := 1
 const WEAVER_SCRAP := 3
@@ -108,9 +104,6 @@ func _init(world) -> void:
 # What has been cleared.
 static func records(from_disk := true) -> Progression:
 	var saved := Progression.new()
-	saved.par_time = PAR_TIME
-	saved.damage_limit = DAMAGE_LIMIT
-	saved.chain_goal = CHAIN_GOAL
 	saved.path = SAVE
 	saved.earlier = EARLIER
 	if from_disk:
@@ -696,11 +689,10 @@ func on_hurt(amount: int, source: String) -> void:
 		if game.coop.active:
 			# Down, not out. The run ends when everyone is.
 			return
-		narrator.say("death", true)
-		_finish(State.LOST)
+		end_run_loss()
 
-# Nobody in the group is left standing.
-func evict() -> void:
+# A solo death or the last player down in co-op.
+func end_run_loss() -> void:
 	if not finished():
 		narrator.say("death", true)
 		_finish(State.LOST)
@@ -710,9 +702,6 @@ func code() -> String:
 	return RunSeed.code(game.run_seed, game.run_pool)
 
 # --- Results -------------------------------------------------------------
-
-func core_ratio() -> float:
-	return float(core_hits) / shots_hit if shots_hit else 0.0
 
 # Practice aids make a run easier and a typed seed can be learned, so neither
 # counts towards a record.
@@ -730,10 +719,9 @@ func _finish(result: State) -> void:
 		var tier: int = game.active_difficulty.tier
 		var eligible: bool = not game.automated and not assisted()
 		if eligible and not game.coop.active:
-			record = progression.record_run_clear(tier, elapsed, damage_taken, core_ratio(), chains)
+			record = progression.record_run_clear(tier, elapsed, damage_taken)
 		else:
-			record = {"rank": Progression.rank_for(elapsed, damage_taken, core_ratio(), chains,
-				progression.par_time, progression.damage_limit, progression.chain_goal)}
+			record = Progression.score_run(elapsed, damage_taken)
 			if eligible and game.coop.active:
 				record.unlocked_next = progression.record_coop_clear(tier)
 	game.fx.audio.rest()

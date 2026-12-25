@@ -2,10 +2,11 @@ extends ColorRect
 
 # Upgrade choice and end-of-run results for a run. The fight stands still
 # underneath. Pick with the mouse, the number keys, or arrows and Enter.
+const Progression = preload("res://tuning/progression.gd")
 const Kit = preload("res://art/kit.gd")
 # The HUD's typeface, so the screens read as part of the same display.
-const HEADING = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
-const BODY = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
+const HEADING = preload("res://art/fonts/heading.tres")
+const BODY = preload("res://art/fonts/Tomorrow-Medium.ttf")
 const Build = preload("res://run/build.gd")
 const Symbol = preload("res://ui/upgrade_symbol.gd")
 const Picture = preload("res://ui/upgrade_picture.gd")
@@ -18,9 +19,9 @@ const CALM := Color("8fb4e8")
 const MUTED := Color("bdc3cc")
 const QUIET := Color("8794a8")
 const PORTRAITS := "res://art/portraits/%s.png"
-const CARD := Vector2(346, 500)
+const CARD := Vector2(346, 512)
 const CONTRACT := Vector2(400, 520)
-const BRANCH := Vector2(318, 540)
+const BRANCH := Vector2(326, 562)
 # What a contract calls the upgrades it pays with.
 const STAT_WORDS := {"Weapon": "Weapon Mod", "Exploit": "Exploit Mod", "Movement": "Movement Mod", "Stat": "Stat Upgrade"}
 # Cards rise into place one after another, and the selected one stands proud.
@@ -123,6 +124,8 @@ var _armed := -1
 # In a group, until everyone else has chosen.
 var _waiting := false
 var _guard := 0.0
+var _heading_font := _tight(HEADING)
+var _numbers := _tight(preload("res://art/fonts/Tomorrow-BoldItalic.ttf"))
 var _selected := 0
 var _cards: Array[Button] = []
 var _families: Array[String] = []
@@ -136,6 +139,14 @@ var _rebuild: Callable
 var _unit := 1.0
 # Which way the left stick leans, so one push moves one card.
 var _tilt := 0
+var _score_hints: Array[Label] = []
+
+static func _tight(face: Font) -> FontVariation:
+	var font: FontVariation = face.duplicate() if face is FontVariation else FontVariation.new()
+	if font.base_font == null:
+		font.base_font = face
+	font.spacing_glyph = -1
+	return font
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -239,6 +250,11 @@ func results(run) -> void:
 	_rebuild.call()
 
 func key(event: InputEventKey) -> void:
+	if not _score_hints.is_empty() and event.pressed and not event.echo:
+		match event.physical_keycode:
+			KEY_LEFT, KEY_A: _show_target(0)
+			KEY_RIGHT, KEY_D: _show_target(1)
+			KEY_DOWN, KEY_S: _show_target(-1)
 	if not choosing or _guard > 0.0 or not event.pressed or event.echo:
 		return
 	match event.physical_keycode:
@@ -257,6 +273,8 @@ func pad(event: InputEvent) -> void:
 		var side := int(signf(event.axis_value)) if absf(event.axis_value) > 0.6 else 0
 		if side != _tilt and not (side == 0 and absf(event.axis_value) > 0.35):
 			_tilt = side
+			if side and not _score_hints.is_empty():
+				_show_target(0 if side < 0 else 1)
 			if side and choosing and _guard <= 0.0:
 				_select(wrapi(_selected + side, 0, _cards.size()))
 		return
@@ -265,6 +283,9 @@ func pad(event: InputEvent) -> void:
 	match event.button_index:
 		JOY_BUTTON_DPAD_LEFT when choosing: _select(wrapi(_selected - 1, 0, _cards.size()))
 		JOY_BUTTON_DPAD_RIGHT when choosing: _select(wrapi(_selected + 1, 0, _cards.size()))
+		JOY_BUTTON_DPAD_LEFT when not _score_hints.is_empty(): _show_target(0)
+		JOY_BUTTON_DPAD_RIGHT when not _score_hints.is_empty(): _show_target(1)
+		JOY_BUTTON_DPAD_DOWN when not _score_hints.is_empty(): _show_target(-1)
 		JOY_BUTTON_A when choosing: _pick(_selected)
 		JOY_BUTTON_Y when evolving: _later()
 		JOY_BUTTON_X when not choosing and _build_pages > 0: _next_result.emit()
@@ -305,7 +326,7 @@ func _text(parent: Control, words: String, points: float, tint := Kit.WHITE, bol
 	var label := Label.new()
 	label.text = words.to_upper() if bold else words
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_override("font", HEADING if bold else BODY)
+	label.add_theme_font_override("font", _heading_font if bold else BODY)
 	label.add_theme_font_size_override("font_size", maxi(13, _px(points)))
 	label.add_theme_color_override("font_color", tint)
 	parent.add_child(label)
@@ -315,6 +336,7 @@ func _column(width: float) -> VBoxContainer:
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
+	_score_hints.clear()
 	_cards.clear()
 	_families.clear()
 	_lifts.clear()
@@ -365,10 +387,14 @@ func _build_evolutions(build: Build, points: int) -> void:
 	_gap(column, 4)
 	var row := _card_row(column)
 	row.add_theme_constant_override("separation", _px(16))
+	# Four cards side by side are wider than the smallest windows.
+	var footprint := Vector2(minf(BRANCH.x, (get_viewport_rect().size.x / _unit - 48.0) / 4.0 - 3.0), BRANCH.y)
+	if footprint.x < BRANCH.x:
+		footprint.y += 54.0
 	for i in Build.Evolutions.SLOTS.size():
 		var slot: String = Build.Evolutions.SLOTS[i]
 		var tint := Symbol.tint(slot)
-		var card := _add_card(row, i, BRANCH, tint)
+		var card := _add_card(row, i, footprint, tint)
 		card.disabled = not build.can_evolve(slot)
 		card.add_theme_stylebox_override("disabled", StyleBoxEmpty.new())
 		_fill_branch(_card_body(card), i, slot, build, tint)
@@ -410,7 +436,7 @@ func _fill_branch(body: VBoxContainer, index: int, slot: String, build: Build, t
 	var tiers := VBoxContainer.new()
 	tiers.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tiers.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tiers.add_theme_constant_override("separation", _px(12))
+	tiers.add_theme_constant_override("separation", _px(10))
 	tree.add_child(tiers)
 	for tier in range(1, Build.Evolutions.TIERS + 1):
 		var step := VBoxContainer.new()
@@ -418,7 +444,8 @@ func _fill_branch(body: VBoxContainer, index: int, slot: String, build: Build, t
 		step.add_theme_constant_override("separation", _px(2))
 		tiers.add_child(step)
 		var next := tier == owned + 1
-		_text(step, Build.Evolutions.title(path, tier), 20, Kit.GOLD if next else (Kit.WHITE if tier <= owned else MUTED), true)
+		var title := _text(step, Build.Evolutions.title(path, tier), 18, Kit.GOLD if next else (Kit.WHITE if tier <= owned else MUTED), true)
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var words := _text(step, Build.Evolutions.detail(path, tier), 16, Color("d5dbe5") if tier <= owned + 1 else QUIET)
 		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		spine.rows.append(step)
@@ -559,7 +586,7 @@ func _fill_card(body: VBoxContainer, index: int, id: String, owned: int) -> void
 	kind.add_child(gems)
 	_text(kind, Build.rarity(id), 17, CardFace.SOFT, true)
 	var top := Build.top_level(id)
-	var title := _text(body, Build.title(id) + (" " + Build.numeral(owned + 1) if top > 1 else ""), 32, CardFace.WORDS, true)
+	var title := _text(body, Build.title(id) + (" " + Build.numeral(owned + 1) if top > 1 else ""), 25, CardFace.WORDS, true)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_rich(body, Build.preview(id, owned, gain, "#" + CardFace.FAINT.to_html(false)), 20, CardFace.SOFT)
 	var extra := Build.bonus(id, owned)
@@ -680,12 +707,88 @@ func _result_build(column: Control, build: Build) -> void:
 	for id: String in build.upgrades.slice(start, start + PIECES_PER_PAGE):
 		_result_piece(grid, id, Build.title(id), build.level(id))
 
-func _result_summary(column: Control, run, won: bool) -> void:
+func _input(event: InputEvent) -> void:
+	if visible and event is InputEventScreenTouch and event.pressed:
+		# Clear on any tap before the tapped cell reveals its own target.
+		_show_target(-1)
+
+func _show_target(index: int) -> void:
+	for i in _score_hints.size():
+		_score_hints[i].visible = i == index
+
+func _score_hint(rank: String, timed: bool) -> String:
+	var index := Progression.RANKS.find(rank)
+	if index == Progression.RANKS.size() - 1:
+		return "Top grade"
+	var next: String = Progression.RANKS[index + 1]
+	if timed:
+		return "%s requires %s or faster" % [next, _clock(Progression.TIME_TARGETS[index])]
+	return "%s requires %d or less" % [next, Progression.DAMAGE_TARGETS[index]]
+
+func _score_part(row: Control, title: String, value: String, rank: String, timed: bool) -> void:
+	var cell := VBoxContainer.new()
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.add_theme_constant_override("separation", _px(7))
+	row.add_child(cell)
+	var line := HBoxContainer.new()
+	cell.add_child(line)
+	_text(line, title, 21, MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_text(line, rank, 26, Kit.GOLD, true)
+	var detail := HBoxContainer.new()
+	cell.add_child(detail)
+	_text(detail, value, 40).add_theme_font_override("font", _numbers)
+	var target := _text(detail, _score_hint(rank, timed), 18, Kit.GOLD)
+	target.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	target.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	target.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	target.hide()
+	var index := _score_hints.size()
+	_score_hints.append(target)
+	cell.mouse_filter = Control.MOUSE_FILTER_STOP
+	cell.mouse_default_cursor_shape = Control.CURSOR_HELP
+	cell.mouse_entered.connect(_show_target.bind(index))
+	cell.mouse_exited.connect(_show_target.bind(-1))
+	cell.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventScreenTouch and event.pressed:
+			_show_target(index))
+	var bar := ColorRect.new()
+	bar.color = Color("39485e")
+	bar.custom_minimum_size.y = _px(7)
+	cell.add_child(bar)
+	var fill := ColorRect.new()
+	fill.color = Kit.GOLD
+	fill.anchor_right = float(Progression.RANKS.find(rank) + 1) / Progression.RANKS.size()
+	fill.anchor_bottom = 1.0
+	bar.add_child(fill)
+	for child in [line, detail, bar, fill]:
+		child.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func _performance(column: Control, run) -> void:
+	var score: Dictionary = run.record
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", _px(42))
+	column.add_child(row)
+	_score_part(row, "Damage taken", str(run.damage_taken), score.damage_rank, false)
+	_score_part(row, "Completion time", _clock(ceilf(run.elapsed)), score.time_rank, true)
+
+func _rank(top: Control, score: Dictionary) -> void:
+	top.add_theme_constant_override("separation", _px(24))
+	_text(top, "Overall", 22, MUTED).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_text(top, score.rank, 84, Kit.GOLD, true).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+func _run_details(column: Control, run) -> void:
+	var detail := "%d %s    /    Level %d" % [run.kills, "kill" if run.kills == 1 else "kills", run.experience.level]
+	if run.record.has("stats") and not run.progression.save_failed:
+		var best: Dictionary = run.record.stats
+		detail += "    /    Best time %s    /    Best rank %s    /    Clears %d" % [_clock(ceilf(best.best_time)), best.best_rank, best.clears]
+	_text(column, detail, 18, MUTED)
+
+func _failure_stats(column: Control, run) -> void:
 	var strip := HBoxContainer.new()
 	strip.add_theme_constant_override("separation", _px(16))
 	column.add_child(strip)
 	var stats := [["Time", _clock(run.elapsed)], ["Kills", str(run.kills)],
-		["Damage taken", str(run.damage_taken)], ["Core hits", "%d%%" % roundi(run.core_ratio() * 100)],
+		["Damage taken", str(run.damage_taken)],
 		["Level", str(run.experience.level)]]
 	for stat: Array in stats:
 		var cell := VBoxContainer.new()
@@ -696,8 +799,14 @@ func _result_summary(column: Control, run, won: bool) -> void:
 		rule.color = Color("52647c")
 		rule.custom_minimum_size.y = _px(2)
 		cell.add_child(rule)
-		_text(cell, stat[1], 40, Kit.WHITE, true)
+		_text(cell, stat[1], 40).add_theme_font_override("font", _numbers)
 		_text(cell, stat[0], 19, MUTED)
+
+func _result_summary(column: Control, run, won: bool) -> void:
+	if won:
+		_performance(column, run)
+	else:
+		_failure_stats(column, run)
 	_gap(column, 10)
 	var rewards := PackedStringArray()
 	if won and run.record.get("unlocked_next", false) and not run.progression.save_failed:
@@ -709,10 +818,8 @@ func _result_summary(column: Control, run, won: bool) -> void:
 		unlocked.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if won and (run.record.has("stats") or run.record.get("unlocked_next", false)) and run.progression.save_failed:
 		_text(column, "Could not save progress.", 20, DANGER)
-	elif won and run.record.has("stats"):
-		var best: Dictionary = run.record.stats
-		var time := "New best time" if run.record.new_best_time else "Best time  " + _clock(best.best_time)
-		_text(column, "%s      Best rank  %s      Clears  %d" % [time, best.best_rank, best.clears], 19, MUTED)
+	elif won and run.record.get("new_best_time", false):
+		_text(column, "New best time", 19, MUTED)
 	elif won and run.assisted():
 		_text(column, "Assisted run or custom seed. No personal record.", 18, MUTED)
 	var quote: String = run.narrator.last_word()
@@ -733,20 +840,22 @@ func _build_results(run) -> void:
 	var words := VBoxContainer.new()
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(words)
-	_text(words, "NOTICE REFUSED" if won else "EVICTED", 52, Kit.WHITE, true)
+	_text(words, "RUN COMPLETE" if won else "RUN FAILED", 52, Kit.WHITE, true)
 	var mode := "Co-op" if run.game.coop.active else "Solo"
-	var summary := "%s defeated" % Catalog.title(run.game.wave_spawner.agent_id) if won else "%s, Space %d of %d" % [run.game.wave_spawner.theme, run.space, run.last_space]
+	var summary: String = "Seed " + run.code() if won else "%s, Space %d of %d" % [run.game.wave_spawner.theme, run.space, run.last_space]
 	_text(words, "%s    /    Tier %d    /    %s" % [mode, run.game.active_difficulty.tier, summary], 20, MUTED)
 	if won:
-		var badge := _text(top, run.record.rank, 92, Kit.GOLD, true)
-		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_rank(top, run.record)
 	_gap(column, 12)
 	if _result_page == 0:
 		_result_summary(column, run, won)
 	else:
 		_result_build(column, run.build)
+	if won and (_result_page > 0 or _build_pages == 0):
+		_run_details(column, run)
 	_gap(column, 14)
-	_text(column, "Seed    " + run.code(), 17, QUIET)
+	if not won:
+		_text(column, "Seed    " + run.code(), 17, QUIET)
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", _px(16))
 	column.add_child(actions)
@@ -766,7 +875,7 @@ func _action(parent: Control, caption: String, primary: bool, event: Signal) -> 
 	var button := Button.new()
 	button.text = caption.to_upper()
 	button.focus_mode = Control.FOCUS_NONE
-	button.add_theme_font_override("font", HEADING)
+	button.add_theme_font_override("font", preload("res://art/fonts/Tomorrow-SemiBold.ttf"))
 	button.add_theme_font_size_override("font_size", maxi(14, _px(22)))
 	for state in ["normal", "hover", "pressed"]:
 		var box := StyleBoxFlat.new()

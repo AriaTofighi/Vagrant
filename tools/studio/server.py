@@ -44,6 +44,13 @@ ASSETS = {
     "/title.ttf": (FONTS / "BarlowSemiCondensed-ExtraBoldItalic.ttf", "font/ttf"),
     "/label.ttf": (FONTS / "BarlowSemiCondensed-Bold.ttf", "font/ttf"),
 }
+# Only expose the read-only preview files through Studio.
+for asset in (HERE / "fonts").iterdir():
+    mime = {".html": "text/html; charset=utf-8", ".webp": "image/webp", ".png": "image/png",
+            ".js": "text/javascript; charset=utf-8", ".css": "text/css", ".ttf": "font/ttf",
+            ".txt": "text/plain"}.get(asset.suffix)
+    if mime and asset.is_file():
+        ASSETS["/fonts/" + asset.name] = (asset, mime)
 MARKER = "const DATA := "
 PARTS_MARKER = "const PARTS := "
 CLASSES_MARKER = "const CLASSES := "

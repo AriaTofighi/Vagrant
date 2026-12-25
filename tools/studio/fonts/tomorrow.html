@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#10141b">
+<title>Tomorrow · Vagrant Studio</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="lab.css">
+<style>
+main,.bar{width:min(1120px,94%)}
+a{color:var(--mint);font-size:.9rem}
+h1{margin:20px 0 14px}
+#stage{overflow:auto;background:black;position:relative;max-height:74dvh}
+#stage img{display:block;width:100%;height:auto;cursor:zoom-in}
+#stage.zoom img{width:max(1600px,140%);cursor:zoom-out}
+.switches,.screens{display:flex;gap:6px;flex-wrap:wrap}
+.switches{padding:10px;align-items:center}
+.switches button[aria-pressed=true]{background:var(--gold);color:#10141b}
+#zoomButton{margin-left:auto}
+.screens{margin:14px 0}
+.screens button{flex:1;padding:0 12px}
+.screens button[aria-pressed=true]{color:var(--mint);border-color:var(--mint);background:#1b373e}
+.notes{display:flex;gap:14px;align-items:center;margin:18px 0}
+.notes button{padding:0}
+.notes div{flex:1}
+.notes p{margin:4px 0 0}
+footer{margin-top:14px}
+@media(max-width:680px){.screens{display:grid;grid-template-columns:repeat(4,1fr)}.screens button{padding:0 2px;font-size:.85rem}.notes{gap:8px}.switches button{padding:0 9px}.switches{padding:7px}#stage.zoom img{width:1000px}.notes div{min-height:104px}}
+</style>
+</head><body>
+<header><div class="bar"><div class="brand">Vagrant <span>Studio</span></div><a href="index.html#font=Tomorrow&screen=win">All 54 fonts</a></div></header>
+<main>
+<h1>Tomorrow</h1>
+<section>
+<div id="stage"><img id="preview" width="1600" height="900" alt=""></div>
+<div class="switches">
+<button id="after">Tomorrow</button><button id="before">Original</button>
+<button id="zoomButton">Zoom in</button></div>
+</section>
+<div class="screens" aria-label="Screens"></div>
+<div class="notes">
+<button id="back" aria-label="Previous screen">←</button>
+<div aria-live="polite"><h2 id="caption"></h2><p id="info"></p></div>
+<button id="forward" aria-label="Next screen">→</button>
+</div>
+<footer>Vagrant v0.5.2 · Godot renders at 1600 × 900 using a sample solo run. Tap the image to zoom, then drag to pan. Switch fonts while zoomed to compare the same detail.</footer>
+</main>
+<script src="tomorrow.js"></script></body></html>

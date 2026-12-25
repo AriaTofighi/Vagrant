@@ -90,7 +90,7 @@ func open() -> void:
 	hunt._groups.clear()
 	hunt.beat = Hunt.Beat.REST
 	hunt._rest = NEVER
-	hunt.loitering = false
+	hunt.detect_inactivity = false
 	game.run._arrival.clear()
 	rules = hunt.districts
 	rules.quiet = true

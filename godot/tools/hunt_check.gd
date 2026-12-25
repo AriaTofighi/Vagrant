@@ -495,6 +495,18 @@ func check_cards() -> void:
 						tag + " fits its card (%s in %s)" % [margin.get_combined_minimum_size(), card.size])
 				for group: Control in screen._owned.values():
 					expect(view.encloses(group.get_global_rect()), "%s shows the build" % window)
+		for gun in Build.Weapon.Kind.size():
+			var build := Build.new()
+			build.gun = gun
+			screen.evolve(build, 1)
+			screen._age = 5.0
+			for i in 3:
+				await process_frame
+			for card in screen._cards:
+				var margin := card.get_child(1) as MarginContainer
+				var need := margin.get_combined_minimum_size()
+				expect(Rect2(Vector2.ZERO, screen.size).encloses(card.get_global_rect()), "%s evolution card is on screen" % window)
+				expect(need.y <= card.size.y + 1.0 and need.x <= card.size.x + 1.0, "%s gun %d evolution fits its card (%s in %s)" % [window, gun, need, card.size])
 	screen.choose(["hard_landing", "sonic_boom", "wall_runner"] as Array[String], Build.new())
 	screen._select(1)
 	for i in 60:
@@ -622,9 +634,9 @@ func check_hud() -> void:
 	var caught := [0]
 	hunt.caught.connect(func() -> void: caught[0] += 1)
 	game.player.position = Vector3(0, 0.02, 24)
-	await step(int((Hunt.LOITER_TIME + 0.5) * 120))
-	expect(caught[0] == 1 and hunt.exposed, "loitering is noticed")
-	await step(int(Hunt.LOITER_REPEAT * 120))
+	await step(int((Hunt.IDLE_TIME + 0.5) * 120))
+	expect(caught[0] == 1 and hunt.exposed, "inactivity is detected")
+	await step(int(Hunt.IDLE_REPEAT * 120))
 	expect(caught[0] == 2, "and noticed again")
 	game.player.velocity = Vector3(0, 0, -14)
 	await step(2)
@@ -702,6 +714,34 @@ func check_run() -> void:
 	await step(420)
 	expect(run.build.spent() == 4, "four evolutions in a run")
 	expect(run.state == run.State.WON and run.record.has("rank"), "beating the last Agent wins the run, with a rank")
+	var expected := run.Progression.score_run(run.elapsed, run.damage_taken)
+	expect(run.record == expected, "automated clears show the full two-part score without saving")
+	for window in [Vector2i(900, 580), Vector2i(1280, 720), Vector2i(3840, 2160)]:
+		root.size = window
+		for i in 3:
+			await process_frame
+		var labels := PackedStringArray()
+		for node in game.screen.find_children("*", "Control", true, false):
+			if node is Label or node is Button:
+				labels.append(node.text)
+				expect(game.screen.get_global_rect().encloses(node.get_global_rect()), "%s result fits: %s" % [window, node.text])
+		expect("RUN COMPLETE" in labels and "Damage taken" in labels and "Completion time" in labels,
+			"%s shows both grading factors" % window)
+		var hints := game.screen._score_hints
+		expect(hints.size() == 2 and not hints[0].visible and not hints[1].visible, "%s keeps targets hidden by default" % window)
+		for index in 2:
+			var key := InputEventKey.new()
+			key.physical_keycode = KEY_LEFT if index == 0 else KEY_RIGHT
+			key.pressed = true
+			game.screen.key(key)
+			await process_frame
+			expect(hints[index].visible and not hints[1 - index].visible, "only selected target appears")
+		game.screen._show_target(-1)
+		expect("Overall" in labels and expected.rank in labels and expected.damage_rank in labels and expected.time_rank in labels,
+			"%s shows overall and category grades" % window)
+		expect(game.screen._score_hint("A", false) == "S requires 100 or less", "damage target is fixed")
+		expect(game.screen._score_hint("B", true) == "A requires 20:00 or faster", "time target is fixed")
+		expect(game.screen._score_hint("S", true) == "Top grade", "S has no higher target")
 	finished += 1
 
 func check_dev() -> void:

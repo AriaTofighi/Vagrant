@@ -63,7 +63,7 @@ var is_fodder := false
 # Experience for the team. Only machines a wave called for are worth any, so
 # nobody can farm the ones that summon more.
 var worth := 0
-# Loitering enemies also chase players who stay in the air.
+# These machines can chase players who stay airborne.
 var hunts_air := false
 var threat_label := ""
 var threat_urgent := false

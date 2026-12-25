@@ -25,7 +25,7 @@ const FAR_RANGE := 32.0
 const FAR_SCALE := .20
 # The carbine rewards careful aim: its core hits gain this on top of the core multiplier.
 const CARBINE_PRECISION := 1.25
-# Loitering weakens carbine fire from beyond the shotgun's reach. Free Practice keeps it flat.
+# Carbine damage falls off at long range during a run. Free Practice keeps it flat.
 const CARBINE_FULL_RANGE := 38.0
 const CARBINE_FAR_RANGE := 72.0
 const CARBINE_FAR_SCALE := .40

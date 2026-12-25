@@ -1,7 +1,7 @@
 extends VBoxContainer
 
 const Benchmark = preload("res://tools/benchmark.gd")
-const DISPLAY = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
+const DISPLAY = preload("res://art/fonts/Tomorrow-Medium.ttf")
 const MUTED := Color("b5c5d9")
 const Kit = preload("res://art/kit.gd")
 signal back

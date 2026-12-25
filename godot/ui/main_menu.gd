@@ -11,8 +11,8 @@ const RunSeed = preload("res://run/run_seed.gd")
 const CoopPage = preload("res://ui/coop_page.gd")
 const ClassChoice = preload("res://ui/class_choice.gd")
 const Wordmark = preload("res://ui/wordmark.gd")
-const HEADING = preload("res://art/fonts/BarlowSemiCondensed-ExtraBoldItalic.ttf")
-const BODY = preload("res://art/fonts/BarlowSemiCondensed-Bold.ttf")
+const HEADING = preload("res://art/fonts/heading.tres")
+const BODY = preload("res://art/fonts/Tomorrow-Medium.ttf")
 const SHADE := Pause.SHADE
 const PAPER := Pause.PAPER
 const BLACK := Pause.BLACK
@@ -21,7 +21,6 @@ const TEXT_SIZE := 38.0
 # Space left and right of the words in the white block.
 const INSET := 18.0
 # Between the letters of a row.
-const TRACKING := 1.5
 # How far across the shade reaches. The doorway starts here and stays plain white.
 const SHADE_END := .53
 # Solo and Co-op have more rows than the lists, so they start this much higher.
@@ -73,7 +72,7 @@ var _version := Label.new()
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = Theme.new()
-	_label.base_font = BODY
+	_label.base_font = preload("res://art/fonts/Tomorrow-SemiBold.ttf")
 	theme.default_font = _label
 	for state in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
 		theme.set_stylebox(state, "Button", StyleBoxEmpty.new())
@@ -317,7 +316,7 @@ func _layout() -> void:
 		picker.custom_minimum_size = Vector2(_px(310), _px(50))
 	_start.custom_minimum_size.y = _px(54)
 	_solo.size = Vector2(_px(530), 0)
-	_label.spacing_glyph = _px(TRACKING)
+	_label.spacing_glyph = 1
 	theme.default_font_size = _px(TEXT_SIZE)
 	_version.add_theme_font_size_override("font_size", maxi(14, _px(19)))
 	_version.size = _version.get_minimum_size()

@@ -18,7 +18,7 @@ Every route and escape has to work on foot. Keep cover close enough to reach.
 
 The HUD shows what the player needs for the next decision and hides everything else. Before adding a readout, check whether the world, a sound or an existing element already says it. Never show the same value twice.
 
-Draw it in [hud.gd](../godot/ui/hud.gd) directly over the scene, without panels. Use Barlow Semi Condensed ExtraBold Italic, uppercase, with a single offset shadow and tabular digits. Full sentences, such as narration and upgrade descriptions, keep normal capitals. The upgrade and results screens in [run_screen.gd](../godot/ui/run_screen.gd) use the same typeface.
+Draw it in [hud.gd](../godot/ui/hud.gd) directly over the scene, without panels. Use Tomorrow Bold Italic for values and ExtraBold Italic for banners, uppercase, with a single offset shadow and tabular digits. Full sentences, such as narration and upgrade descriptions, keep normal capitals. The upgrade and results screens in [run_screen.gd](../godot/ui/run_screen.gd) use the same typeface.
 
 ### Color
 
