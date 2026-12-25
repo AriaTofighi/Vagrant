@@ -648,7 +648,8 @@ func check_run() -> void:
 				expect(game.screen.get_global_rect().encloses(node.get_global_rect()), "%s result fits: %s" % [window, node.text])
 		expect("RUN COMPLETE" in labels and "Damage taken" in labels and "Completion time" in labels,
 			"%s shows both grading factors" % window)
-		expect("%.1f / 100" % expected.total in labels, "%s shows the final score" % window)
+		expect(not "\n".join(labels).contains("Full points"), "%s keeps scoring rules off the results screen" % window)
+		expect("%s / 100" % str(expected.total).trim_suffix(".0") in labels, "%s shows the final score" % window)
 	finished += 1
 
 func check_dev() -> void:

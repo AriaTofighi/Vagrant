@@ -660,7 +660,7 @@ func _result_build(column: Control, build: Build) -> void:
 	for id: String in build.upgrades.slice(start, start + PIECES_PER_PAGE):
 		_result_piece(grid, id, Build.title(id), build.level(id))
 
-func _score_part(row: Control, title: String, value: String, points: float, target: String) -> void:
+func _score_part(row: Control, title: String, value: String, points: float) -> void:
 	var cell := VBoxContainer.new()
 	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cell.add_theme_constant_override("separation", _px(7))
@@ -668,7 +668,7 @@ func _score_part(row: Control, title: String, value: String, points: float, targ
 	var line := HBoxContainer.new()
 	cell.add_child(line)
 	_text(line, title, 21, MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_text(line, "%.1f / %d" % [points, Progression.MAX_POINTS], 21, Kit.GOLD, true)
+	_text(line, "%s / %d" % [str(points).trim_suffix(".0"), Progression.MAX_POINTS], 21, Kit.GOLD, true)
 	_text(cell, value, 40).add_theme_font_override("font", _numbers)
 	var bar := ColorRect.new()
 	bar.color = Color("39485e")
@@ -679,26 +679,32 @@ func _score_part(row: Control, title: String, value: String, points: float, targ
 	fill.anchor_right = points / Progression.MAX_POINTS
 	fill.anchor_bottom = 1.0
 	bar.add_child(fill)
-	_text(cell, target, 17, MUTED)
 
 func _performance(column: Control, run) -> void:
 	var score: Dictionary = run.record
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", _px(42))
 	column.add_child(row)
-	_score_part(row, "Damage taken", str(run.damage_taken), score.damage_points,
-		"Full points at 0   /   None at %d" % Progression.DAMAGE_LIMIT)
-	_score_part(row, "Completion time", _clock(run.elapsed), score.time_points,
-		"Full points to %s   /   None at %s" % [_clock(Progression.FULL_TIME), _clock(Progression.TIME_LIMIT)])
-	_gap(column, 4)
-	var detail := HBoxContainer.new()
-	column.add_child(detail)
-	var goal := "Highest rank reached"
+	_score_part(row, "Damage taken", str(run.damage_taken), score.damage_points)
+	_score_part(row, "Completion time", _clock(run.elapsed), score.time_points)
+
+func _rank(top: Control, score: Dictionary) -> void:
+	var points := VBoxContainer.new()
+	points.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_theme_constant_override("separation", _px(24))
+	top.add_child(points)
+	_text(points, "%s / 100" % str(score.total).trim_suffix(".0"), 30, Kit.WHITE, true).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	if score.has("next_rank"):
-		var unit := "point" if score.needed == 1.0 else "points"
-		goal = "%.1f %s to %s rank" % [score.needed, unit, score.next_rank]
-	_text(detail, goal, 21, Kit.GOLD).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_text(detail, "%d %s    /    Level %d" % [run.kills, "kill" if run.kills == 1 else "kills", run.experience.level], 19, MUTED)
+		var gap := "%s to %s rank" % [str(score.needed).trim_suffix(".0"), score.next_rank]
+		_text(points, gap, 18, MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_text(top, score.rank, 84, Kit.GOLD, true).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+func _run_details(column: Control, run) -> void:
+	var detail := "%d %s    /    Level %d" % [run.kills, "kill" if run.kills == 1 else "kills", run.experience.level]
+	if run.record.has("stats") and not run.progression.save_failed:
+		var best: Dictionary = run.record.stats
+		detail += "    /    Best time %s    /    Best rank %s    /    Clears %d" % [_clock(best.best_time), best.best_rank, best.clears]
+	_text(column, detail, 18, MUTED)
 
 func _failure_stats(column: Control, run) -> void:
 	var strip := HBoxContainer.new()
@@ -735,10 +741,8 @@ func _result_summary(column: Control, run, won: bool) -> void:
 		unlocked.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if won and (run.record.has("stats") or run.record.get("unlocked_next", false)) and run.progression.save_failed:
 		_text(column, "Could not save progress.", 20, DANGER)
-	elif won and run.record.has("stats"):
-		var best: Dictionary = run.record.stats
-		var time := "New best time" if run.record.new_best_time else "Best time  " + _clock(best.best_time)
-		_text(column, "%s      Best rank  %s      Clears  %d" % [time, best.best_rank, best.clears], 19, MUTED)
+	elif won and run.record.get("new_best_time", false):
+		_text(column, "New best time", 19, MUTED)
 	elif won and run.assisted():
 		_text(column, "Assisted run or custom seed. No personal record.", 18, MUTED)
 	var quote: String = run.narrator.last_word()
@@ -761,21 +765,20 @@ func _build_results(run) -> void:
 	top.add_child(words)
 	_text(words, "RUN COMPLETE" if won else "RUN FAILED", 52, Kit.WHITE, true)
 	var mode := "Co-op" if run.game.coop.active else "Solo"
-	var summary := "%s defeated" % Catalog.title(run.game.wave_spawner.agent_id) if won else "%s, Space %d of %d" % [run.game.wave_spawner.theme, run.space, run.last_space]
+	var summary: String = "Seed " + run.code() if won else "%s, Space %d of %d" % [run.game.wave_spawner.theme, run.space, run.last_space]
 	_text(words, "%s    /    Tier %d    /    %s" % [mode, run.game.active_difficulty.tier, summary], 20, MUTED)
 	if won:
-		var points := _text(top, "%.1f / 100" % run.record.total, 30, Kit.WHITE, true)
-		points.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		top.add_theme_constant_override("separation", _px(24))
-		var badge := _text(top, run.record.rank, 84, Kit.GOLD, true)
-		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_rank(top, run.record)
 	_gap(column, 12)
 	if _result_page == 0:
 		_result_summary(column, run, won)
 	else:
 		_result_build(column, run.build)
+	if won and (_result_page > 0 or _build_pages == 0):
+		_run_details(column, run)
 	_gap(column, 14)
-	_text(column, "Seed    " + run.code(), 17, QUIET)
+	if not won:
+		_text(column, "Seed    " + run.code(), 17, QUIET)
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", _px(16))
 	column.add_child(actions)
