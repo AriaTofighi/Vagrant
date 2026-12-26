@@ -15,6 +15,7 @@ Vagrant is a third-person movement shooter. Dash through the machines of Server 
 | [Development](docs/development.md) | Checks, Vagrant Studio, developer tools and releases |
 | [Progression](docs/progression.md) | How levels, upgrades and evolutions work, and how to add to them |
 | [Arena and HUD](docs/arena-and-hud.md) | How to build platforms, Spaces, the HUD and menus |
+| [Map editor](docs/map-editor.md) | Changing the Spaces and Practice from inside the game |
 | [Movement and animation](docs/movement-and-animation.md) | What to check before changing how the player moves |
 | [AI pilot](docs/arena-pilot.md), [recording your own runs](docs/human-runs.md), [balance trials](docs/balance-trials.md) | The pilot, how it learns from you and what it measures |
 | [Co-op server](server/README.md) | Hosting the server behind join codes |

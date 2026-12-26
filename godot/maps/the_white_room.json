@@ -1,0 +1,125 @@
+{
+"look": {},
+"groups": [
+{"name": "Start", "pieces": [
+	{"kind": "start", "at": [0, 0, 24]}
+]},
+{"name": "Crates", "pieces": [
+	{"kind": "crate", "at": [0, 2.1, 76], "health": true},
+	{"kind": "crate", "at": [72, 16, -23]},
+	{"kind": "crate", "at": [-46, 10.5, -74]},
+	{"kind": "crate", "at": [-74, 10.5, -25]}
+]},
+{"name": "Floor", "pieces": [
+	{"kind": "block", "at": [0, -2, 0], "size": [1200, 2, 1200], "tint": "f1f1f1", "surface": 6, "solid": false},
+	{"kind": "wall", "at": [0, -2, 0], "size": [260, 2, 260]}
+]},
+{"name": "North", "pieces": [
+	{"kind": "door", "at": [0, 0, -76], "opening": [20, 32], "thick": 5},
+	{"kind": "tablet", "at": [50, 0, -62], "size": [26, 2.1, 22]},
+	{"kind": "tablet", "at": [50, 2.1, -62], "size": [14, 2.1, 12], "route": false},
+	{"kind": "pad", "at": [40, 2.1, -70.5]},
+	{"kind": "pad", "at": [60, 2.1, -70.5]},
+	{"kind": "pad", "at": [40, 2.1, -53.5]},
+	{"kind": "pad", "at": [60, 2.1, -53.5]},
+	{"kind": "pad", "at": [46, 4.2, -65]},
+	{"kind": "pad", "at": [54, 4.2, -65]},
+	{"kind": "pad", "at": [46, 4.2, -59]},
+	{"kind": "pad", "at": [54, 4.2, -59]}
+]},
+{"name": "East", "pieces": [
+	{"kind": "stairs", "at": [72, 0, 34], "to": [72, 12, 11], "steps": 30},
+	{"kind": "float", "at": [72, 12, 4], "size": [14, 0.9, 14]},
+	{"kind": "pad", "at": [68, 12, 0]},
+	{"kind": "pad", "at": [76, 12, 0]},
+	{"kind": "pad", "at": [68, 12, 8]},
+	{"kind": "pad", "at": [76, 12, 8]},
+	{"kind": "float", "at": [72, 14, -11]},
+	{"kind": "float", "at": [72, 16, -23], "size": [9, 0.9, 9]},
+	{"kind": "block", "at": [20, 45.75, -52], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 45.25, -51.1], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 44.75, -50.2], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 44.25, -49.3], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 43.75, -48.4], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 43.25, -47.5], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 42.75, -46.6], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 42.25, -45.7], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 41.75, -44.8], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 41.25, -43.9], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 40.75, -43], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 40.25, -42.1], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 39.75, -41.2], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 39.25, -40.3], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 38.75, -39.4], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 38.25, -38.5], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 37.75, -37.6], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 37.25, -36.7], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 36.75, -35.8], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 36.25, -34.9], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 35.75, -34], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 35.25, -33.1], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 34.75, -32.2], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false},
+	{"kind": "block", "at": [20, 34.25, -31.3], "size": [8, 0.5, 0.9], "tint": "1b1c20", "solid": false}
+]},
+{"name": "West", "pieces": [
+	{"kind": "block", "at": [-74, 0, 27], "size": [7.5, 2.1, 7.5], "tint": "1b1c20"},
+	{"kind": "pad", "at": [-74, 2.1, 27]},
+	{"kind": "block", "at": [-74, 0, 14], "size": [7.5, 4.2, 7.5], "tint": "1b1c20"},
+	{"kind": "pad", "at": [-74, 4.2, 14]},
+	{"kind": "block", "at": [-74, 0, 1], "size": [7.5, 6.3, 7.5], "tint": "1b1c20"},
+	{"kind": "pad", "at": [-74, 6.3, 1]},
+	{"kind": "block", "at": [-74, 0, -12], "size": [7.5, 8.4, 7.5], "tint": "1b1c20"},
+	{"kind": "pad", "at": [-74, 8.4, -12]},
+	{"kind": "block", "at": [-74, 0, -25], "size": [7.5, 10.5, 7.5], "tint": "1b1c20"},
+	{"kind": "pad", "at": [-74, 10.5, -25]},
+	{"kind": "block", "at": [-74, 0, -38], "size": [7.5, 40, 7.5], "tint": "1b1c20"}
+]},
+{"name": "South", "pieces": [
+	{"kind": "tablet", "at": [0, 0, 76], "size": [20, 2.1, 20]},
+	{"kind": "pad", "at": [-7, 2.1, 69]},
+	{"kind": "pad", "at": [7, 2.1, 69]},
+	{"kind": "pad", "at": [-7, 2.1, 83]},
+	{"kind": "pad", "at": [7, 2.1, 83]},
+	{"kind": "block", "at": [0, 13, 76], "size": [14, 14, 14], "tint": "1b1c20"},
+	{"kind": "door", "at": [58, 0, 50], "opening": [13, 15]},
+	{"kind": "door", "at": [58, 0, 61], "opening": [10.4, 12], "tint": "ededed"},
+	{"kind": "door", "at": [58, 0, 72], "opening": [7.8, 9]},
+	{"kind": "door", "at": [58, 0, 83], "opening": [5.2, 6], "tint": "ededed"}
+]},
+{"name": "Floating", "pieces": [
+	{"kind": "float", "at": [-20, 2.1, -56]},
+	{"kind": "float", "at": [-31, 4.2, -61]},
+	{"kind": "float", "at": [-42, 6.3, -58]},
+	{"kind": "float", "at": [-56, 8.4, -62], "size": [14, 0.9, 14]},
+	{"kind": "pad", "at": [-60, 8.4, -66]},
+	{"kind": "pad", "at": [-52, 8.4, -66]},
+	{"kind": "pad", "at": [-60, 8.4, -58]},
+	{"kind": "pad", "at": [-52, 8.4, -58]},
+	{"kind": "float", "at": [-46, 10.5, -74]},
+	{"kind": "float", "at": [-32, 2.1, 66]},
+	{"kind": "float", "at": [-43, 4.2, 62]},
+	{"kind": "float", "at": [-57, 6.3, 60], "size": [14, 0.9, 14]},
+	{"kind": "pad", "at": [-61, 6.3, 56]},
+	{"kind": "pad", "at": [-53, 6.3, 56]},
+	{"kind": "pad", "at": [-61, 6.3, 64]},
+	{"kind": "pad", "at": [-53, 6.3, 64]}
+]},
+{"name": "Slabs", "pieces": [
+	{"kind": "block", "at": [-30, 0, -30], "size": [6.4, 14.4, 1.6], "tint": "1b1c20"},
+	{"kind": "block", "at": [34, 0, -26], "size": [6.4, 14.4, 1.6], "tint": "1b1c20"},
+	{"kind": "block", "at": [-38, 0, 18], "size": [6.4, 14.4, 1.6], "tint": "1b1c20"},
+	{"kind": "block", "at": [36, 0, 32], "size": [6.4, 14.4, 1.6], "tint": "1b1c20"},
+	{"kind": "block", "at": [-22, 0, 48], "size": [6.4, 14.4, 1.6], "tint": "1b1c20"},
+	{"kind": "block", "at": [48, 0, 4], "size": [1.6, 14.4, 6.4], "tint": "1b1c20"},
+	{"kind": "block", "at": [-46, 0, -10], "size": [1.6, 14.4, 6.4], "tint": "1b1c20"},
+	{"kind": "block", "at": [22, 0, 52], "size": [1.6, 14.4, 6.4], "tint": "1b1c20"}
+]},
+{"name": "Outside", "pieces": [
+	{"kind": "block", "at": [-70, 0, -230], "size": [26, 120, 7.8], "tint": "1b1c20", "solid": false, "far": true},
+	{"kind": "block", "at": [180, 0, -170], "size": [34, 60, 10.2], "tint": "1b1c20", "solid": false, "far": true},
+	{"kind": "block", "at": [240, 0, 60], "size": [20, 150, 6], "tint": "1b1c20", "solid": false, "far": true},
+	{"kind": "block", "at": [-220, 0, 90], "size": [44, 44, 13.2], "tint": "1b1c20", "solid": false, "far": true},
+	{"kind": "block", "at": [60, 0, 250], "size": [24, 90, 7.2], "tint": "1b1c20", "solid": false, "far": true}
+]}
+]
+}

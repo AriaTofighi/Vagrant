@@ -39,6 +39,7 @@ PARTS = {
         "carbine shotgun bow blaster limits reset dev", *SOAKS],
     "coop_check": ["session leaving", "fight rescue", "world", "spaces", "finale", "copies0", "copies1", "copies2"],
     "online_check": ["session", "lobby", "away"],
+    "map_editor_check": ["files maths work", "hands title", "panel", "play"],
     "arsenal_check": ["selection model damage_rates draw crowd blast flak cover flight kills"],
 }
 # One trip through all three Spaces, plus focused checks of the controls,
@@ -71,7 +72,7 @@ AREAS = [
     ("ui/class_choice.gd", "class_menu title"),
     ("ui/coop_page.gd", "title class_menu"),
     ("addons/webrtc_native/*", "online"),
-    ("ui/pause.gd", "settings title hunt_check:dev"),
+    ("ui/pause.gd", "settings title hunt_check:dev map_editor"),
     ("ui/main_menu.gd", "title settings class_menu"),
     ("ui/title_*", "title"),
     ("ui/pilot*", ""),
@@ -100,6 +101,10 @@ AREAS = [
     ("combat/bullets.gd", "gun range coop_check:fight"),
     ("combat/hunt.gd", "hunt coop"),
     ("combat/districts.gd", "hunt"),
+    ("editor/*", "map_editor"),
+    ("maps/*", "map_editor space server_central memory_lane white_room hunt_check:run coop_check:spaces catalog course"),
+    ("spaces/pieces.gd", "map_editor space server_central memory_lane white_room hunt_check:run coop_check:spaces catalog course title"),
+    ("spaces/map_file.gd", "map_editor space server_central memory_lane white_room hunt_check:run coop_check:spaces catalog course title"),
     ("spaces/server_*", "server_central space_check:server_central title"),
     ("spaces/memory_*", "memory_lane space_check:memory_lane title"),
     ("spaces/white_*", "white_room space_check:the_white_room title"),
@@ -135,7 +140,7 @@ AREAS = [
     ("*.uid", ""),
     ("*.import", ""),
 ]
-SOURCES = {".gd", ".tscn", ".tres", ".gdshader", ".godot", ".glb", ".cfg", ".uid", ".import"}
+SOURCES = {".gd", ".tscn", ".tres", ".gdshader", ".godot", ".glb", ".cfg", ".json", ".uid", ".import"}
 STATE = PROJECT / ".godot" / "check_state.json"
 TIMEOUT = 240
 # Keep two workers on small machines. Leave room for the editor on larger ones.

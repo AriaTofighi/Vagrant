@@ -268,8 +268,8 @@ func check_range() -> void:
 		var pad := game.pads[i]
 		await go(pad.position)
 		expect(pad.contains(feet()) or feet().distance_to(pad.position) < 1.2, "weapon pad %d is on the deck" % (i + 1))
-	for at: Transform3D in game.course.lane_plates:
-		expect(plates.any(func(plate: Practice.Plate) -> bool: return plate.home.is_equal_approx(at.origin)), "a plate at %s" % at.origin)
+	for spot in game.course.plates:
+		expect(plates.any(func(plate: Practice.Plate) -> bool: return plate.home.is_equal_approx(spot.at)), "a plate at %s" % spot.at)
 
 # --- What it costs -------------------------------------------------------
 

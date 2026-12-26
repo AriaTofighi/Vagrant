@@ -256,7 +256,7 @@ A plan in `levels.gd` lists the Spaces and the level each one ends at. `PLAN` pi
 [directory.gd](../godot/spaces/directory.gd) ties each name to its map, its Agent and the line on its contract.
 
 1. Add the name and target level to a plan. The last target has to be the last level.
-2. Extend [realm.gd](../godot/spaces/realm.gd) for the map and [rules.gd](../godot/spaces/rules.gd) for what the Space does. The comment at the top of each says what to override.
+2. Extend [realm.gd](../godot/spaces/realm.gd) for the map and [rules.gd](../godot/spaces/rules.gd) for what the Space does. The comment at the top of each says what to override. Name its map in `PLACES` in [map_file.gd](../godot/spaces/map_file.gd), add an empty map file, `{"groups": []}`, and build it in the [map editor](map-editor.md).
 3. Extend [boss.gd](../godot/combat/enemies/boss.gd) for its Agent, and add it to [enemy_catalog.gd](../godot/combat/enemy_catalog.gd).
 4. Add the Space to `directory.gd`.
 5. If the run gets longer, add a row to each table in `hunt.gd` that goes by Space: `SPACE_WAVES`, `GUARDS`, `SUPPORT`, `CROWD_LIMIT`, `AGENT_HEALTH`, `LARGE_HEALTH`, `WEAVER_HEALTH`, `SMALL_HEALTH` and `AGENT_REST`. They go by position in the run, so changing the order of Spaces needs nothing here.

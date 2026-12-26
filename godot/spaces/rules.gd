@@ -72,11 +72,11 @@ func _act(_dt: float, _players: Array[Walker], _machines: Array, _fx: Effects) -
 func low_threat(_player: Walker, _soon: float) -> bool:
 	return false
 
-# Crates worth a detour. The first spot holds health, and one of the others an
-# upgrade, a different one each run.
-func crates(spots: Array[Vector3]) -> void:
-	for i in spots.size():
+# Crates worth a detour, wherever the map has them. One of those without health
+# holds an upgrade, a different one each run.
+func crates() -> void:
+	for spot: Dictionary in _arena.crates:
 		var cache := Cache.new()
 		_arena.add_child(cache)
-		cache.build(spots[i], Cache.Kind.HEALTH if i == 0 else Cache.Kind.UPGRADE)
+		cache.build(spot.at, Cache.Kind.HEALTH if spot.health else Cache.Kind.UPGRADE)
 		caches.append(cache)

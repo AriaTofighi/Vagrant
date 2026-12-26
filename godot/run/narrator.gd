@@ -55,7 +55,8 @@ func begin() -> void:
 
 func enter(space: int) -> void:
 	mood = space
-	say("enter%d" % space, true)
+	# The first Space has the opening line of the run.
+	say("enter%d" % space if LINES.has("enter%d" % space) else "start", true)
 
 # Important moments replace whatever is showing. The rest wait their turn.
 func say(moment: String, important := false) -> void:

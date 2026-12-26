@@ -5,6 +5,7 @@ const Benchmark = preload("res://tools/benchmark.gd")
 const Results = preload("res://ui/benchmark_results.gd")
 const Updater = preload("res://update/updater.gd")
 const PilotViewer = preload("res://ui/pilot_viewer.gd")
+const MapEditor = preload("res://editor/map_editor.gd")
 
 var play := Practice.new()
 var run: Benchmark
@@ -24,6 +25,9 @@ func _ready() -> void:
 		play.menu.pilot_requested.connect(func() -> void:
 			play.close_settings()
 			viewer.open())
+		var editor := MapEditor.new(play)
+		add_child(editor)
+		play.menu.map_requested.connect(editor.open)
 		_monitor_recordings()
 	if OS.has_feature("template") and play.home:
 		_look_for_updates()

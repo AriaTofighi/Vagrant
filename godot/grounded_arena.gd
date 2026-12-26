@@ -19,6 +19,8 @@ var title := ""
 # Nearly white all over, so the HUD needs dark edges to stand out.
 var bright := false
 var districts: Districts
+# What new parts of the map are added to. The map editor gives each piece its own.
+var holder: Node3D = self
 var _rng := RandomNumberGenerator.new()
 var _projection_surfaces: Array[GeometryInstance3D] = []
 
@@ -100,7 +102,7 @@ func obstacle_box(at: Vector3, size: Vector3) -> AABB:
 
 func solid(at: Vector3, size: Vector3) -> StaticBody3D:
 	var body := StaticBody3D.new()
-	add_child(body)
+	holder.add_child(body)
 	body.position = at
 	Kit.hull(body, Vector3.ZERO, size)
 	return body

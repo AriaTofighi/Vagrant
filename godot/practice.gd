@@ -33,6 +33,7 @@ const RunSeed = preload("res://run/run_seed.gd")
 const Directory = preload("res://spaces/directory.gd")
 const Levels = preload("res://run/levels.gd")
 const Realm = preload("res://spaces/realm.gd")
+const MapFile = preload("res://spaces/map_file.gd")
 const Rules = preload("res://spaces/rules.gd")
 const WaveSpawner = preload("res://combat/wave_spawner.gd")
 const Hunt = preload("res://combat/hunt.gd")
@@ -114,6 +115,14 @@ var _recording_status: Label
 var load_saved_settings := true
 var _retry := Transform3D.IDENTITY
 var _combat_active := false
+# The maps have been edited since these were built.
+var course_stale := false
+var arena_stale := false
+# Walking round a Space with no run and no machines, for the map editor.
+var walking := false
+var _walk_from := Transform3D.IDENTITY
+# Starting a run straight in the Space being edited.
+var _trying_map := false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -136,7 +145,6 @@ func _ready() -> void:
 		pads.append(WeaponPad.new(kind, model.guns[kind]))
 	for pad in pads:
 		add_child(pad)
-		_pad_homes.append(pad.position)
 	add_child(cam)
 	cam.make_current()
 	add_child(fx)
@@ -152,19 +160,7 @@ func _ready() -> void:
 	hazards.incoming.connect(_hazard_hurt)
 	add_child(coop)
 	director.difficulty = active_difficulty
-	range_plate(course.lane_center(Course.DISTANCES.size()) + Vector3.RIGHT * 12)
-	for i in Course.DISTANCES.size():
-		var distance := Course.DISTANCES[i]
-		var at := course.lane_center(i) + Vector3.RIGHT * distance
-		if distance == 8:
-			range_plate(at + Vector3.FORWARD * 1.45)
-			range_plate(at + Vector3.BACK * 1.45)
-		elif distance == 40:
-			range_plate(at)
-		else:
-			range_plate(at, 1.7 if distance == 16 else 2.4)
-	for at in course.lane_plates:
-		add_plate(at.origin, at.basis.get_euler().y)
+	_furnish_course()
 	projectiles.incoming.connect(hurt.bind("WEAVER"))
 	projectiles.dodged.connect(func(walker: Walker) -> void:
 		if run and walker == player:
@@ -255,6 +251,7 @@ func _layout_recording_status() -> void:
 
 func show_home() -> void:
 	training.finish(self, "left")
+	walking = false
 	if _recording_status:
 		_recording_status.text = ""
 	coop.leave()
@@ -327,6 +324,7 @@ func apply_solo_choices() -> void:
 	starting_class = home.starting_class.class_id
 
 func start_practice(index: int) -> void:
+	walking = false
 	if index == Pause.PracticeMode.ARENA:
 		apply_solo_choices()
 	menu.select_mode(index)
@@ -342,6 +340,7 @@ func start_practice(index: int) -> void:
 
 # Everyone in the session starts the same run together.
 func open_coop() -> void:
+	walking = false
 	menu.hide()
 	get_tree().paused = false
 	menu.select_mode(Pause.PracticeMode.ARENA)
@@ -408,7 +407,14 @@ static func space_map(index: int) -> GDScript:
 	return Directory.SPACES[Levels.route()[index]].map
 
 func _build_arena(index: int) -> void:
-	arena = space_map(index).new()
+	_add_arena(space_map(index))
+	arena_stale = false
+
+func _add_arena(map: GDScript) -> void:
+	arena = map.new()
+	if coop.active and arena is Realm:
+		# Everyone in a group stands on the saved map, not on one being edited.
+		(arena as Realm).file = MapFile.saved(arena.title)
 	arena.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(arena)
 
@@ -434,7 +440,7 @@ func _open_arena() -> void:
 
 # Swap the map under a run that carries on.
 func load_space(index: int) -> void:
-	if arena.get_script() == space_map(index):
+	if arena.get_script() == space_map(index) and not arena_stale:
 		return
 	wave_spawner.stop()
 	clear_enemies()
@@ -478,6 +484,8 @@ func _attach_world(use_arena: bool) -> void:
 	else:
 		_release_arena()
 		weapon.locked = false
+		if course_stale:
+			_rebuild_course()
 		if not course.is_inside_tree():
 			add_child(course)
 			move_child(course, 0)
@@ -602,11 +610,134 @@ func rebuild_encounter() -> void:
 	tune.weak_multiplier = active_difficulty.weak_multiplier
 	var bounds := course.combat_arena_bounds()
 	for entry: Array in Squads.SQUADS[encounter].members:
-		add_enemy(Catalog.create(entry[0]), Course.FIGHT + entry[1], bounds, course.chase_obstacles)
+		add_enemy(Catalog.create(entry[0]), bounds.get_center() * Vector3(1, 0, 1) + Vector3.UP * bounds.position.y + entry[1], bounds, course.chase_obstacles)
 	_clear_left = -1.0
 
-func range_plate(at: Vector3, rate := 0.0) -> void:
-	add_plate(at, -PI / 2).traverse_rate = rate
+# Put the target plates and weapon pads where the practice map has them.
+func _furnish_course() -> void:
+	for spot in course.plates:
+		add_plate(spot.at, spot.yaw).traverse_rate = spot.rate
+	_pad_homes.clear()
+	for pad in pads:
+		# One the map leaves out waits far below.
+		pad.position = course.guns.get(pad.kind, Vector3.DOWN * 500.0)
+		_pad_homes.append(pad.position)
+
+# Build the practice map again after an edit.
+func _rebuild_course() -> void:
+	course_stale = false
+	clear_enemies()
+	encounter = -1
+	encounter_tier = -1
+	for plate in range_root.get_children():
+		targets.erase(plate)
+		range_root.remove_child(plate)
+		plate.queue_free()
+	weapon.focus = null
+	var before := course
+	if before.is_inside_tree():
+		remove_child(before)
+	course = Course.new()
+	course.benchmark_runway = before.benchmark_runway
+	course.process_mode = Node.PROCESS_MODE_PAUSABLE
+	before.free()
+	add_child(course)
+	move_child(course, 0)
+	_furnish_course()
+
+# --- The map editor ------------------------------------------------------
+
+func maps_changed() -> void:
+	course_stale = true
+	arena_stale = true
+
+# Leave the title or whatever is running, to try a map.
+func _leave_for_map() -> void:
+	training.finish(self, "left")
+	menu.hide()
+	get_tree().paused = false
+	if at_home:
+		at_home = false
+		home.hide()
+		stage.leave()
+	hud.show()
+
+# Walk round a map from a spot. Practice has its squad. A Space is empty.
+func walk_map(place: String, from: Transform3D) -> void:
+	_leave_for_map()
+	if not Directory.SPACES.has(place):
+		menu.select_mode(Pause.PracticeMode.FREE)
+		walking = false
+		reset()
+		stand_at(from)
+		return
+	walking = true
+	_walk_from = from
+	_release_arena()
+	clear_enemies()
+	weapon.focus = null
+	if course.is_inside_tree():
+		remove_child(course)
+	if range_root.is_inside_tree():
+		remove_child(range_root)
+	encounter = -1
+	encounter_tier = -1
+	_add_arena(Directory.SPACES[place].map)
+	hud.bright = arena.bright
+	apply_settings()
+	_walk_again()
+
+func _walk_again() -> void:
+	reset_requested = false
+	controls.clear()
+	fx.audio.in_game = true
+	projectiles.clear()
+	hazards.clear()
+	rounds.clear()
+	fx.clear()
+	director.reset()
+	player.reset()
+	hud.clear_events()
+	hud.hurt = 0.0
+	weapon.locked = false
+	weapon.unlimited = true
+	weapon.reset(weapon.kind)
+	model.equip(weapon.kind)
+	for pad in pads:
+		pad.position = Vector3.DOWN * 500.0
+	player.health = player.max_health
+	stand_at(_walk_from)
+	update_mouse()
+
+# Fight in a Space from a spot, with the build of the run if there is one.
+func fight_map(place: String, from: Transform3D) -> void:
+	var route := Levels.route()
+	var index := route.find(place)
+	if index < 0:
+		walk_map(place, from)
+		return
+	var carry_on := run != null and not run.finished()
+	_leave_for_map()
+	walking = false
+	if not carry_on:
+		menu.select_mode(Pause.PracticeMode.ARENA)
+		_trying_map = true
+		reset()
+		_trying_map = false
+	run.fight_in(index + 1)
+	stand_at(from)
+	wave_spawner.skip_overview()
+
+func stand_at(from: Transform3D) -> void:
+	player.position = from.origin
+	player.reset_physics_interpolation()
+	cam.reset(player.position)
+	cam.yaw = from.basis.get_euler().y
+	cam.pitch = clampf(from.basis.get_euler().x, -1.2, 1.2)
+	cam.place()
+	pose_local(0.0, false)
+	model.reset_physics_interpolation()
+	cam.reset_physics_interpolation()
 
 func add_plate(at: Vector3, yaw := 0.0) -> Plate:
 	var plate := Plate.new()
@@ -641,8 +772,7 @@ func apply_window_mode() -> void:
 
 func apply_settings() -> void:
 	hud.show_speed = menu.show_speed
-	if course.is_inside_tree():
-		course.slide_sign.text = controls.label("Slide") + "    /    SLIDE"
+	(arena if arena is Realm else course).name_keys(controls)
 	if not automated:
 		menu.apply_audio()
 	Engine.max_fps = menu.LIMITS[menu.frame_limit]
@@ -745,6 +875,9 @@ func close_settings(to_main := false) -> void:
 		menu.reset_targets = false
 		run.narrator.enabled = menu.taunts
 		return
+	if walking:
+		menu.reset_targets = false
+		return
 	var want_arena := menu.practice_mode == Pause.PracticeMode.ARENA
 	if (arena != null) != want_arena:
 		reset()
@@ -815,8 +948,9 @@ func update_combat() -> void:
 		hud.combat_active = true
 		return
 	# Enter the fight at the pale line, including a pass above the floor.
-	var depth := Course.ARENA_FRONT - player.position.z
-	var inside := depth >= 0.0 and depth <= Course.ARENA_DEPTH and absf(player.position.x) <= Course.ARENA_WIDTH * .5
+	var ring := course.fight
+	var inside := player.position.x >= ring.position.x and player.position.x <= ring.end.x \
+		and player.position.z >= ring.position.z and player.position.z <= ring.end.z
 	var enabled := menu.enemy_attacks
 	var active := enabled and (course.benchmark_runway or inside)
 	if _combat_active and not active:
@@ -973,6 +1107,9 @@ func _input(event: InputEvent) -> void:
 		"Diagnostics": hud.diagnostics = not hud.diagnostics
 
 func reset() -> void:
+	if walking:
+		_walk_again()
+		return
 	training.finish(self, "reset")
 	if _recording_status:
 		_recording_status.text = ""
@@ -987,10 +1124,8 @@ func reset() -> void:
 	if use_arena:
 		load_space(0)
 	projectiles.haste = 1.0
-	if use_arena:
-		var spawn_tf := arena.spawn_transform()
-		player.position = spawn_tf.origin + coop.place()
-		player.reset_physics_interpolation()
+	player.position = arena.spawn_transform().origin + coop.place() if use_arena else course.spawn_transform().origin
+	player.reset_physics_interpolation()
 	hud.clear_events()
 	if arena != null:
 		apply_settings()
@@ -1011,7 +1146,8 @@ func reset() -> void:
 	player.protection = 0.5
 	hud.hurt = 0.0
 	update_mouse()
-	if use_arena and not automated and not coop.active and menu.record_for_ai:
+	# A run on a map that is being worked on would teach the pilot the wrong thing.
+	if use_arena and not automated and not coop.active and menu.record_for_ai and not _trying_map and MapFile.trials.is_empty():
 		training.start(self)
 
 # Carry the same player, health and build into the next Space of a run.
@@ -1035,10 +1171,11 @@ func enter_space(index := 0) -> void:
 func reset_view() -> void:
 	cam.reset(player.position)
 	if arena != null:
-		cam.yaw = 0.0
+		cam.yaw = arena.spawn_transform().basis.get_euler().y
 		cam.pitch = deg_to_rad(-4.0)
 		cam.place()
 	elif not course.benchmark_runway:
+		cam.yaw = course.spawn_transform().basis.get_euler().y
 		cam.pitch = deg_to_rad(-1.0)
 		cam.place()
 
@@ -1168,8 +1305,9 @@ func step_local(cmd: Command, dt: float) -> void:
 	if arena == null:
 		if player.is_on_floor():
 			_retry = course.retry_at(player.position, _retry)
-		if player.position.y < Course.RETRY_HEIGHT:
+		if player.position.y < course.retry_height:
 			player.reset()
+			player.position = course.spawn_transform().origin
 			# Before the first landing there is nowhere to go back to but the start.
 			var landed := _retry != Transform3D.IDENTITY
 			if landed:

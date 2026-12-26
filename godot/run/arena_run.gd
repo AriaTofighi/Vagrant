@@ -137,7 +137,8 @@ func begin() -> void:
 	last_killer = killer
 	# Remember the override even if the switch changes partway through the run.
 	difficulty_override = not game.automated and not game.coop.active and game.encounter_tier > progression.highest_unlocked_tier
-	developer_changed = false
+	# A run on maps that are still being edited does not count.
+	developer_changed = not game.MapFile.trials.is_empty() and not game.coop.active
 	build = Build.new()
 	build.gun = game.weapon.kind
 	build.class_id = game.starting_class
@@ -385,6 +386,22 @@ func _changed() -> void:
 		game.fx.audio.play("equip", -10, &"Weapons", 1.18)
 
 # --- Developer tools -----------------------------------------------------
+
+# Start a Space over, or go straight to it, to try its map.
+func fight_in(number: int) -> void:
+	_arrival.clear()
+	contracts.clear()
+	contract = null
+	offer.clear()
+	evolving = false
+	_offer_left = -1.0
+	_outro = -1.0
+	state = State.FIGHTING
+	space = number - 1
+	_next_space()
+	developer_changed = true
+	game.screen.close()
+	game.update_mouse()
 
 func dev_level(id: String, change: int) -> void:
 	developer_changed = true

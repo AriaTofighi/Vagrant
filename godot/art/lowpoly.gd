@@ -109,6 +109,9 @@ func _tri(frame: Transform3D, corners: Array, tint: Color, kind: int, glow: floa
 		pile.spots.append(Vector2(corners[i].x, corners[i].z))
 	pile.indices.append_array(PackedInt32Array([first, first + 2, first + 1]))
 
+func is_empty() -> bool:
+	return _piles.is_empty()
+
 # One mesh for each part of the map, so what is behind the camera is skipped.
 func flush(parent: Node3D, shadows := true) -> Array[MeshInstance3D]:
 	var made: Array[MeshInstance3D] = []

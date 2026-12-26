@@ -78,7 +78,7 @@ var _spared: Dictionary[int, float] = {}
 func build(arena) -> void:
 	super(arena)
 	buses = arena.buses
-	crates(arena.crate_spots)
+	crates()
 	slots.append(Vector3(0, 0.02, -20))
 
 func _arrange() -> void:

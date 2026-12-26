@@ -199,9 +199,11 @@ func build(arena) -> void:
 	super(arena)
 	slots.append(Vector3(0, 0.02, -16))
 	arena.add_child(trail)
-	crates([Vector3(0, 2.1, 76), Vector3(72, 16, -23), Vector3(-46, 10.5, -74), Vector3(-74, 10.5, -25)])
-	# Its light is white, which nobody would find here.
-	caches[0]._beam.material_override = Kit.material(Kit.INK)
+	crates()
+	for cache in caches:
+		if cache.kind == Cache.Kind.HEALTH:
+			# Its light is white, which nobody would find here.
+			cache._beam.material_override = Kit.material(Kit.INK)
 
 func _arrange() -> void:
 	_watches.clear()

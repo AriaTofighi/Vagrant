@@ -4,11 +4,11 @@ Players should be able to choose a route before takeoff and see where to land wh
 
 ## Practice
 
-[course.gd](../godot/course.gd) builds the practice map from the same helpers as the Spaces. Give each new drill a grounded retry area, a safe start and a view toward the first move. Place the retry area before the takeoff, so a failed first attempt returns to that drill. Every gap has to work with a jump and a dash. [course_check.gd](../godot/tools/course_check.gd) drives a player around the whole map to prove it.
+The practice map is [practice.json](../godot/maps/practice.json), made of the same pieces as the Spaces. Change it with the [map editor](map-editor.md). Give each new drill a grounded retry area, a safe start and a view toward the first move. Place the retry area before the takeoff, so a failed first attempt returns to that drill. Every gap has to work with a jump and a dash. [course_check.gd](../godot/tools/course_check.gd) drives a player around the whole map to prove it.
 
 ## Spaces
 
-[realm.gd](../godot/spaces/realm.gd) is the base of every Space in a run. Give each one landmarks that read from the opposite side, a clear middle to fight in, and something worth taking at the top of its climbs. Use `block`, `slab`, `ramp` and `pillar` for anything solid, and `art` for scenery. Blocks that stand on the floor become obstacles that machines route around. Add drop pads to every platform a player can stay on, because machines that cannot climb are sent in again there.
+[realm.gd](../godot/spaces/realm.gd) is the base of every Space in a run. Give each one landmarks that read from the opposite side, a clear middle to fight in, and something worth taking at the top of its climbs. Their maps are files in [godot/maps](../godot/maps). Change them with the [map editor](map-editor.md). Blocks that stand on the floor become obstacles that machines route around. Add drop pads to every platform a player can stay on, because machines that cannot climb are sent in again there.
 
 The look is low-poly with flat colours, fog and a dithered picture. Coral means danger and nothing else.
 

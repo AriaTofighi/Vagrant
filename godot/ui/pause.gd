@@ -98,6 +98,7 @@ signal resume
 signal main_menu_requested
 signal benchmark_requested
 signal pilot_requested
+signal map_requested
 # An action for the current Solo run, or a change to one upgrade's level.
 signal dev_requested(action: String, id: String, change: int)
 
@@ -421,6 +422,9 @@ func _build_dev(dev: VBoxContainer) -> void:
 	check(dev, "Allow all Solo difficulties", self, "all_solo_tiers")
 	_dev_button(row(dev, "Unlock everything", "Opens every unlock and Clearance Tier for good."), "UNLOCK", 200).pressed.connect(
 		func() -> void: dev_requested.emit("unlock", "", 0))
+	section(dev, "Maps")
+	_dev_button(row(dev, "Map editor", "Changes the three Spaces and Practice. F5 opens it anywhere, at the spot you are looking at."), "OPEN    F5", 200).pressed.connect(
+		func() -> void: map_requested.emit())
 	section(dev, "AI pilot")
 	var pilot := _dev_button(row(dev, "Watch the pilot play", "Starts new runs and replays old ones. F9 opens it from the title too."), "OPEN", 200)
 	pilot.pressed.connect(func() -> void: pilot_requested.emit())

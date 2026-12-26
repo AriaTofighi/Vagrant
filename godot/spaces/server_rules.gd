@@ -57,7 +57,7 @@ var _lamps: Array[MeshInstance3D] = []
 
 func build(arena) -> void:
 	super(arena)
-	crates(arena.prizes())
+	crates()
 	var art := Lowpoly.new(3)
 	art.box(Transform3D(Basis.IDENTITY, Vector3(0, 0.25, 0)), Vector3(2.2, 0.5, 2.2), Color("3b4657"), Lowpoly.PLAIN)
 	art.prism(Transform3D(Basis.IDENTITY, Vector3(0, 0.5, 0)), 0.8, 0.45, 1.6, 4, Color("a7b4c4"), Lowpoly.PLAIN)

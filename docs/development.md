@@ -44,6 +44,7 @@ Without `--fixed-fps`, Godot holds the simulation to real time. The runner uses 
 | Guns | `arsenal_check`, `range_check` |
 | Movement | `flip_check`, `roll_check`, `momentum_check`, `climb_check`, `reward_check`, `course_check` |
 | Enemies | `catalog_check`, and one each for the larger machines |
+| Maps and the map editor | `map_editor_check` |
 | Menus | `title_check`, `settings_check`, `class_menu_check`, at several window sizes |
 | Co-op | `coop_check`, `online_check` |
 
@@ -62,6 +63,10 @@ Run `godot --headless --path godot --script res://tools/catalog_check.gd` afterw
 
 The [progression guide](progression.md) covers adding an upgrade, evolution, weapon, Exploit, class or Space.
 
+## Editing maps
+
+Press **F5** in a build from source to edit the map you are on, and again to play it. The [map editor guide](map-editor.md) covers the rest.
+
 ## Developer page
 
 Debug builds include **Settings → Dev**. Every developer tool goes there, and none on the title, Solo or Co-op pages. To enable it in other builds, start the game with `-- --dev-tools`.
@@ -77,7 +82,7 @@ During a Solo run, the **Dev** page also lets you gain levels, set upgrades, cho
 | F4 | Defeat the Agent you are fighting, or the closest one |
 | F10 | Clear the Space |
 
-The page also has a button that opens every unlock and Clearance Tier for good, the [AI pilot](arena-pilot.md) and the switch that [records your runs](human-runs.md) for it.
+The page also has a button that opens every unlock and Clearance Tier for good, the [map editor](map-editor.md), the [AI pilot](arena-pilot.md) and the switch that [records your runs](human-runs.md) for it.
 
 ## Exports
 

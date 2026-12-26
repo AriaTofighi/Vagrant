@@ -121,6 +121,10 @@ func check_size() -> void:
 		clear = clear and Vector2(maxf(0.0, maxf(block.position.x, -block.end.x)), maxf(0.0, maxf(block.position.z, -block.end.z))).length() > 34.0
 	expect(clear, "the middle is open for 35 m")
 
+# A point on the line from one upper walkway to the next, by metres along it.
+func arc(along: float) -> Vector3:
+	return Vector3(28, 13, -82) + Vector3(1, 0, 1).normalized() * along
+
 func check_routes() -> void:
 	rules.quiet = true
 	for i in 4:
@@ -144,10 +148,10 @@ func check_routes() -> void:
 				and run_to(frame * Vector3(48, 7, -41.5), frame * Vector3(48, 4.6, -37.5)), name_of + ": up the steps at the corner")
 		else:
 			place(frame * Vector3(16, 13, -82))
-			expect(run_to(frame * Space._arc(13), frame * Vector3(27.2, 13, -79.5)), name_of + ": onto the arc")
-			expect(run_to(frame * Space._arc(46), frame * Space._arc(33.2)), name_of + ": over its gap")
-			expect(run_to(frame * Vector3(82, 13, -24), frame * Space._arc(66.2)), name_of + ": and off the end of it")
-	var crates: Array[Vector3] = Space.prizes()
+			expect(run_to(frame * arc(13), frame * Vector3(27.2, 13, -79.5)), name_of + ": onto the arc")
+			expect(run_to(frame * arc(46), frame * arc(33.2)), name_of + ": over its gap")
+			expect(run_to(frame * Vector3(82, 13, -24), frame * arc(66.2)), name_of + ": and off the end of it")
+	var crates := rules.caches.map(func(cache) -> Vector3: return cache.position)
 	var south := Basis(Vector3.UP, PI)
 	var west := Basis(Vector3.UP, PI * 0.5)
 	place(south * Vector3(54, 7, -44))
@@ -156,7 +160,7 @@ func check_routes() -> void:
 	place(Vector3(-12, 13, -82))
 	run_to(crates[1])
 	expect(rules.caches[1].position.distance_to(player.position) < 2.6, "the crate to the north")
-	place(south * Space._arc(46))
+	place(south * arc(46))
 	run_to(crates[2])
 	expect(rules.caches[2].position.distance_to(player.position) < 2.6, "the crate on the arc")
 	place(west * Vector3(0, 13, -82))
