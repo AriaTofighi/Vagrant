@@ -158,17 +158,11 @@ func begin() -> void:
 	hurt_by.clear()
 	shots_hit = 0
 	core_hits = 0
-	chains = 0
-	best_chain = 0
 	kills = 0
 	killer = ""
 	notice_left = 0.0
 	level_left = 0.0
-	rounds_left = 0.0
-	chain = 0
 	boss = null
-	_trick = ""
-	_chain_left = 0.0
 	_dodge_count = 0
 	_close_kills = 0
 	_budget = STRIKES_PER_TICK
@@ -451,7 +445,6 @@ func dev(action: String) -> void:
 			dev_random()
 		"refill":
 			p.health = p.max_health
-			p.hover_charge = 1.0
 			p.restore_dash()
 			exploit.refill()
 			game.weapon.load_rounds(1.0)
@@ -516,8 +509,6 @@ func _agent_woke(agent: Enemy) -> void:
 # Each wave ends with a little health and whatever its levels gave.
 func _stage_cleared(number: int) -> void:
 	heal(STAGE_HEAL)
-	if game.player.health > 0:
-		game.player.hover_charge = 1.0
 	_owe_offer(STAGE_DELAY)
 	if number >= game.wave_spawner.WAVE_COUNT:
 		narrator.say("last_agent", true)
@@ -534,7 +525,6 @@ func _agent_down(_agent: Enemy) -> void:
 		p.protection = Coop.RESCUE_COVER
 	else:
 		heal(AGENT_HEAL)
-	p.hover_charge = 1.0
 	_boss_down = true
 	if _unhurt:
 		earn("thick_coat")
@@ -561,9 +551,8 @@ func _cache_opened(cache: Cache) -> void:
 	notice_left = 3.0
 	if cache.kind == Cache.Kind.HEALTH:
 		heal(CACHE_HEAL)
-		game.player.hover_charge = 1.0
 		notice = "Medical crate"
-		notice_detail = "Health and hover restored."
+		notice_detail = "Health restored."
 		return
 	experience.favours.append("Rare")
 	notice = "Upgrade crate"
@@ -717,7 +706,7 @@ func assisted() -> bool:
 	return developer_changed or difficulty_override or game.chosen_code != "" or practice_aids()
 
 func practice_aids() -> bool:
-	return game.menu.immortal or game.menu.unlimited or game.menu.unlimited_hover
+	return game.menu.immortal or game.menu.unlimited
 
 func _finish(result: State) -> void:
 	state = result

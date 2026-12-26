@@ -44,7 +44,6 @@ var danger := false
 var wide := false
 var last_seen := 0
 var last_contact := Vector3.ZERO
-var glide := false
 var trigger := false
 var held_slide := false
 var pressure := 0.0
@@ -65,7 +64,6 @@ var style: Style
 var imitation: Imitation
 var _next_dash := 0
 var _next_ground := 0
-var _float := true
 var _picks := 0
 var _variation := 0
 # Dash now, because something is about to land.
@@ -287,14 +285,12 @@ func can_dash() -> bool:
 
 func traverse(cmd: Command) -> void:
 	var floor_now := p.is_on_floor()
-	if style and grounded > 0 and not floor_now:
-		_float = _movement_rng.randf() < style.hover
 	grounded = grounded + 1 if floor_now else 0
 	var v := p.velocity.slide(UP)
 	var above := p.position.y - game.arena.ground_y_at(p.position)
 	var jump := floor_now and (grounded >= skill.jump_at or danger or dodge or hop)
 	var dash_window := grounded >= skill.dash_at and grounded < skill.dash_at + 4
-	if floor_now and (dash_window or _phase) and p.ground_dash_cooldown <= 0 and not p.low and tick >= _next_ground:
+	if floor_now and (dash_window or _phase) and p.dash_ready and not p.low and tick >= _next_ground:
 		cmd.dash_pressed = true
 		if style:
 			_next_ground = tick + roundi(style.ground_rest * HZ)
@@ -319,14 +315,6 @@ func traverse(cmd: Command) -> void:
 			if (dive and not danger) or p.diving:
 				cmd.slide_held = true
 				last_slide = tick
-			else:
-				if p.position.y > (22 if wide else 17) and p.velocity.y > 0:
-					glide = true
-				if p.position.y < 14:
-					glide = false
-				var lift := 14.9 if wide or pressure >= 2 or danger else 11.5
-				cmd.hover = _float and not glide and (p.hovering or p.velocity.y < lift)
-				cmd.hover_pressed = cmd.hover and not p.hovering
 	cmd.slide_pressed = cmd.slide_held and not held_slide
 	held_slide = cmd.slide_held
 	cmd.jump = jump and not cmd.dash_pressed and not p.low

@@ -27,10 +27,8 @@ extends Resource
 @export var dash_carry_speed := 28.5
 @export_range(0.0, 1.0, 0.01) var dash_side_carry := 0.88
 @export var dash_duration := 0.17
-@export var ground_dash_cooldown := 0.85
-# Seconds before the ground can give an air dash back. Wall jumps give it back
-# at once. Runs set this, so dashing alone does not carry a fight.
-@export var air_dash_rest := 0.0
+# Seconds for a dash to come back, the same on the ground and in the air.
+@export var dash_cooldown := 1.0
 @export var dash_lift := 2.4
 @export var dash_climb := 14.5
 @export_range(0.0, 1.0, 0.01) var dash_climb_horizontal := 0.78
@@ -52,20 +50,3 @@ var air_jump := 0.0
 @export var climb_time := 0.75
 @export var grace := 0.09
 @export var buffer := 0.11
-
-@export_group("Hover")
-@export_range(0.0, 1.0, 0.01) var hover_gravity_scale := 0.12
-@export var hover_max_fall := 2.2
-# Hover starts only once the climb has slowed to this.
-@export var hover_start_rise := 0.5
-@export var hover_fall_brake := 72.0
-@export var hover_steering_scale := 1.25
-@export var hover_drain_rate := 1.0 / 2.75
-@export_range(0.0, 1.0, 0.01) var hover_min_start := 0.15
-@export var hover_recharge_delay := 0.35
-@export var hover_passive_rate := 0.08
-@export var hover_move_rate := 0.0045
-@export var hover_damage_rate := 0.0012
-@export var hover_damage_cap := 0.30
-@export var hover_kill_bonus := 0.25
-@export var hover_tech_bonus := 0.12

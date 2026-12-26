@@ -30,7 +30,7 @@ The two should match about as often as the real game matches itself.
 2. Each generation tries 12 styles for each pilot in the same three fights, one in each Space. The next generation starts around the best four.
 3. The final styles play new fights on seeds they never trained on. Every pilot gets the same seeds, so the comparison is between pilots rather than between lucky runs.
 
-A style is 8 numbers in [pilot_style.gd](../godot/tools/pilot_style.gd), such as the distance to keep, how often to dash and how often to hover. Aim, reactions and mouse speed stay at one skill, **Experienced** unless you pass `--skill`, so nothing wins through inhuman aim.
+A style is 7 numbers in [pilot_style.gd](../godot/tools/pilot_style.gd), such as the distance to keep and how often to dash. Aim, reactions and mouse speed stay at one skill, **Experienced** unless you pass `--skill`, so nothing wins through inhuman aim.
 
 A fight lasts 60 seconds, or less if the Space is cleared or the pilot dies. Later Spaces start at the level a run has by then, with random upgrades and evolutions to match. The score is **rounds cleared, minus one for each 100 damage taken**. Part of a round counts.
 

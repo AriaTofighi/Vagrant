@@ -215,13 +215,13 @@ def test(folder, args):
 
 def report(results, tier):
     print(f'Tier {tier}, {len(results["everything"])} unseen fights each, on the same seeds')
-    print(f'{"":20} score rounds damage  died | per minute: air dash climb | hover  range')
+    print(f'{"":20} score rounds damage  died | per minute: air dash climb | range')
     for name, rows in results.items():
         minutes = sum(row['seconds'] for row in rows) / 60
         rate = {key: sum(row[key] for row in rows) / minutes for key in ('air_dashes', 'climbs')}
         print(f'{name:20} {mean(rows):5.2f}  {mean(rows, "rounds"):5.2f} {mean(rows, "damage"):6.1f}  {mean(rows, "died"):4.0%} |'
               f'             {rate["air_dashes"]:8.1f} {rate["climbs"]:5.1f} |'
-              f' {mean(rows, "hover"):5.0%} {mean(rows, "nearest"):5.0f} m')
+              f' {mean(rows, "nearest"):5.0f} m')
     full = results['everything']
     margin = MARGIN * mean(full)
     needs = {}

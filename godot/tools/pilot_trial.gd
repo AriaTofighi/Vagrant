@@ -34,7 +34,6 @@ var seconds := 0.0
 var ready_to_fight := false
 var counts := {}
 var climbed := false
-var hovered := 0
 var near := 0.0
 var near_ticks := 0
 
@@ -132,7 +131,6 @@ func next() -> void:
 	ready_to_fight = false
 	counts = {"air_dashes": 0, "ground_dashes": 0, "climbs": 0, "wall_jumps": 0}
 	climbed = false
-	hovered = 0
 	near = 0.0
 	near_ticks = 0
 	running = true
@@ -173,7 +171,6 @@ func watch() -> void:
 	counts.climbs += int(p.climbing and not climbed)
 	climbed = p.climbing
 	counts.wall_jumps += int(p.jump_number == p.Jump.WALL)
-	hovered += int(p.hovering)
 	if game.run.state == game.run.State.FIGHTING:
 		var closest := INF
 		for enemy in game.enemies:
@@ -199,7 +196,6 @@ func report(hunt: Hunt, cleared: bool) -> void:
 	var row := {"space": fights[0].x, "seed": fights[0].y, "seconds": snappedf(seconds, 0.01), "died": died,
 			"cleared": cleared, "rounds": snappedf(progress(hunt, cleared), 0.001), "damage": attempt.damage,
 			"kills": attempt.total, "shots": attempt.shots, "hits": attempt.hits, "exploits": attempt.exploits,
-			"hover": snappedf(hovered / maxf(1.0, seconds * Run.HZ), 0.001),
 			"nearest": snappedf(near / maxi(1, near_ticks), 0.1), "outcome": attempt.result,
 			"hurt_by": game.run.hurt_by, "level": game.run.experience.level, "evolutions": game.run.build.tiers}
 	row.merge(counts)

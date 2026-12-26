@@ -28,7 +28,7 @@ This page is the source of truth for what the game is. The answers say what it s
 
 > Kick off is kinda useless. I think adding ability to short climbing so you can get up walls and mantle a little bit easier could be good too. the places that act are harder to answer here, context matters more
 
-Decided after this answer, while testing: walls can be climbed and jumped off. Enemies cannot be jumped off. The grapple is gone, and so is grappling into enemies.
+Decided after this answer, while testing: walls can be climbed and jumped off. Enemies cannot be jumped off. The grapple is gone, and so is grappling into enemies. Hover went after it.
 
 ## 1. The feeling
 
@@ -274,8 +274,8 @@ The look is low-poly and almost liminal, like a game from the 90s: big plain sha
 
 ### Settled
 
-- **Movement:** you always run. There is no walk and no zoom. Hover has its own key, which you can hold or toggle.
-- **No grapple.** On foot, climbs last long enough to reach a high ledge and air dashes come back quickly.
+- **Movement:** you always run. There is no walk and no zoom.
+- **No grapple.** On foot, climbs last long enough to reach a high ledge and a dash comes back in a second.
 - **Walls can be climbed and jumped off.** Machines cannot be kicked. This is an experiment to playtest.
 - **Class and weapon are separate.** Glitch is the only class so far. You carry one gun for the whole run: the Carbine, Shotgun, Bow or Blaster.
 - **Groups overlap** and come from several sides. Upgrades wait until a wave ends.
@@ -359,7 +359,8 @@ Death ends the run. You keep new **options**, never permanent power. Feats unloc
 - Three Agents at once, picked in any order, with survivors learning new attacks. The best plan was to ignore everything else, and it took reading to follow.
 - The grapple, and the Traversal Trial that was built around it.
 - Surges, patrols, last stands, special grapple points and the Momentum meter. They made the loop harder to follow.
-- Automatic hover, zoom and walking.
+- Hover. Without the grapple it had no purpose.
+- Zoom and walking.
 - Upgrade pods, elite ambush terminals and salvage. Choices happen after waves and between Spaces.
 - The Volt Bolter and Breach Driver. The Bow and Blaster fill those roles.
 - The Locator and its homing darts. The Bow took its place, its unlock and the names of its evolutions.
@@ -367,7 +368,7 @@ Death ends the run. You keep new **options**, never permanent power. Feats unloc
 ### Open questions
 
 - **Are 29 upgrades and four evolution points the right number?** Playtests will show whether builds come together too slowly or get lost in the noise.
-- **How long should an air dash rest?** 1.1 seconds for now. Too short and dashing wins again. Too long and it feels stuck.
+- **How long should a dash rest?** One second for now, on the ground and in the air. Too short and dashing wins again. Too long and it feels stuck.
 - **Does the vagrant answer back?** The Oracle thinks aloud. The vagrant could stay silent or reply.
 - **Names.** The Agents, upgrades and evolutions have working names. Keep them for now and revisit them during playtests.
 

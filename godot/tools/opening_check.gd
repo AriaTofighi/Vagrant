@@ -127,7 +127,7 @@ func run_checks() -> void:
 	game.menu.select_mode(Pause.PracticeMode.FREE)
 	game.reset()
 	await physics_frame
-	expect(game.run == null and game.motion.hover_kill_bonus == 0.25, "run tuning removed when returning to FREE")
+	expect(game.run == null and game.motion.dash_cooldown == Practice.Motion.new().dash_cooldown, "run tuning removed when returning to FREE")
 	expect(game.arena == null, "arena released when returning to FREE")
 	expect(game.wave_spawner == null, "wave spawner released when returning to FREE")
 	expect(game.course.is_inside_tree(), "practice map re-attached when returning to FREE")

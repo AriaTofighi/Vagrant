@@ -643,7 +643,6 @@ func apply_settings() -> void:
 	hud.show_speed = menu.show_speed
 	if course.is_inside_tree():
 		course.slide_sign.text = controls.label("Slide") + "    /    SLIDE"
-		course.hover_sign.text = controls.label("Hover") + "    /    HOLD TO HOVER"
 	if not automated:
 		menu.apply_audio()
 	Engine.max_fps = menu.LIMITS[menu.frame_limit]
@@ -769,7 +768,6 @@ func configure_practice(restart := false) -> void:
 	var aids := not coop.active
 	hud.invulnerable = aids and menu.immortal and not automated
 	weapon.unlimited = aids and menu.unlimited
-	player.hover_unlimited = aids and menu.unlimited_hover
 	var free_practice := aids and arena == null and not automated
 	player.unlimited_jumps = free_practice and menu.unlimited_jumps
 	player.unlimited_dashes = free_practice and menu.unlimited_dashes
@@ -993,7 +991,7 @@ func reset() -> void:
 		var spawn_tf := arena.spawn_transform()
 		player.position = spawn_tf.origin + coop.place()
 		player.reset_physics_interpolation()
-	hud.clear_tech()
+	hud.clear_events()
 	if arena != null:
 		apply_settings()
 	reset_view()
@@ -1024,7 +1022,7 @@ func enter_space(index := 0) -> void:
 	player.reset_physics_interpolation()
 	reset_targets()
 	rounds.clear()
-	hud.clear_tech()
+	hud.clear_events()
 	controls.clear()
 	weapon.clear_requests()
 	reset_view()
@@ -1137,7 +1135,6 @@ func step_local(cmd: Command, dt: float) -> void:
 		run.advance_halted(cmd, dt)
 		return
 	if coop.down():
-		controls.cancel_hover()
 		var still := Command.new()
 		still.tick = cmd.tick
 		still.sequence = cmd.sequence
@@ -1159,20 +1156,15 @@ func step_local(cmd: Command, dt: float) -> void:
 	for body in players:
 		body.protection = maxf(0, body.protection - dt)
 	fx.tick(dt)
-	var before := player.velocity.slide(Vector3.UP).length()
 	if run:
 		run.before_move()
 	player.step(cmd, motion, dt)
-	hud.track_tech(before, dt)
+	hud.track_events(dt)
 	if run:
 		run.after_move(dt)
 		if cmd.exploit and wave_spawner.preparation_left <= 0.0:
 			run.use_exploit()
 	coop.tick(dt)
-	# A toggled hover lasts for one flight.
-	if player.is_on_floor() or player.diving \
-			or (player.hover_ended and player.hover_charge <= 0.0):
-		controls.cancel_hover()
 	if arena == null:
 		if player.is_on_floor():
 			_retry = course.retry_at(player.position, _retry)
@@ -1183,7 +1175,7 @@ func step_local(cmd: Command, dt: float) -> void:
 			if landed:
 				player.position = _retry.origin
 				player.reset_physics_interpolation()
-			hud.clear_tech()
+			hud.clear_events()
 			controls.clear()
 			weapon.clear_requests()
 			# Discard inputs from the fall and snap the view to the exercise.
@@ -1203,7 +1195,6 @@ func step_local(cmd: Command, dt: float) -> void:
 	present_movement(cmd, dt)
 	rounds.tick(dt, targets, cam.global_position)
 	fire_weapon(cmd, dt)
-	hud.track_hover(dt)
 	if run and wave_spawner and wave_spawner.preparation_left <= 0.0:
 		lessons.tick(dt, player, sheet.visible, run.build.pieces(), run.exploit)
 	if arena != null:
@@ -1240,8 +1231,7 @@ func step_local(cmd: Command, dt: float) -> void:
 
 func present_movement(cmd: Command, dt: float) -> void:
 	var grounded := player.is_on_floor()
-	var hover_thrust := lerpf(0.30, 0.78, player.hover_charge) if player.hovering else 0.0
-	fx.audio.motion(player.velocity.length(), player.diving, player.sliding and grounded, dt, hover_thrust)
+	fx.audio.motion(player.velocity.length(), player.diving, player.sliding and grounded, dt)
 	if player.slide_gain > 0.0:
 		var transfer := clampf(player.slide_gain / maxf(motion.dive_bonus_limit, .001), 0.0, 1.0)
 		fx.audio.play("dive_slide", -21 + 11 * transfer, &"Movement", 1.12 - .28 * transfer)
@@ -1258,21 +1248,9 @@ func present_movement(cmd: Command, dt: float) -> void:
 		var exhaust := (-player.dash_direction + Vector3.DOWN * (0.65 * player.dash_climb)).normalized()
 		fx.burst(player.chest(), exhaust, Color("70edf6"), 12)
 	elif player.jump_number == Walker.Jump.WALL:
-		var pitch := 1.0
-		if player.skim_gain > 0.0:
-			pitch = 1.14 + .09 * smoothstep(0.0, 2.0, player.skim_gain)
-		fx.audio.play("walljump", -15, &"Movement", pitch)
-		if player.skim_gain > 0.0:
-			var start := player.global_position - player.get_position_delta() + Vector3.UP * .45
-			var hit := Kit.ray(player.get_world_3d().direct_space_state, start, start - player.push_normal * .75, 1)
-			if not hit.is_empty() and player.push_normal.dot(hit.normal) > .95:
-				fx.dust.scuff(hit.position, hit.normal, player.velocity, 6)
+		fx.audio.play("walljump", -15, &"Movement")
 	elif player.jump_number != Walker.Jump.NONE:
 		fx.audio.play("jump", -15)
-	if player.hover_started:
-		fx.audio.play("release", -20, &"Movement", 1.28)
-	elif player.hover_ended and player.hover_charge <= 0.0:
-		fx.audio.play("release", -18, &"Movement", 0.72)
 	cam.follow(player, tune, dt)
 	if run:
 		run.present_arrival(cmd, dt)
@@ -1430,10 +1408,6 @@ func reward_hits(shot: Weapon.Shot) -> void:
 			dealt += total.amount
 			if total.lethal:
 				kills += 1
-		var refund := minf(motion.hover_damage_cap, dealt * motion.hover_damage_rate)
-		if run and player.hovering:
-			refund = run.claim_hover(refund)
-		player.add_hover_charge(refund + kills * motion.hover_kill_bonus)
 		if run:
 			run.after_shot(shot)
 

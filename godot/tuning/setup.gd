@@ -7,7 +7,6 @@ extends Resource
 @export var invert := false
 @export var fov := 85.0
 @export var speed_fov := 10.0
-@export var bank := 4.0
 @export_range(0.0, 1.0, 0.05) var shake := 0.8
 
 @export_group("Carbine")

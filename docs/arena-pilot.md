@@ -10,7 +10,7 @@ Run **Play Vagrant.cmd** or launch the project from the editor. On the title scr
 2. Pick a **Weapon** for the run. The menu defaults to Carbine. Changing or rolling the seed keeps your weapon selection. This applies to both standard and Imitation pilots.
 3. Set **Enemy difficulty** and **Rounds to clear** (1–12). Each Space has four rounds: three waves and an Agent. Enemy difficulty is the arena's Clearance Tier. Tier 0 is Standard. Higher tiers shorten attack warnings, improve enemy tracking and add attacks. The highest tiers also increase enemy health and damage.
 4. Enter a seed or select **Roll**. Keep the same seed and window size to compare profiles. Leave **Save recording** on to keep the attempt.
-5. Select **Watch run**. The pilot chooses its own upgrades and evolutions, uses its Exploit, takes normal damage and has finite ammunition and hover. Pilot runs never change your personal records or practice settings.
+5. Select **Watch run**. The pilot chooses its own upgrades and evolutions, uses its Exploit, takes normal damage and has finite ammunition. Pilot runs never change your personal records or practice settings.
 
 To compare profiles, select an Experienced recording and choose **Use settings**. Change only **Pilot skill** and watch the new run. Compare damage taken, rounds cleared and accuracy for each weapon across several seeds. **Replay** uses the saved inputs. Start a new run to see changes to the AI. Old Reference recordings are available for replay only in the menu.
 
@@ -39,7 +39,7 @@ Higher skill lets the pilot adjust movement keys sooner during a turn, steer mor
 
 Average, Experienced and Expert have separate settings for reaction time, mouse speed and aim error. At Experienced, the shooter samples visible positions roughly 8–12 times a second and processes each observation about 92–158 ms later under normal conditions. It estimates velocity from consecutive sightings. Losing sight breaks that estimate. Threat markers give a rough bearing. A committed burst can continue briefly after losing a target. Reference reads exact target position and velocity and checks aiming error before firing.
 
-The pilot makes an initial sweep and slower corrections. It estimates recoil, fires shorter carbine bursts at range and sometimes commits early to a shotgun shot. Acceleration, turns, traversal and the apparent speed of the target affect tracking. Hover is relatively stable. Focus narrows attention, pressure slows observation and abrupt changes in motion briefly disrupt aim. There is no forced hit rate.
+The pilot makes an initial sweep and slower corrections. It estimates recoil, fires shorter carbine bursts at range and sometimes commits early to a shotgun shot. Acceleration, turns, traversal and the apparent speed of the target affect tracking. Focus narrows attention, pressure slows observation and abrupt changes in motion briefly disrupt aim. There is no forced hit rate.
 
 ## Record a run
 
@@ -51,7 +51,7 @@ godot --headless --path godot --import
 godot --headless --path godot --fixed-fps 10 --script res://tools/pilot_demo.gd -- run "$PWD/build/take" 5 4 0 experienced
 ```
 
-Use `imitation_average`, `imitation` or `imitation_expert` as the last argument for the three imitation skills. Omit `--headless --fixed-fps 10` to watch a new run at normal speed. The simulation always processes 120 physics ticks per game second. Runs ignore saved settings, use finite ammo and hover, take normal damage and stop on death. Exit 0 means the goal was cleared, 1 means death or 90 seconds without a kill, and 2 indicates an input or verification error. The pilot never skips a wave or places an enemy.
+Use `imitation_average`, `imitation` or `imitation_expert` as the last argument for the three imitation skills. Omit `--headless --fixed-fps 10` to watch a new run at normal speed. The simulation always processes 120 physics ticks per game second. Runs ignore saved settings, use finite ammo, take normal damage and stop on death. Exit 0 means the goal was cleared, 1 means death or 90 seconds without a kill, and 2 indicates an input or verification error. The pilot never skips a wave or places an enemy.
 
 ## Watch your recording
 
@@ -79,7 +79,7 @@ The batch tool accepts verified defeats and stalls. Add `--require-clear` to ret
 
 ## Cut a showcase
 
-Use Python 3, FFmpeg and FFprobe. The first command ranks three alternatives per round and writes the highest-ranked interval from each. Inspect the action and adjust the list to taste. For example, add `--feature skim` to find wall skims. Each pair gives the tick immediately before the first frame and the final included tick. Use even tick boundaries at 60 FPS.
+Use Python 3, FFmpeg and FFprobe. The first command ranks three alternatives per round and writes the highest-ranked interval from each. Inspect the action and adjust the list to taste. For example, add `--feature climb` to find wall climbs. Each pair gives the tick immediately before the first frame and the final included tick. Use even tick boundaries at 60 FPS.
 
 ```sh
 python3 tools/arena_highlights.py build/take.csv --seconds 9 --cuts build/cuts.json

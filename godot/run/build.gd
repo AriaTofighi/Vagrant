@@ -26,16 +26,8 @@ const OPENING := 4
 const OFFENSIVE: Array[String] = ["Weapon", "Exploit"]
 const MAX_SHARED_TAGS := 3
 const HEALTH := 100
-# A run pays less hover for kills than Free Practice, so floating has to end.
-const ARENA_KILL_HOVER := 0.04
-const ARENA_DAMAGE_HOVER := 0.0003
-const ARENA_MOVE_HOVER := 0.0015
-const ARENA_PASSIVE_HOVER := 0.045
-# Seconds before the ground gives an air dash back, so dashing alone does not
-# carry a fight.
-const AIR_DASH_REST := 1.1
-const TOUCHED: Array[String] = ["run_speed", "sprint_speed", "acceleration", "brake", "hover_kill_bonus", "hover_damage_rate",
-	"hover_move_rate", "hover_passive_rate", "ground_dash_cooldown", "air_dash_rest", "climb_time", "climb_speed",
+const TOUCHED: Array[String] = ["run_speed", "sprint_speed", "acceleration", "brake",
+	"dash_cooldown", "climb_time", "climb_speed",
 	"jump", "dash_duration"]
 
 var class_id := Classes.FIRST
@@ -298,13 +290,7 @@ static func unpack(data: Array):
 func apply(motion: Motion, weapon: Weapon, player: Walker) -> void:
 	var base := Motion.new()
 	stats.rebuild(levels)
-	motion.hover_kill_bonus = ARENA_KILL_HOVER
-	motion.hover_damage_rate = ARENA_DAMAGE_HOVER
-	motion.hover_move_rate = ARENA_MOVE_HOVER
-	motion.hover_passive_rate = ARENA_PASSIVE_HOVER
-	var dash_rest := stats.value("dash_rest")
-	motion.air_dash_rest = AIR_DASH_REST * dash_rest
-	motion.ground_dash_cooldown = base.ground_dash_cooldown * dash_rest
+	motion.dash_cooldown = base.dash_cooldown * stats.value("dash_rest")
 	motion.climb_time = base.climb_time * stats.value("climb")
 	motion.climb_speed = base.climb_speed
 	motion.dash_duration = base.dash_duration * (1.0 + (percent("fast_recovery", "distance_pct") if top("fast_recovery") else 0.0))
@@ -320,7 +306,6 @@ func apply(motion: Motion, weapon: Weapon, player: Walker) -> void:
 	player.max_health = maxi(1, roundi(HEALTH * stats.value("health")))
 	player.extra_jumps = 1 if top("low_gravity") else 0
 	player.extra_dashes = int(evolved("Movement", "dashes", 2)) if tier("Movement") > 1 else 0
-	player.spare_dashes = mini(player.spare_dashes, player.extra_dashes)
 
 static var _BASE_MOTION := Motion.new()
 
@@ -353,7 +338,6 @@ static func restore(motion: Motion, weapon: Weapon, player: Walker) -> void:
 	player.health = mini(player.health, HEALTH)
 	player.extra_jumps = 0
 	player.extra_dashes = 0
-	player.spare_dashes = 0
 	player.plating = 0
 	player.plating_left = 0.0
 	player.overflow = 0

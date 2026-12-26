@@ -38,7 +38,6 @@ const BANNER := 54
 const SLANT := .24
 const LOW_HEALTH := 30
 const BANNER_SECONDS := 3.0
-const TECH_SECONDS := 1.5
 var _display := FontVariation.new()
 var _tiles := Tiles.new()
 var _unit := 1.0
@@ -50,7 +49,6 @@ var show_speed := false
 var bright := false
 var peak_speed := 0.0
 var combat_active := false
-var _chain := 0
 var player: Walker
 var enemies: Array[Enemy] = []
 var camera: Camera3D
@@ -62,12 +60,6 @@ var invulnerable := false
 var diagnostics := false
 var hurt := 0.0
 var frame_ms := 0.0
-var _last_tech := ""
-var _tech_speed := ""
-var _tech_left := 0.0
-var _hover_flash := 0.0
-var _hover_flash_from := 0.0
-var _hover_gauge_alpha := 0.0
 var _boss_trail := 0.0
 var _wave_shown := 0
 var _banner := ""
@@ -100,15 +92,8 @@ func _process(delta: float) -> void:
 			_tiles.prepare(run.build.upgrades, roundi(28.0 * _unit))
 	queue_redraw()
 
-func clear_tech() -> void:
+func clear_events() -> void:
 	_recent_hp = 0.0
-	_chain = 0
-	_last_tech = ""
-	_tech_speed = ""
-	_tech_left = 0.0
-	_hover_flash = 0.0
-	_hover_flash_from = 0.0
-	_hover_gauge_alpha = 0.0
 	_boss_trail = 0.0
 	_wave_shown = 0
 	_banner_left = 0.0
@@ -145,45 +130,10 @@ func _track_hunt() -> void:
 	_banner_left = BANNER_SECONDS
 
 # Latch the event on the physics tick. A render frame can span several ticks.
-func track_tech(before: float, dt: float) -> void:
+func track_events(dt: float) -> void:
 	if wave_spawner:
 		track_wave(dt)
 	peak_speed = maxf(peak_speed, player.velocity.slide(Vector3.UP).length())
-	_tech_left = maxf(0.0, _tech_left - dt)
-	var previous := _last_tech
-	if player.skim_gain > 0.0:
-		_last_tech = "WALL SKIM"
-	elif player.slide_gain > 0.0:
-		_last_tech = "DIVE SLIDE"
-	else:
-		return
-	if _tech_left == 0.0:
-		_chain = 1
-	elif previous != _last_tech:
-		_chain += 1
-	var after := player.velocity.slide(Vector3.UP).length()
-	_tech_speed = "%.1f to %.1f m/s" % [before, after]
-	_tech_left = TECH_SECONDS
-
-func track_hover(dt: float) -> void:
-	_hover_flash = maxf(0.0, _hover_flash - dt)
-	if player.hover_gain > 0.0001:
-		var base := maxf(0.0, player.hover_charge - player.hover_gain)
-		_hover_flash_from = minf(_hover_flash_from, base) if _hover_flash > 0.0 else base
-		_hover_flash = 0.38
-	# A full charge needs no gauge, so this is the only hover readout.
-	var show_gauge := not player.hover_unlimited and (player.hovering or player.hover_charge < 0.995 or _hover_flash > 0.0)
-	_hover_gauge_alpha = move_toward(_hover_gauge_alpha, 1.0 if show_gauge else 0.0, dt * (10.0 if show_gauge else 4.0))
-
-func draw_tech(bottom: float) -> void:
-	var alpha := smoothstep(0.0, .24, _tech_left)
-	var baseline := bottom - 74
-	words(Vector2(GUTTER, baseline), _last_tech, TITLE, Color(Kit.GOLD, alpha))
-	var links: int = run.chain if run else _chain
-	if links > 1:
-		words(Vector2(GUTTER + label_width(_last_tech, TITLE) + 12, baseline), "×%d" % links, TITLE, Color(Kit.WHITE, alpha))
-	if show_speed:
-		words(Vector2(GUTTER, baseline - 28), _tech_speed, LABEL, Color(MUTED, alpha))
 
 # Convert layout units before rasterization. Scaling a cached glyph texture
 # with the canvas transform makes the strokes soft at fractional scales.
@@ -352,25 +302,24 @@ func draw_marks() -> void:
 			draw_polyline(half, SHADOW, 4.0 * _unit, true)
 			draw_polyline(half, tint, 2.0 * _unit, true)
 
-# One arrow per dash you can use now. A spent dash leaves its outline.
+# One arrow per dash. A spent one fills back up along its outline.
 func draw_dashes(at: Vector2) -> void:
-	var grounded := player.is_on_floor()
-	if grounded and player.ground_dash_cooldown <= 0.0:
-		return
-	var ready := 0 if grounded or not player.dash_ready else 1 + player.spare_dashes
-	for i in maxi(1, 1 + player.extra_dashes):
+	var ready := player.dashes()
+	for i in 1 + player.extra_dashes:
 		var tip := ((at - Vector2(i * 16, 0)) * _unit).round()
-		var arrow := PackedVector2Array([tip + Vector2(-9, -8) * _unit, tip, tip + Vector2(-9, 8) * _unit])
+		var from := tip + Vector2(-9, -8) * _unit
+		var to := tip + Vector2(-9, 8) * _unit
+		var arrow := PackedVector2Array([from, tip, to])
 		draw_polyline(arrow, Color(SHADOW, .6), 7 * _unit, true)
 		draw_polyline(arrow, Kit.GOLD if i < ready else Color(MUTED, .55), 3.5 * _unit, true)
-
-func draw_hover_meter(rect: Rect2, alpha: float) -> void:
-	var charge := clampf(player.hover_charge, 0.0, 1.0)
-	var available := player.hovering or charge >= motion.hover_min_start
-	meter(rect, charge, Kit.GOLD if available else MUTED, alpha)
-	if _hover_flash > 0.0 and charge > _hover_flash_from:
-		slab(Rect2(rect.position + Vector2(rect.size.x * _hover_flash_from, 0), Vector2(rect.size.x * (charge - _hover_flash_from), rect.size.y)),
-			Color(Kit.WHITE, smoothstep(0.0, .38, _hover_flash) * alpha))
+		if i < ready:
+			continue
+		var filled := 1.0 - clampf(player.dash_wait(i - ready) / maxf(motion.dash_cooldown, .001), 0.0, 1.0)
+		if filled > 0.0:
+			var part := PackedVector2Array([from, from.lerp(tip, minf(1.0, filled * 2.0))])
+			if filled > .5:
+				part.append(tip.lerp(to, filled * 2.0 - 1.0))
+			draw_polyline(part, Kit.WHITE, 3.5 * _unit, true)
 
 func draw_weapon_icon(origin: Vector2, kind: Weapon.Kind) -> void:
 	var transform_px := Transform2D(0.0, Vector2.ONE * _unit, 0.0, (origin * _unit).round())
@@ -392,8 +341,7 @@ func draw_weapon_shape(transform_px: Transform2D, kind: Weapon.Kind, tint: Color
 func draw_equipment(right: float, bottom: float) -> void:
 	var shotgun := weapon.kind == Weapon.Kind.SHOTGUN
 	var low := not weapon.unlimited and weapon.ammo * 4 <= weapon.capacity
-	var loaded: bool = run != null and run.rounds_left > 0.0
-	var tint := Kit.GOLD if loaded else (DANGER if low else Kit.WHITE)
+	var tint := DANGER if low else Kit.WHITE
 	var edge := right
 	if not weapon.unlimited:
 		var capacity := "/ %d" % weapon.capacity
@@ -416,9 +364,7 @@ func draw_equipment(right: float, bottom: float) -> void:
 	if progress >= 0.0:
 		meter(Rect2(Vector2(right - WIDTH, bottom - 6) * _unit, Vector2(WIDTH, 6) * _unit), progress, Kit.WHITE)
 	var above := bottom - 74
-	if loaded:
-		words(Vector2(right, above), "+%d" % run.rounds_loaded, TITLE, Color(Kit.GOLD, smoothstep(0.0, .3, run.rounds_left)), HORIZONTAL_ALIGNMENT_RIGHT)
-	elif low and not weapon.reloading and not weapon.switching:
+	if low and not weapon.reloading and not weapon.switching:
 		words(Vector2(right, above), controls.label("Reload") + "   Reload", LABEL, DANGER, HORIZONTAL_ALIGNMENT_RIGHT)
 	if show_speed:
 		var speed := player.velocity.slide(Vector3.UP).length()
@@ -711,8 +657,6 @@ func _draw() -> void:
 			if not camera.current:
 				return
 	var bottom := area.y - 32
-	if _tech_left > 0.0:
-		draw_tech(bottom)
 	draw_vitals(bottom)
 	if run:
 		draw_level(bottom)
@@ -732,20 +676,14 @@ func _draw() -> void:
 	draw_sight(c)
 	if diagnostics:
 		var state := player.movement_label()
-		var hover_state := "Free" if player.hover_unlimited else ("Active" if player.hovering else ("Ready" if player.hover_charge >= motion.hover_min_start else "Locked"))
 		var lines := [
 			"%.1f m/s    %s" % [player.velocity.length(), state],
-			"Hover    %d%%    %s    +%d%%/s" % [roundi(player.hover_charge * 100.0), hover_state, roundi(player.hover_recharge_rate * 100.0)],
 			"Frame    %.2f ms    %d FPS" % [frame_ms, Engine.get_frames_per_second()],
 			"Shots    %d    Mismatch    %d" % [weapon.shots, weapon.mismatches]
 		]
-		var tech_row := lines.size()
-		if not _last_tech.is_empty():
-			lines.append("Last tech    " + _last_tech)
-			lines.append("Horizontal    " + _tech_speed)
 		var first := RADAR_TOP + RADAR_RADIUS * 2 + 34 if combat_active else 46.0
 		for i in range(lines.size()):
-			words(Vector2(area.x - GUTTER, first + 26 * i), lines[i], 18, Kit.GOLD if i == tech_row else Kit.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+			words(Vector2(area.x - GUTTER, first + 26 * i), lines[i], 18, Kit.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 
 func draw_sight(c: Vector2) -> void:
 	# The spread is projected from the weapon, independent of the HUD scale.
@@ -781,10 +719,6 @@ func draw_sight(c: Vector2) -> void:
 			draw_arc(c, radius_px, angle - .62, angle + .62, 16, Kit.WHITE, 2 * _unit, true)
 		mark_locks()
 	var clearance := maxf(radius_px, 20.0 * _unit)
-	# Keep the bar below the spread ring.
-	if _hover_gauge_alpha > 0.01:
-		var gauge := Rect2(c + Vector2(-29 * _unit, clearance + 22 * _unit), Vector2(58, 4) * _unit)
-		draw_hover_meter(gauge, _hover_gauge_alpha * (1.0 if player.hovering or not player.is_on_floor() else .5))
 	var hit_color := Kit.GOLD if weapon.weak else (MUTED if weapon.armored else Kit.WHITE)
 	if weapon.damage_time > 0:
 		var at := c + Vector2(clearance + 12 * _unit, -6 * _unit)

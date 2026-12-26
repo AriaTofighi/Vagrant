@@ -60,8 +60,6 @@ func movement(p: Walker) -> void:
 	var change := (p.velocity - _velocity).length()
 	_velocity = p.velocity
 	var load_factor := 0.12 if p.is_on_floor() else 0.4
-	if p.hovering:
-		load_factor = 0.08
 	if p.sliding:
 		load_factor = 0.36
 	if p.diving:

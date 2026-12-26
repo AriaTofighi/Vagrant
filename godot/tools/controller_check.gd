@@ -57,7 +57,7 @@ func play() -> void:
 	var named: Array = Controls.PAD.values() + Controls.PAD_TRIGGERS.values()
 	for action: String in named:
 		expect(Controls.DEFAULTS.has(action) and Controls.PAD_NAMES.has(action), action + " is a real action with a name")
-	for needed in ["Jump", "Dodge", "Slide", "Exploit", "Exploit 2", "Hover", "Fire", "Reload"]:
+	for needed in ["Jump", "Dodge", "Slide", "Exploit", "Exploit 2", "Fire", "Reload"]:
 		expect(named.count(needed) == 1, needed + " has one button")
 	axis(JOY_AXIS_LEFT_Y, -0.1)
 	expect(controls.snapshot().move == Vector2.ZERO, "a resting stick stays still")
@@ -95,10 +95,6 @@ func play() -> void:
 	var old := Controls.new()
 	old.restore_bindings(saved)
 	expect(old.bindings["Exploit 2"] == KEY_G and not old.bindings.has("Hook"), "the grapple's old key uses the Exploit")
-	button(JOY_BUTTON_RIGHT_SHOULDER)
-	expect(controls.snapshot().hover, "hover holds")
-	button(JOY_BUTTON_RIGHT_SHOULDER, false)
-	expect(not controls.snapshot().hover, "and ends")
 	expect(controls.label("Reload") == "X" and controls.key_label("Reload") == "R", "prompts name the controller's buttons")
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_W

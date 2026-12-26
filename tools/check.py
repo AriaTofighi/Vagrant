@@ -3,7 +3,7 @@
     python tools/check.py              every check
     python tools/check.py quick        core gameplay, without network or stress tests
     python tools/check.py changed      only checks for files edited since they last passed
-    python tools/check.py hunt hover   only checks whose names contain these words
+    python tools/check.py hunt climb   only checks whose names contain these words
 
 Set GODOT to the editor's path if it is not in the default Windows location,
 and CHECK_WORKERS to change how many run at once.
@@ -28,7 +28,7 @@ GODOT = os.environ.get("GODOT") or str(Path(os.environ.get("LOCALAPPDATA", ""))
 SOAKS = ["soak:Carbine", "soak:Shotgun", "soak:Bow", "soak:Blaster"]
 PARTS = {
     "hunt_check": ["start lessons scrap map", "waves", "guards crates stranded", "cards", "dev contracts", "unlocks", "run"],
-    "arena_run_check": ["seeds tricks loadout falloff weapon_lock passives air_attacks",
+    "arena_run_check": ["seeds moves loadout falloff weapon_lock passives air_attacks",
         "survival triggers shots criticals exploits chains dives removed loss cleanup dash_rest"],
     "space_check": ["server_central", "memory_lane", "the_white_room"],
     "memory_lane_check": ["rule surge", "routes buses", "crowd", "savant"],
@@ -46,7 +46,7 @@ PARTS = {
 QUICK = [
     ("hunt_check", "run"),
     ("opening_check", ""),
-    ("hover_check", ""),
+    ("reward_check", ""),
     ("roll_check", ""),
     ("gun_check", "flight double bow sinkhole"),
     ("arena_run_check", "seeds loss cleanup"),
@@ -104,7 +104,7 @@ AREAS = [
     ("spaces/memory_*", "memory_lane space_check:memory_lane title"),
     ("spaces/white_*", "white_room space_check:the_white_room title"),
     ("spaces/*", "space server_central memory_lane white_room hunt_check:run coop_check:spaces catalog course"),
-    ("course.gd", "course benchmark hover catalog encounter kestrel strider warden title opening"),
+    ("course.gd", "course benchmark catalog encounter kestrel strider warden title opening"),
     ("combat/squads.gd", "course encounter benchmark"),
     ("art/lowpoly.gd", "space title course"),
     ("art/retro*", "space title course"),
@@ -113,7 +113,7 @@ AREAS = [
     ("combat/enemies/oracle.gd", "white_room space_check:the_white_room catalog coop_check:finale"),
     ("combat/enemies/boss.gd", "space server_central memory_lane white_room coop_check:finale"),
     ("combat/cache.gd", "hunt"),
-    ("player/controls.gd", "controller settings hover"),
+    ("player/controls.gd", "controller settings"),
     ("combat/sound.gd", "score impact"),
     ("audio/*", "score"),
     ("art/strider.glb", "strider score catalog encounter"),

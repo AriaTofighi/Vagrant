@@ -11,6 +11,7 @@ from human_runs import read_run
 
 WEAPONS = ("Carbine", "Shotgun", "Bow", "Blaster")
 MOVES = [(x, z) for z in (-1, 0, 1) for x in (-1, 0, 1)]
+# The hover and grapple buttons are gone. Their places stay for older recordings and models.
 BUTTONS = ("fire", "hover", "jump", "dash_pressed", "hook_pressed", "slide_held", "reload_pressed", "exploit")
 HISTORY = 3
 STRIDE = 8

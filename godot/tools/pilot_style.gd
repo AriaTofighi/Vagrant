@@ -11,9 +11,10 @@ const GENES := {
 	"dash_rest": [1.0, 0.2, 12.0], # Between air dashes.
 	"dash_below": [18.0, 0.0, 45.0], # Dash in the air to recover this speed.
 	"ground_rest": [0.0, 0.0, 6.0], # Between dashes along the ground.
-	"hover": [0.8, 0.0, 1.0], # Share of jumps that hover.
 	"exploit_crowd": [3.0, 1.0, 6.0], # Machines in reach before using the Exploit.
 }
+# Styles trained while there was a hover still name it.
+const RETIRED := ["hover"]
 # Moves a run can go without. The driver enforces these, not the pilot.
 const BANS := ["air_dash", "exploit"]
 
@@ -23,7 +24,6 @@ var caution: float
 var dash_rest: float
 var dash_below: float
 var ground_rest: float
-var hover: float
 var exploit_crowd: float
 var banned: Array[String] = []
 
@@ -33,7 +33,7 @@ func _init(values := {}, without: Array[String] = []) -> void:
 	banned = without
 
 static func valid(values: Dictionary) -> bool:
-	return values.keys().all(func(key: Variant) -> bool: return GENES.has(key) and (values[key] is float or values[key] is int))
+	return values.keys().all(func(key: Variant) -> bool: return (GENES.has(key) or RETIRED.has(key)) and (values[key] is float or values[key] is int))
 
 func allows(move: String) -> bool:
 	return not banned.has(move)

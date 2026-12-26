@@ -11,7 +11,7 @@ const PilotBuild = preload("res://tools/pilot_build.gd")
 const PROFILE := "Imitation"
 const PROFILES := ["Imitation Average", PROFILE, "Imitation Expert"]
 const BUTTONS := ["fire", "hover", "jump", "dash_pressed", "hook_pressed", "slide_held", "reload_pressed", "exploit"]
-# The place of the old grapple button stays, so trained models still fit.
+# The places of the old grapple and hover buttons stay, so trained models still fit.
 # Models trained before the Exploit lack the last button.
 const EARLIER_BUTTONS := 7
 const STRIDE := 8
@@ -41,11 +41,8 @@ var _fire_until := 0
 var _fire_at := 0
 var _trigger_gaps: Array = []
 var _slide_jumps: Array = []
-var _jump_hover_ticks := 0
-var _hover_until := 0
 var _off_target := 0
 var _sliding := false
-var _hovering := false
 var _target := 0
 var _last_contact := 0
 var _pressure := 0.0
@@ -243,11 +240,8 @@ func reset_context() -> void:
 	_jump_gaps.clear()
 	_fire_until = 0
 	_fire_at = 0
-	_jump_hover_ticks = 0
-	_hover_until = 0
 	_off_target = 0
 	_sliding = false
-	_hovering = false
 	_target = 0
 	_last_contact = 0
 	_pressure = 0.0
@@ -363,8 +357,6 @@ func _sample(game, tick: int, aim: Aim, cmd: Command) -> void:
 		var chains: Array = _habits.jump_chains
 		if not chains.is_empty():
 			_jump_gaps = chains[_rng.randi_range(0, chains.size() - 1)].duplicate()
-		if not snapshot.grounded and not _habits.holds[12].is_empty():
-			_jump_hover_ticks = _duration(12, 0)
 	cmd.exploit = PilotBuild.exploit_ready(game) and _wants_exploit(snapshot, PilotBuild.reach(game.run))
 	# Use the recorded trigger angle to start a burst. Continue through a
 	# brief miss before letting go, even when the target leaves the screen.
@@ -380,9 +372,6 @@ func _sample(game, tick: int, aim: Aim, cmd: Command) -> void:
 	var slide: bool = not _jump_pending and _positives[5] >= 5 and _buttons[5] > (0.3 if _sliding else 0.56)
 	cmd.slide_pressed = slide and not _sliding
 	_sliding = slide
-	if snapshot.grounded:
-		_hover_until = 0
-		_jump_hover_ticks = 0
 
 func _jump(tick: int, cmd: Command) -> void:
 	# Both new jumps and repeated taps can arrive during a slide. Preserve
@@ -402,9 +391,6 @@ func _jump(tick: int, cmd: Command) -> void:
 	if cmd.jump:
 		_jump_until = tick + _duration(9, 17)
 		_jump_at = tick + (150 if _jump_gaps.is_empty() else int(_jump_gaps.pop_front()))
-		if _jump_hover_ticks > 0:
-			_hover_until = tick + _jump_hover_ticks
-			_jump_hover_ticks = 0
 	cmd.jump_held = tick < _jump_until
 
 func drive(game, tick: int, aim: Aim, cmd: Command, turn: Vector2) -> Vector2:
@@ -419,9 +405,6 @@ func drive(game, tick: int, aim: Aim, cmd: Command, turn: Vector2) -> Vector2:
 	cmd.move = Vector2(_move % 3 - 1, floori(_move / 3.0) - 1).limit_length()
 	cmd.sprint = cmd.move.y < 0.0
 	cmd.slide_held = _sliding
-	cmd.hover = tick < _hover_until or (_positives[1] >= 5 and _buttons[1] > 0.6)
-	cmd.hover_pressed = cmd.hover and not _hovering
-	_hovering = cmd.hover
 	cmd.fire = tick < _fire_until
 	aim.attend(tick, game.player, _pressure, false)
 	var search: Vector3 = cam.global_position + Vector3.FORWARD.rotated(Vector3.UP, cam.yaw + 0.18) * 30.0

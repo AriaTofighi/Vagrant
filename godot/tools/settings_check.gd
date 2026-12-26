@@ -158,8 +158,8 @@ func values() -> void:
 		menu.restore_defaults(tab)
 	var sliders := menu.find_children("*", "HSlider", true, false)
 	var toggles := menu.find_children("*", "CheckButton", true, false)
-	var switches := 21 if Pause.developer_tools() else 19
-	expect(sliders.size() == 17 and toggles.size() == switches, "every setting has a row (%d sliders, %d switches)" % [sliders.size(), toggles.size()])
+	var switches := 18 if Pause.developer_tools() else 16
+	expect(sliders.size() == 16 and toggles.size() == switches, "every setting has a row (%d sliders, %d switches)" % [sliders.size(), toggles.size()])
 	var before := [menu.tune.fov, menu.tune.sensitivity, menu.master, menu.render_scale, menu.vsync, menu.controls.auto_hop, menu.tune.invert]
 	for track: HSlider in sliders:
 		expect(not track.scrollable, "the wheel cannot change a slider")
@@ -172,37 +172,6 @@ func values() -> void:
 		menu.restore_defaults(tab)
 	var after := [menu.tune.fov, menu.tune.sensitivity, menu.master, menu.render_scale, menu.vsync, menu.controls.auto_hop, menu.tune.invert]
 	expect(str(before) == str(after), "defaults come back: %s %s" % [before, after])
-
-func hover_key() -> void:
-	var saved := ConfigFile.new()
-	saved.set_value("keys_v2", "Zoom", KEY_V)
-	saved.set_value("controls", "toggle_zoom", true)
-	var c := Controls.new()
-	c.restore_bindings(saved)
-	expect(c.bindings["Hover"] == KEY_V and not c.toggle_hover, "a custom aim key becomes hover, held by default")
-	var key := InputEventKey.new()
-	key.physical_keycode = KEY_V
-	key.pressed = true
-	c.sample(key)
-	c.snapshot()
-	expect(c.snapshot().hover, "holding the key hovers")
-	c.cancel_hover()
-	expect(c.snapshot().hover, "and lasts until release")
-	key.pressed = false
-	c.sample(key)
-	expect(not c.snapshot().hover, "which ends it")
-	expect(c.jump_hover and c.label("Hover") == "Space", "prompts name Jump, which hovers by default")
-	c.jump_hover = false
-	expect(c.label("Hover") == "V", "or the Hover key without it")
-	c.toggle_hover = true
-	for wanted: bool in [true, false, true]:
-		key.pressed = true
-		c.sample(key)
-		key.pressed = false
-		c.sample(key)
-		expect(c.snapshot().hover == wanted, "a press toggles hover")
-	c.cancel_hover()
-	expect(not c.snapshot().hover, "landing clears the toggle")
 
 func press(code: Key) -> void:
 	var event := InputEventKey.new()
@@ -218,7 +187,6 @@ func keys() -> void:
 	var actions: Array = Controls.DEFAULTS.keys()
 	actions.sort()
 	expect(str(listed) == str(actions), "every control is listed once")
-	hover_key()
 	menu.begin_binding("Jump")
 	menu.begin_binding("Reload")
 	expect(menu.key_buttons["Jump"].text == menu.controls.label("Jump"), "a second prompt closes the first")

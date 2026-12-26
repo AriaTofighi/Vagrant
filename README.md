@@ -1,6 +1,6 @@
 # Vagrant
 
-Vagrant is a third-person movement shooter. Dash through the machines of Server Central, dive into a slide to reload, and build a loadout to bring down the Agents in your way. Then face the Oracle, alone or with up to three friends.
+Vagrant is a third-person movement shooter. Dash through the machines of Server Central and build a loadout to bring down the Agents in your way. Then face the Oracle, alone or with up to three friends.
 
 [![Vagrant gameplay in Server Central. Select the preview for the 12-second video with sound.](docs/server-central.webp)](https://github.com/AriaTofighi/Vagrant/raw/refs/heads/main/docs/server-central.mp4)
 
@@ -39,8 +39,8 @@ A Space is three waves and then one Agent. A run is three Spaces: Server Central
 - **Use your Exploit.** Press E or the right mouse button. Glitch's is the EMP, a pulse around you that damages, slows and marks enemies. The ring around its icon shows when it is ready.
 - **Dash through machines.** Glitch passes through machines and bolts while dashing. Hazards on the ground still hurt.
 - **Climb walls.** Push into a wall in the air to run up it for a moment, and over the top if you reach it. You get one climb until you land, or jump to another wall.
-- **Jump off walls.** Press jump in the air beside a wall. It launches you and gives your air dash back. The same wall works once until you land or jump off another. Machines cannot be kicked.
-- **Air dashes take a moment to return.** Landing gives one back about a second after you used it. A wall jump gives it back at once.
+- **Jump off walls.** Press jump in the air beside a wall. It launches you and restores your double jump and climb. The same wall works once until you land or jump off another. Machines cannot be kicked.
+- **A dash comes back in one second.** It is the same dash on the ground and in the air. Landing and wall jumps make no difference. If you have a second dash, each one recharges on its own. The gold arrow beside your health shows when it is ready.
 - **Machines leave gold scrap.** The glowing shards fly to you automatically. Each restores 1 HP. A Skitterer drops 1, a Weaver drops 3, larger machines drop 6 and Agents drop 18. Below 40% health, a kill within 10 m gives 2 extra shards. The white number beside your health shows how much you recovered.
 - **Each Agent improves your next choices.** One of your upgrades is Rare or better.
 - **Contracts:** after each Agent, choose one of two ways into the next Space. The first shows a kind of upgrade, and your next choices lean that way. The hard one brings a tougher Agent and bigger groups, and pays an Epic or better upgrade.
@@ -52,7 +52,7 @@ A Space is three waves and then one Agent. A run is three Spaces: Server Central
 
 Skitterers follow you during the warning if you back away. Step sideways just before the jump. Weavers fire fans with a gap that alternates sides, aimed streams and rings. Step through the gap to keep firing. With **Slipstream**, a close dodge past a bolt or a dash through an enemy makes you fire faster for 2 seconds.
 
-Skitterers leap at low flyers and Striders charge into the air, so keep changing direction. During a hover, weapon damage can restore up to 60% of the charge you spend. Kills and tricks give their bonuses separately. Wall skims and dive slides load 30% of your magazine and cancel a reload. Close dodges and dashes through machines load less. Chain different tricks within 2.5 seconds to load up to 60%.
+Skitterers leap at low flyers and Striders charge into the air, so keep changing direction.
 
 With the Shotgun, you take 20% less damage when the nearest enemy is within 7 m. This protection fades to zero at 14 m.
 
@@ -118,13 +118,13 @@ The **Blaster** fires an orb every 0.62 seconds at 85 m/s. It bursts on contact 
 
 ### Free Practice
 
-**Free Practice** has no timer. Turn off **Enemy attacks** to practice against passive targets. You can also enable invulnerability, unlimited ammunition, unlimited hover and immediate enemy respawns. Only in Free Practice, you can also turn on **Unlimited jumps**, **Unlimited dashes**, **Unlimited wall climb** and **Half gravity** under **Practice aids**. These four settings have no effect on runs. Choose the squad under **Encounter**: **Full Triad** (default), **Strider (Solo)**, **Kestrel (Solo)**, **Warden (Solo)** or **Crossfire Squad** (one Strider, two Kestrels and one Warden). **Clearance Tier** runs from **Tier 0 · Standard** to **Tier 5 · Vagrant Protocol**. Higher tiers increase health by 3% per tier, up to 15%. Movement speed increases by up to 18%. Enemies track faster and spend less time preparing attacks and recovering. Higher tiers also shorten your hit protection and unlock new enemy attacks. Changing either list rebuilds the squad when you resume. After the last enemy falls, the squad returns after 1.2 seconds, or on the next tick with immediate respawns. Select **Reset targets** to restore all targets without moving your character.
+**Free Practice** has no timer. Turn off **Enemy attacks** to practice against passive targets. You can also enable invulnerability, unlimited ammunition and immediate enemy respawns. Only in Free Practice, you can also turn on **Unlimited jumps**, **Unlimited dashes**, **Unlimited wall climb** and **Half gravity** under **Practice aids**. These four settings have no effect on runs. Choose the squad under **Encounter**: **Full Triad** (default), **Strider (Solo)**, **Kestrel (Solo)**, **Warden (Solo)** or **Crossfire Squad** (one Strider, two Kestrels and one Warden). **Clearance Tier** runs from **Tier 0 · Standard** to **Tier 5 · Vagrant Protocol**. Higher tiers increase health by 3% per tier, up to 15%. Movement speed increases by up to 18%. Enemies track faster and spend less time preparing attacks and recovering. Higher tiers also shorten your hit protection and unlock new enemy attacks. Changing either list rebuilds the squad when you resume. After the last enemy falls, the squad returns after 1.2 seconds, or on the next tick with immediate respawns. Select **Reset targets** to restore all targets without moving your character.
 
 Practice is a drained swimming pool. You start on the deck, with the weapon pads in front of you: cyan for the carbine, gold for the shotgun, white for the Bow and violet for the Blaster. The shooting range is on the right, with targets at 8, 16, 26 and 40 m and a bay for shooting over low cover.
 
 Walk down the slope to fight the squad. It attacks once you cross the pale line and stops when you leave the pool.
 
-The walkway around the pool starts on the left and has a spot for each move, in this order: jump, dash, slide, mantle, climb, hover, wall kick, dive, and one more dash back to the deck. If you fall into a gap, you start again in front of it.
+The walkway around the pool starts on the left and has a spot for each move, in this order: jump, dash, slide, mantle, climb, a long jump and dash, wall kick, dive, and one more dash back to the deck. If you fall into a gap, you start again in front of it.
 
 Press **T** to restart from spawn. You can change the restart key under **Controls**.
 
@@ -142,7 +142,7 @@ In combat, the upper-right radar turns with the camera. The inner ring marks 30 
 | --- | --- | --- |
 | **LUNGE** | Strider, a fast ground rusher | It plants and draws a coral line, then locks its aim for the last 45% of the windup. Dash, slide or jump off the line. Shoot the gold core on its chest or back while it skids to a stop. From Tier 3 it leaps onto cover. |
 | **LOCK** | Kestrel, a high sniper | The laser brightens and stops tracking 0.15 seconds before the first shot. From Tier 4 a second beam follows 0.62 seconds later. When that laser brightens, you have 0.30 seconds to step sideways. Aim for the gold reactor underneath. |
-| **WAVE** | Warden, a shielded anchor | It slams a coral shockwave across the deck. Jump, hover or stand on cover to clear it. From Tier 2 a burning ring stays on the floor for 3 seconds. It lobs a mortar at players who stay more than 26 m away. |
+| **WAVE** | Warden, a shielded anchor | It slams a coral shockwave across the deck. Jump or stand on cover to clear it. From Tier 2 a burning ring stays on the floor for 3 seconds. It lobs a mortar at players who stay more than 26 m away. |
 | **FLANK** | Warden recovery | Its facing stays locked. Shoot the gold reactor on its back and crown. Its cyan front shield takes reduced damage. |
 
 ## Controls
@@ -155,9 +155,8 @@ In combat, the upper-right radar turns with the camera. The inner ring marks 30 
 | Fire | Left click |
 | Exploit | Press E or the right mouse button. |
 | Jump, climb and mantle | Press Space to jump. Press it again in the air to double jump. Landing or jumping off a wall restores your air jump. At maximum Low Gravity, you can jump twice in the air. Push into a wall in the air to climb it and mantle. |
-| Booster dash | Press Shift on the ground or in the air for the same 0.17-second burst. A ground dash stays flat on the deck and has a 0.85-second cooldown. In the air, Shift spends one dash charge. |
-| Slide and dive | Hold Ctrl to slide. Press Ctrl in the air to dive. Keep it down through landing to slide. A dive only pays off after a 3.4 m drop or an air dash. |
-| Hover | Hold Space after a double jump, or hold F to hover without using a jump. Hover starts once you stop rising. Holding Space from the ground is only a jump. Beside a wall, Space jumps off it instead. Turn off **Hover with Jump** in the settings to use only F, or turn on **Toggle hover** to press F once. |
+| Dash | Press Shift on the ground or in the air for the same 0.17-second burst. Either way it comes back in one second. A ground dash stays flat on the deck. |
+| Slide and dive | Hold Ctrl to slide. Press Ctrl in the air to dive. Keep it down through landing to slide. A dive gains speed after a 3.4 m drop or an air dash. |
 | Change weapons | In Free Practice, Q or mouse wheel to swap. Press 1 for the carbine, 2 for the shotgun, 3 for the Bow or 4 for the Blaster. |
 | Reload | R |
 | See your build | Hold Tab. Solo play pauses. |
@@ -168,8 +167,8 @@ On a controller, the sticks move and look:
 | Button | Action |
 | --- | --- |
 | LT / RT | Exploit / fire |
-| LB / RB | Booster dash / hover |
-| A / B | Jump, and hover in the air / slide and dive |
+| LB | Dash |
+| A / B | Jump / slide and dive |
 | X / Y | Reload / next weapon in Free Practice |
 | Left stick press | Exploit |
 | Right stick press | See your build |
@@ -185,12 +184,9 @@ Keep steering through touchdown to turn while you slow down. Pull back to brake.
 
 | Move | Default input | Result |
 | --- | --- | --- |
-| Wall skim | Sprint and jump alongside a wall. Keep steering along it and press Space again while close to the wall. | You kick off at a shallow angle. At higher speeds, more of the kick goes along the wall. |
-| Dash slide | Press Shift on the ground, then press or hold Ctrl during the dash. | You drop into a slide with the full dash speed. Press Space during the dash instead to jump and carry the burst into the air. |
+| Dash slide | Press Shift on the ground, then press or hold Ctrl during the dash. | You drop into a slide, which keeps the speed you leave a dash with. Press Space during the dash instead to jump and carry the burst into the air. |
 
 A mantle leaves the lip at 10 m/s or your climb speed, whichever is faster. Hold Ctrl through the top of the mantle to slide along the deck.
-
-Look above your health bar for the move name. If the speed display is on, you also see your horizontal speed before and after the move. The result stays visible for 1.5 seconds. Link different moves in that window to increase the chain count. Dive-to-slide transfers count too. The count gives no speed or score bonus. Press F3 to see the last result until another move replaces it or you reset.
 
 ### Slides and dives
 
@@ -204,7 +200,7 @@ Steer at impact to turn up to 45° into the slide, even if you are already above
 
 Jump as you land from a dash to carry your speed. Repeated jumps gradually reduce excess speed. The same rule applies to manual jumps and automatic hopping.
 
-Use **Settings → Controls** to change bindings, choose whether hover is held or toggled, and enable automatic hopping. Wheel inputs work for discrete actions.
+Use **Settings → Controls** to change bindings and enable automatic hopping. Wheel inputs work for discrete actions.
 
 ## Build from source
 

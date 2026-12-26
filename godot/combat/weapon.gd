@@ -373,7 +373,7 @@ func _pull_string(cmd: Command, dt: float) -> void:
 	nocked = held
 	_loose = not cmd.fire and _pulled >= BOW_LEAST
 
-# Put rounds straight into the current gun. A trick cancels any reload in
+# Put rounds straight into the current gun. This cancels any reload in
 # progress and leaves the gun ready to fire. Returns the rounds added.
 func load_rounds(fraction: float) -> int:
 	var gained := mini(capacity - ammo, ceili(capacity * fraction))

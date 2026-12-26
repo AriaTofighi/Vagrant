@@ -26,7 +26,7 @@ Draw it in [hud.gd](../godot/ui/hud.gd) directly over the scene, without panels.
 | --- | --- |
 | Warm white | Information. Health, ammunition, names. |
 | Muted silver | Context for a nearby value, such as magazine size. |
-| Gold | Yours to use or take. Ready dashes and Exploit, waiting upgrades, hover, tricks, exposed enemies. |
+| Gold | Yours to use or take. Ready dashes and Exploit, waiting upgrades, exposed enemies. |
 | Coral | A threat or something critically low. Attacks, boss health, low health and ammunition. |
 
 Keep cyan on physical route markers.
@@ -41,7 +41,6 @@ Use `VALUE` (44) for health and ammunition, `TITLE` (24) for names and events, a
 - **Lower right:** weapon, rounds and magazine size. A thin strip appears only during a reload, swap, shotgun cycle or Blaster recharge. The reload key appears only when ammunition is low.
 - **Upper left:** wave number and enemies left.
 - **Top center:** boss health.
-- **Under the sight:** hover. The gauge is hidden at full charge, and it is the only one.
 
 ### Rules
 

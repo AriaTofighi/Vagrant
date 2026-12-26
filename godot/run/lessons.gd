@@ -7,7 +7,6 @@ const SAVE := "user://learned-v1.dat"
 const MOVES: Array[Array] = [
 	["dash", "Dodge", "Dash"],
 	["exploit", "Exploit", "Exploit"],
-	["hover", "Hover", "Hover"],
 	["kick", "Jump", "Kick off"],
 	["slide", "Slide", "Slide"],
 	["dive", "Slide", "Dive"],
@@ -59,8 +58,6 @@ func tick(dt: float, player, build_open: bool, pieces: int, exploit = null) -> v
 		_learn("exploit")
 	if player.dash_started:
 		_learn("dash")
-	if player.hovering:
-		_learn("hover")
 	if player.jump_number == player.Jump.WALL:
 		_learn("kick")
 	if player.sliding:
@@ -101,7 +98,7 @@ func _fits(id: String, player, pieces: int, exploit) -> bool:
 	match id:
 		"exploit": return exploit != null and exploit.charges > 0
 		"kick": return not player.is_on_floor() and player.wall_distance > 0.0
-		"hover", "dive": return not player.is_on_floor()
+		"dive": return not player.is_on_floor()
 		"slide": return player.is_on_floor()
 		"build": return pieces >= BUILD_WORTH
 	return true

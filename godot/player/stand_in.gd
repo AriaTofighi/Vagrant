@@ -40,11 +40,11 @@ func down() -> bool:
 static func describe(body: Walker, view: Basis, facing: float, gun: int, shooting: bool, marks: Array, saved: float) -> Array:
 	var bits := int(body.low) | int(body.sprinting) << 1 | int(body.dash_grounded) << 2 | int(shooting) << 3 | int(marks[0]) << 4 | int(body.phasing > 0.0) << 5
 	return [body.position, body.velocity, facing, view.get_rotation_quaternion(), body.mode, bits, body.health, body.max_health,
-		body.dash_time, body.dash_direction, marks[1], marks[2], body.hover_charge,
+		body.dash_time, body.dash_direction, marks[1], marks[2],
 		gun, body.spotted, saved]
 
 const SHAPE := [TYPE_VECTOR3, TYPE_VECTOR3, TYPE_FLOAT, TYPE_QUATERNION, TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT,
-	TYPE_FLOAT, TYPE_VECTOR3, TYPE_INT, TYPE_FLOAT, TYPE_FLOAT, TYPE_INT, TYPE_FLOAT, TYPE_FLOAT]
+	TYPE_FLOAT, TYPE_VECTOR3, TYPE_INT, TYPE_FLOAT, TYPE_INT, TYPE_FLOAT, TYPE_FLOAT]
 
 func receive(data: Array) -> void:
 	if data.size() != SHAPE.size():
@@ -55,15 +55,14 @@ func receive(data: Array) -> void:
 	if not data[0].is_finite() or not data[1].is_finite() or not is_finite(data[2]) \
 			or not data[3].is_finite() or not data[3].is_normalized() \
 			or not is_finite(data[8]) or not data[9].is_finite() \
-			or not is_finite(data[11]) or not is_finite(data[12]) \
-			or not is_finite(data[14]) or not is_finite(data[15]):
+			or not is_finite(data[11]) or not is_finite(data[13]) or not is_finite(data[14]):
 		return
 	_goal = data[0]
 	_speed = data[1]
 	_stale = 0.0
 	yaw = data[2]
 	aim = Basis(data[3])
-	mode = clampi(data[4], 0, Mode.HOVER) as Mode
+	mode = clampi(data[4], 0, Mode.MANTLE) as Mode
 	var bits: int = data[5]
 	set_low(bits & 1 != 0)
 	sprinting = bits & 2 != 0
@@ -85,10 +84,9 @@ func receive(data: Array) -> void:
 	if data[10] != Jump.NONE:
 		_jumped = clampi(data[10], 0, Jump.WALL) as Jump
 	_landed = maxf(_landed, data[11])
-	hover_charge = data[12]
-	kind = clampi(data[13], 0, 3)
-	spotted = data[14]
-	rescue = data[15]
+	kind = clampi(data[12], 0, 3)
+	spotted = data[13]
+	rescue = data[14]
 	if not _heard or position.distance_to(_goal) > LOST:
 		_heard = true
 		position = _goal
@@ -111,7 +109,7 @@ func advance(dt: float) -> void:
 		_goal += _speed * dt
 	var step := _speed * dt + (_goal - position) * minf(1.0, dt / CATCH_UP)
 	velocity = step / dt
-	if velocity.y <= 0.5 and velocity.y > -1.0 and mode != Mode.AIR and mode != Mode.HOVER:
+	if velocity.y <= 0.5 and velocity.y > -1.0 and mode != Mode.AIR:
 		# Enough to find the floor that they are standing on.
 		velocity.y -= 0.5
 	move_and_slide()

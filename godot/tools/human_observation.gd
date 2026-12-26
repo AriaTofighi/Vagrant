@@ -33,8 +33,8 @@ static func capture(game) -> Dictionary:
 		"position": xyz(p.global_position), "velocity": xyz(p.velocity),
 		"movement": p.movement_label(), "grounded": p.is_on_floor(), "wall": p.wall_distance,
 		"dash_ready": p.dash_ready, "spare_dashes": p.spare_dashes,
-		"ground_dash_cooldown": p.ground_dash_cooldown, "hover_charge": p.hover_charge,
-		# The grapple is gone. Its fields stay idle, so older recordings and
+		"ground_dash_cooldown": p.dash_rest, "hover_charge": 1.0,
+		# The grapple and hover are gone. Their fields stay idle, so older recordings and
 		# trained models keep the same shape.
 		"hook": "ARMED", "hook_cooldown": 0.0, "grapple": false,
 		"strike_ready": true, "hook_point": null, "hook_target": null,

@@ -37,7 +37,7 @@ class Silence extends "res://combat/sound.gd":
 		pass
 	func surface(_point: Vector3, _grazing: bool) -> void:
 		pass
-	func motion(_speed: float, _diving: bool, _sliding: bool, _dt: float, _hover_thrust := 0.0) -> void:
+	func motion(_speed: float, _diving: bool, _sliding: bool, _dt: float) -> void:
 		pass
 	func rest() -> void:
 		pass

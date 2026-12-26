@@ -7,7 +7,7 @@ extends "res://spaces/realm.gd"
 #   Middle  the pool. A slope leads down to its floor, where the squad stands
 #   Round   a walkway with one move after another, clockwise from the south-west:
 #           a jump, a dash, a low wall to slide under, a ledge to mantle, a wall to
-#           climb, a long gap to hover, two walls to kick between, a drop to dive
+#           climb, a long gap, two walls to kick between, a drop to dive
 #           off, and one more dash back to the deck
 # The gaps are shafts. Falling into one puts the player back in front of it.
 const DISPLAY = preload("res://art/fonts/ChakraPetch-Bold.ttf")
@@ -43,10 +43,10 @@ const RANGE_ENTRY := 2.0
 const BAY_WIDTH := 6.0
 
 # The shafts, from one lip to the other. A jump clears the first at a run. The
-# rest take a jump and a dash, or a hover.
+# rest take a jump and a dash.
 const JUMP_GAP := Vector2(DECK_EDGE, -13.0)
 const DASH_GAP := Vector2(-29.0, -44.0)
-const HOVER_GAP := Vector2(2.0, 26.0)
+const LONG_GAP := Vector2(2.0, 26.0)
 const LAST_GAP := Vector2(-20.0, DECK_EDGE)
 
 const DUCT := Vector2(-58.0, -62.0)
@@ -65,7 +65,6 @@ const HAZE := Color("d6c5a0")
 # Set for the benchmark, which keeps the squad fighting for the whole lap.
 var benchmark_runway := false
 var slide_sign: Label3D
-var hover_sign: Label3D
 # Plates to shoot along the walkway, facing whoever comes round it.
 var lane_plates: Array[Transform3D] = []
 var _retro := true
@@ -253,21 +252,21 @@ func _build_north() -> void:
 	_word(Vector3(-33, DECK, z), "MANTLE", 0.009, east)
 	_mass(_span(-30, -14, NORTH, POOL_NORTH), LEDGE, TEAL)
 	_word(Vector3(-17, LEDGE, z), "CLIMB", 0.009, east)
-	_mass(_span(-14, HOVER_GAP.x, NORTH, POOL_NORTH), TOWER, PALE)
+	_mass(_span(-14, LONG_GAP.x, NORTH, POOL_NORTH), TOWER, PALE)
 	for rise: float in [LEDGE - 0.12, TOWER - 0.12]:
 		var face := -30.0 if rise < LEDGE else -14.0
 		art.box(Transform3D(Basis.IDENTITY, Vector3(face, rise, z)), Vector3(0.1, 0.24, POOL_NORTH - NORTH), DEEP)
 	# Diving boards, out over the pool.
 	for board: Vector2 in [Vector2(-22, LEDGE), Vector2(-6, TOWER)]:
 		slab(Vector3(board.x, board.y + 0.02, POOL_NORTH + 1.5), Vector2(2.0, 7.0), DEEP, Lowpoly.PLAIN, 0.3)
-	_lip(Vector3(HOVER_GAP.x - 0.35, TOWER, NORTH), Vector3(HOVER_GAP.x - 0.35, TOWER, POOL_NORTH))
-	hover_sign = _word(Vector3(HOVER_GAP.x - 3.5, TOWER, z), "HOVER", 0.008, east)
-	_guard(_span(HOVER_GAP.x, HOVER_GAP.y, POOL_NORTH - 0.6, POOL_NORTH))
+	_lip(Vector3(LONG_GAP.x - 0.35, TOWER, NORTH), Vector3(LONG_GAP.x - 0.35, TOWER, POOL_NORTH))
+	_word(Vector3(LONG_GAP.x - 3.5, TOWER, z), "JUMP + DASH", 0.008, east)
+	_guard(_span(LONG_GAP.x, LONG_GAP.y, POOL_NORTH - 0.6, POOL_NORTH))
 	for at: Vector3 in [Vector3(12, 10, -97), Vector3(20, 7, -108)]:
 		_plate(at, east)
 		art.box(Transform3D(Basis.IDENTITY, Vector3(at.x, (PIT + at.y) * 0.5, at.z)), Vector3(0.4, at.y - PIT, 0.4), DEEP)
-	_mass(_span(HOVER_GAP.y, POOL_SIDE, NORTH, POOL_NORTH), DECK, CREAM)
-	_lip(Vector3(HOVER_GAP.y + 0.35, DECK, NORTH), Vector3(HOVER_GAP.y + 0.35, DECK, POOL_NORTH))
+	_mass(_span(LONG_GAP.y, POOL_SIDE, NORTH, POOL_NORTH), DECK, CREAM)
+	_lip(Vector3(LONG_GAP.y + 0.35, DECK, NORTH), Vector3(LONG_GAP.y + 0.35, DECK, POOL_NORTH))
 
 func _build_east() -> void:
 	var x := (SIDE + POOL_SIDE) * 0.5
@@ -310,8 +309,8 @@ func _build_stations() -> void:
 	_station(_span(-SIDE, -POOL_SIDE, DUCT.y, NORTH), DECK, Vector2(-x, -66), 0.0)
 	_station(_span(-POOL_SIDE, -30, NORTH, POOL_NORTH), DECK, Vector2(-37, z), east)
 	_station(_span(-30, -14, NORTH, POOL_NORTH), LEDGE, Vector2(-27, z), east)
-	_station(_span(-14, HOVER_GAP.x, NORTH, POOL_NORTH), TOWER, Vector2(-11, z), east)
-	_station(_span(HOVER_GAP.y, SIDE, NORTH, POOL_NORTH), DECK, Vector2(x, z), PI)
+	_station(_span(-14, LONG_GAP.x, NORTH, POOL_NORTH), TOWER, Vector2(-11, z), east)
+	_station(_span(LONG_GAP.y, SIDE, NORTH, POOL_NORTH), DECK, Vector2(x, z), PI)
 	_station(_span(POOL_SIDE, SIDE, POOL_NORTH, DIVE_TOP.x), DECK, Vector2(x, -90), PI)
 	_station(_span(POOL_SIDE, SIDE, DIVE_TOP.x, DIVE_TOP.y), DECK * 2.0, Vector2(x, -45), PI)
 	_station(_span(POOL_SIDE, SIDE, DIVE_TOP.y, LAST_GAP.x), DECK, Vector2(x, -36), PI)

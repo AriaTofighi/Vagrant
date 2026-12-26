@@ -139,11 +139,9 @@ func log_events(cmd: Command, hp: int, previous: int) -> void:
 		tags.append("hurt")
 	if attempt.total != previous:
 		tags.append("kill")
-	if p.skim_gain > 0: tags.append("skim")
 	if p.climbing: tags.append("climb")
 	if p.slide_gain > 0: tags.append("dive")
 	if p.slide_started: tags.append("slide")
-	if p.hover_started: tags.append("hover")
 	if p.dash_started: tags.append("dash")
 	if cmd.weapon_slot == 2: tags.append("shotgun")
 	for tag in tags:

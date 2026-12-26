@@ -26,7 +26,7 @@ const Build = preload("res://run/build.gd")
 const Afterimage = preload("res://art/afterimage.gd")
 
 # Raise this whenever a message changes. Both sides have to match.
-const VERSION := 11
+const VERSION := 12
 const PORT := 27641
 const FRAME_STEPS := 6
 const STATE_STEPS := 4
@@ -498,7 +498,6 @@ func _rescue(dt: float) -> void:
 	if rescue >= 1.0:
 		rescue = 0.0
 		p.health = roundi(p.max_health * RESCUE_HEALTH)
-		p.hover_charge = 1.0
 		p.protection = RESCUE_COVER
 		game.fx.audio.play("equip", -8, &"Movement", 1.3)
 
@@ -879,7 +878,6 @@ func _replay(event: Array) -> void:
 					if enemy.struck_by == 0:
 						game.run._destroyed(enemy, 0)
 						if enemy.agent and _last_agent_shot_kind >= 0:
-							game.player.add_hover_charge(game.motion.hover_kill_bonus)
 							var gun = game.weapon
 							var build = game.run.build
 							if build.top("paid_in_full") and _last_agent_shot_weak:

@@ -30,11 +30,6 @@ const Weapon = preload("res://combat/weapon.gd")
 const Rounds = preload("res://combat/rounds.gd")
 const Kit = preload("res://art/kit.gd")
 
-const CHAIN_WINDOW := 2.5
-# Share of the magazine a trick loads, by chain length.
-const TRICK_ROUNDS: Array[float] = [0.30, 0.45, 0.60]
-# Dodging happens often, so it loads less than a trick that takes planning.
-const DODGE_ROUNDS := 0.4
 const CLOSE_RANGE := 12.0
 const DEATH_PULL := 40.0
 const MIN_AIR_TIME := 0.2
@@ -42,8 +37,6 @@ const MIN_AIR_TIME := 0.2
 # action, and within a budget of strikes per tick.
 const MAX_DEPTH := 4
 const STRIKES_PER_TICK := 60
-# Damage alone can replace this share of the charge spent during a hover.
-const HOVER_REFUND_SHARE := 0.60
 const BARREL_KICK := 13.0
 const CLOSE_KILL := 8.0
 const BURN_GAP := 0.5
@@ -103,23 +96,15 @@ var healed := 0
 var healed_left := 0.0
 var shots_hit := 0
 var core_hits := 0
-var chains := 0
-var best_chain := 0
-var rounds_loaded := 0
-var rounds_left := 0.0
-var chain := 0
 var air_time := 0.0
 var surge_shots := 0
 # Damage by source for the results and the Dev page.
 var ledger: Dictionary[int, float] = {}
-var _trick := ""
-var _chain_left := 0.0
 var _slipstream := 0.0
 var _hot_left := 0.0
 var _wall_left := 0.0
 var _air_left := 0.0
 var _dash_kill_left := 0.0
-var _dash_grounded := false
 var _momentum := 0.0
 # Metres moved towards a full Kinetic Battery.
 var _battery := 0.0
@@ -128,7 +113,6 @@ var _unhurt_for := 0.0
 var _mending := 0.0
 var _allowance: Dictionary[String, float] = {}
 var _cooldowns: Dictionary[String, float] = {}
-var _hover_refund := 0.0
 var _budget := STRIKES_PER_TICK
 var _was_reloading := false
 var _smart_hits := 0
@@ -175,7 +159,6 @@ func _parts() -> Array[Part]:
 	return [exploit, dash, passive] if exploit else []
 
 func _clear_effects() -> void:
-	_hover_refund = 0.0
 	_cooldowns.clear()
 	_allowance.clear()
 	_slipstream = 0.0
@@ -348,12 +331,10 @@ func _boost() -> void:
 func near_miss() -> void:
 	_plate()
 	_boost()
-	_trick_done("dodge", DODGE_ROUNDS)
 
 # The player dashed through a machine.
 func dashed_through(_enemy: Enemy) -> void:
 	_boost()
-	_trick_done("phase", DODGE_ROUNDS)
 
 func before_move() -> void:
 	var pace := value("speed")
@@ -361,12 +342,6 @@ func before_move() -> void:
 		_pace = pace
 		Build.set_pace(game.motion, pace)
 	game.weapon.haste = value("fire_rate")
-
-# All hits share one allowance, including split volleys and simultaneous rounds.
-func claim_hover(amount: float) -> float:
-	var paid := minf(amount, _hover_refund)
-	_hover_refund -= paid
-	return paid
 
 # The player pressed the Exploit button.
 func use_exploit() -> void:
@@ -386,10 +361,6 @@ func battery() -> float:
 
 func _advance_effects(dt: float) -> void:
 	var p: Walker = game.player
-	if p.hovering:
-		_hover_refund = minf(game.motion.hover_damage_cap, _hover_refund + game.motion.hover_drain_rate * dt * HOVER_REFUND_SHARE)
-	else:
-		_hover_refund = 0.0
 	healed_left = maxf(0.0, healed_left - dt)
 	for id: String in _cooldowns.keys():
 		_cooldowns[id] -= dt
@@ -401,11 +372,6 @@ func _advance_effects(dt: float) -> void:
 	_wall_left = maxf(0.0, _wall_left - dt)
 	_dash_kill_left = maxf(0.0, _dash_kill_left - dt)
 	_focus_left = maxf(0.0, _focus_left - dt)
-	rounds_left = maxf(0.0, rounds_left - dt)
-	_chain_left = maxf(0.0, _chain_left - dt)
-	if _chain_left == 0.0:
-		chain = 0
-		_trick = ""
 	var moving := p.velocity.slide(Vector3.UP).length() >= MOMENTUM_SPEED
 	_momentum = move_toward(_momentum, float(moving), dt / (MOMENTUM_RISE if moving else MOMENTUM_FALL))
 	if build.has("kinetic_battery"):
@@ -428,8 +394,6 @@ func _advance_effects(dt: float) -> void:
 			p.plating_left = maxf(0.0, p.plating_left - dt)
 			if p.plating_left == 0.0:
 				p.plating = 0
-	if p.tech_triggered():
-		_trick_done("skim" if p.skim_gain > 0.0 else "dive")
 	if p.jump_number == Walker.Jump.WALL and build.has("wall_runner"):
 		_wall_left = build.stat("wall_runner", "duration")
 	var landed: bool = p.landing_speed > 0.0 and air_time >= MIN_AIR_TIME
@@ -441,7 +405,6 @@ func _advance_effects(dt: float) -> void:
 	_run_fires(dt)
 	_run_pools(dt)
 	if p.dash_started:
-		_dash_grounded = p.dash_grounded
 		if build.has("clean_getaway"):
 			_dash_kill_left = build.stat("clean_getaway", "duration")
 		if build.has("tactical_reload"):
@@ -461,22 +424,6 @@ func _advance_effects(dt: float) -> void:
 	shock.tick(dt)
 	if p.health > 0:
 		scrap.tick(dt, p.chest())
-
-# Tricks load the gun in your hands. Repeating one still pays, but only a
-# different one extends the chain.
-func _trick_done(trick: String, share := 1.0) -> void:
-	if trick != _trick:
-		chain += 1
-		if chain == 2:
-			chains += 1
-		best_chain = maxi(best_chain, chain)
-	_trick = trick
-	_chain_left = CHAIN_WINDOW
-	var gained: int = game.weapon.load_rounds(TRICK_ROUNDS[clampi(chain - 1, 0, TRICK_ROUNDS.size() - 1)] * share)
-	if gained > 0:
-		rounds_loaded = gained
-		rounds_left = 1.4
-		game.fx.audio.play("magin", -13, &"Weapons", 1.25)
 
 func in_close_combat() -> bool:
 	return build.has("wall_tax") and _nearest_distance() <= CLOSE_RANGE
@@ -902,10 +849,7 @@ func _destroyed(enemy: Enemy, depth: int) -> void:
 				_burning[other] = build.stat("heating_bill", "duration") * value("status")
 	if _dash_kill_left > 0.0:
 		_dash_kill_left = 0.0
-		if _dash_grounded:
-			p.ground_dash_cooldown = 0.0
-		else:
-			p.restore_dash()
+		p.restore_dash()
 	if build.has("kill_switch"):
 		exploit.refund(_ration("kill_switch", build.stat("kill_switch", "refund_seconds"), build.stat("kill_switch", "limit")))
 	if build.top("air_miles") and air_time > 0.0 and not _cooldowns.has("air_miles"):

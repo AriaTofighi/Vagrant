@@ -64,7 +64,6 @@ func _init(arena: Practice) -> void:
 	game.menu.enemy_attacks = true
 	game.menu.instant_respawn = false
 	game.menu.unlimited = false
-	game.menu.unlimited_hover = false
 	game.menu.practice_encounter = Practice.Squads.Squad.FULL_TRIAD
 	game.menu.practice_tier = 0
 	game.menu.immortal = true
@@ -83,6 +82,7 @@ func _init(arena: Practice) -> void:
 	game.motion.acceleration = 100.0
 	game.motion.dash_speed = 38.0
 	game.motion.dash_carry_speed = 32.0
+	game.motion.dash_cooldown = 0.0
 	game.motion.gravity = 28.0
 	game.motion.fall_gravity = 28.0
 	game.motion.jump = 12.0

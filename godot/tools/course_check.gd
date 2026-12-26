@@ -128,8 +128,8 @@ func check_lap() -> void:
 	await go(Vector3(-40, Course.DECK, -102))
 	await climb(EAST, -30, Course.LEDGE, "the ledge")
 	await climb(EAST, -14, Course.TOWER, "the tower")
-	await leap(EAST, Course.HOVER_GAP.x, true)
-	expect(landed(Course.DECK, EAST, Course.HOVER_GAP.y), "a jump and a dash clear the long gap %s" % feet())
+	await leap(EAST, Course.LONG_GAP.x, true)
+	expect(landed(Course.DECK, EAST, Course.LONG_GAP.y), "a jump and a dash clear the long gap %s" % feet())
 	expect(await go(Vector3(48, Course.DECK, -98)) and await go(Vector3(48, Course.DECK, -88)), "round the next corner")
 	expect(await go(Vector3(48, Course.DECK, -60)), "between the two walls")
 	expect(await run_to(SOUTH, Course.DIVE_TOP.x + 2) and feet().y > Course.DECK * 2.0 - 0.1, "up the slope %s" % feet())
@@ -150,19 +150,6 @@ func check_lap() -> void:
 	await leap(SOUTH, Course.LAST_GAP.x, true)
 	expect(landed(Course.DECK, SOUTH, Course.LAST_GAP.y), "a jump and a dash clear the last gap %s" % feet())
 	expect(await go(Vector3(14, Course.DECK, -2)) and await go(Vector3(0, Course.DECK, 8)), "and back to the start")
-	# Hovering clears the long gap without the dash.
-	await place(Vector3(-11, Course.TOWER, -102))
-	await run_to(EAST, Course.HOVER_GAP.x - 0.5)
-	for i in 480:
-		var over := along(EAST) > Course.HOVER_GAP.y + 4.0
-		var cmd := Command.new() if over else heading(EAST)
-		cmd.jump = i == 0
-		cmd.hover = i > 8 and not over
-		cmd.hover_pressed = i == 9
-		await step(cmd)
-		if i > 10 and game.player.is_on_floor():
-			break
-	expect(landed(Course.DECK, EAST, Course.HOVER_GAP.y), "a hover clears the long gap too %s" % feet())
 	# The kicks have somewhere to go.
 	await place(Vector3(48, Course.DECK, -75))
 	var kicks := 0
@@ -197,7 +184,7 @@ func check_falls() -> void:
 	for gap: Array in [
 			["first", NORTH, Vector3(-48, Course.DECK, 0), -Course.JUMP_GAP.x],
 			["second", NORTH, Vector3(-48, Course.DECK, -20), -Course.DASH_GAP.x],
-			["long", EAST, Vector3(-8, Course.TOWER, -102), Course.HOVER_GAP.x],
+			["long", EAST, Vector3(-8, Course.TOWER, -102), Course.LONG_GAP.x],
 			["last", SOUTH, Vector3(48, Course.DECK, -30), Course.LAST_GAP.x]]:
 		var way: Vector3 = gap[1]
 		await place(gap[2])

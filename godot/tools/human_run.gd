@@ -11,7 +11,7 @@ const Observation = preload("res://tools/human_observation.gd")
 const Video = preload("res://tools/human_video.gd")
 const DIRECTORY := "user://human_runs"
 const STRIDE := 8
-# The grapple's two keep their places, always up, to match older recordings.
+# The grapple and hover keep their places, always up, to match older recordings.
 const BUTTONS := ["jump", "jump_held", "sprint", "dash_pressed", "auto_hop",
 	"hook", "hook_pressed", "fire", "fire_pressed", "reload_pressed", "slide_pressed",
 	"slide_held", "hover", "hover_pressed", "jump_hover", "exploit"]
@@ -104,10 +104,9 @@ func start(game) -> void:
 		"difficulty_override": game.run.difficulty_override,
 		"setup": _settings(game.tune), "motion": _settings(game.motion),
 		"chosen_seed": game.chosen_code != "", "invulnerable": game.menu.immortal,
-		"unlimited_ammo": game.menu.unlimited, "unlimited_hover": game.menu.unlimited_hover,
+		"unlimited_ammo": game.menu.unlimited,
 		"pad_assist": game.controls.pad_assist, "pad_speed": game.controls.pad_speed,
 		"grapple": false, "class": game.run.build.class_id,
-		"toggle_hover": game.controls.toggle_hover,
 		"assisted": _assisted, "hz": Engine.physics_ticks_per_second, "stride": STRIDE,
 		"buttons": BUTTONS, "columns": ["move_x", "move_y", "buttons", "yaw", "pitch",
 			"recoil", "weapon_slot", "weapon_steps", "turn", "tilt", "pad", "ms"]}, true)

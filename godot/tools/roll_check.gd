@@ -1,13 +1,13 @@
 extends SceneTree
 
-# Check the ground Booster Dash through the default Shift and Ctrl bindings.
+# Check the ground dash through the default Shift and Ctrl bindings.
 # It must match the air burst, stay flat on the deck, respect its cooldown
-# and hand its full speed to a slide. The pose must never invert.
+# and go on shedding its burst in a slide. The pose must never invert.
 const Practice = preload("res://practice.gd")
 const Kit = preload("res://art/kit.gd")
-const SECOND_DASH := 110
-const SLIDE_PRESS := 115
-const END := 130
+const SECOND_DASH := 130
+const SLIDE_PRESS := 135
+const END := 160
 var game: Practice
 var tick := -12
 var start := Vector3.ZERO
@@ -71,8 +71,8 @@ func _physics_process(dt: float) -> bool:
 	if tick == 0:
 		check(body.dash_started and body.dash_grounded, "Shift on the deck starts a ground dash")
 		check(is_equal_approx(body.dash_time, motion.dash_duration), "dash_time starts at dash_duration (%.4f)" % body.dash_time)
-		check(is_equal_approx(body.ground_dash_cooldown, motion.ground_dash_cooldown), "ground dash enters its cooldown")
-		check(body.dash_ready, "a ground dash keeps the air dash")
+		check(is_equal_approx(body.dash_rest, motion.dash_cooldown), "a dash starts its cooldown")
+		check(not body.dash_ready, "a ground dash spends the dash")
 		var speed := body.velocity.slide(Vector3.UP).length()
 		check(absf(speed - motion.dash_speed) < .01, "ground dash bursts to dash_speed (%.3f)" % speed)
 	if tick >= 0 and tick < SECOND_DASH:
@@ -81,7 +81,7 @@ func _physics_process(dt: float) -> bool:
 		elif dash_distance < 0.0:
 			dash_distance = start.distance_to(body.position)
 	if tick == 40:
-		check(not body.dash_started and body.ground_dash_cooldown > 0.0, "cooldown blocks a second ground dash")
+		check(not body.dash_started and body.dash_rest > 0.0, "cooldown blocks a second ground dash")
 	if tick == SECOND_DASH:
 		check(body.dash_started and body.dash_grounded, "ground dash is ready again after the cooldown")
 	if tick == SLIDE_PRESS:
@@ -101,6 +101,9 @@ func _physics_process(dt: float) -> bool:
 	check(max_rise < .01, "ground dash stays flat (rise %.4f)" % max_rise)
 	check(not inverted, "the pose never inverts")
 	check(body.is_on_floor(), "the slide stays on the deck")
+	var left := body.velocity.slide(Vector3.UP).length()
+	check(body.sliding and left <= motion.dash_carry_speed and left > motion.dash_carry_speed - 1.5,
+		"the slide sheds the burst like any dash (%.2f)" % left)
 	print("Ground dash ticks=", dash_ticks, " distance=", dash_distance, " rise=", max_rise,
 		" slide=", slide_before, " inverted=", inverted)
 	print("PASS" if valid else "FAIL")

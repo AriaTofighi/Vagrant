@@ -21,9 +21,9 @@ Studio saves the three offers, their levels, your pick and your review decisions
 
 | When | Command | Coverage |
 | --- | --- | --- |
-| Iterating on gameplay | `python tools/check.py quick` | Eight jobs covering the opening, hover and dash, all four weapons, upgrade choices, a scripted clear of all three Spaces, scoring, death and reset. No network setup needed. |
+| Iterating on gameplay | `python tools/check.py quick` | Eight jobs covering the opening, dashes and slides, all four weapons, upgrade choices, a scripted clear of all three Spaces, scoring, death and reset. No network setup needed. |
 | Checking local edits | `python tools/check.py changed` | Checks affected by files edited since each job last passed. A fresh checkout or a change without a known mapping runs everything. |
-| Working on one feature | `python tools/check.py hunt hover` | Jobs matching either word. Use `pilot` for the AI training checks or `soak` for long combat tests. |
+| Working on one feature | `python tools/check.py hunt climb` | Jobs matching either word. Use `pilot` for the AI training checks or `soak` for long combat tests. |
 | Broad changes, check runner changes or release validation | `python tools/check.py` | Every check, including the pilot, long fights, individual maps and enemies, menus, audio, updater and co-op. |
 
 Set `GODOT` to the Godot 4.8 executable outside the default Windows installation. Import the project once before running checks. Set `CHECK_WORKERS` to override the number of parallel jobs. Checks leave saved settings and records alone.
@@ -42,7 +42,7 @@ Without `--fixed-fps`, Godot holds the simulation to real time. The runner uses 
 | A Space and its Agent | `space_check`, then `server_central_check`, `memory_lane_check` or `white_room_check` |
 | Levels, upgrades and evolutions | `build_check`, `gun_check`, `progression_check` |
 | Guns | `arsenal_check`, `range_check` |
-| Movement | `roll_check`, `momentum_check`, `climb_check`, `hover_check`, `course_check` |
+| Movement | `roll_check`, `momentum_check`, `climb_check`, `reward_check`, `course_check` |
 | Enemies | `catalog_check`, and one each for the larger machines |
 | Menus | `title_check`, `settings_check`, `class_menu_check`, at several window sizes |
 | Co-op | `coop_check`, `online_check` |
@@ -73,7 +73,7 @@ During a Solo run, the **Dev** page also lets you gain levels, set upgrades, cho
 | Key | Action |
 | --- | --- |
 | F1 | Offer an upgrade |
-| F2 | Refill health, hover and ammunition |
+| F2 | Refill health and ammunition |
 | F4 | Defeat the Agent you are fighting, or the closest one |
 | F10 | Clear the Space |
 

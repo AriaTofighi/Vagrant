@@ -1,6 +1,6 @@
 extends SceneTree
 
-# Headless checks for a run: air attacks, tricks, the upgrades every weapon can
+# Headless checks for a run: air attacks, moves, the upgrades every weapon can
 # take, losing and cleaning up afterwards. Levels, evolutions and
 # the class are in build_check.gd, and each gun's upgrades in gun_check.gd.
 const Practice = preload("res://practice.gd")
@@ -12,7 +12,7 @@ const Enemy = preload("res://combat/enemy.gd")
 const Target = preload("res://combat/target.gd")
 const DT := 1.0 / 120.0
 # Each test runs to completion, so a script error cannot look like a pass.
-const TESTS := ["seeds", "air_attacks", "tricks", "loadout", "falloff", "weapon_lock", "passives", "survival", "triggers", "shots", "criticals", "exploits", "dives", "removed", "chains",
+const TESTS := ["seeds", "air_attacks", "moves", "loadout", "falloff", "weapon_lock", "passives", "survival", "triggers", "shots", "criticals", "exploits", "dives", "removed", "chains",
 	"loss", "cleanup", "dash_rest"]
 
 var game: Practice
@@ -183,30 +183,33 @@ func test_air_attacks() -> void:
 			"Strider reaches a player floating at %.0f m" % height)
 	expect(not await hit_by("SKITTERER", Vector3(0, floor_y, -8), Vector3(0, 6, 4), 5.0, true), "sidestep beats a leap")
 	expect(not await hit_by("STRIDER", Vector3(0, floor_y, -8), Vector3(0, 6, 4), 5.0, true), "sidestep beats an air lunge")
-	expect(game.motion.hover_kill_bonus < 0.1, "kills refund little hover")
 	finished += 1
 
-func test_tricks() -> void:
+# Moving well keeps you alive. It does not load the gun or cut a reload short.
+func test_moves() -> void:
 	await quiet_run()
 	clear_enemies()
 	var run := game.run
 	var w := game.weapon
+	hold(Vector3(0, 0.02, 0))
+	for i in 10:
+		await step()
+	for x: float in [-1.0, 0.0, 1.0]:
+		spawn("SKITTERER", game.player.position + Vector3(x, 0, -3))
 	w._magazines[0] = 0
 	w.action = Weapon.Action.MAGAZINE
-	w.reload_duration = 1.5
-	run._trick_done("dive")
-	expect(w.ammo == 9 and not w.reloading, "first trick loads 30%% and cancels the reload (%d)" % w.ammo)
-	run._trick_done("dive")
-	expect(run.chain == 1, "repeating a trick does not extend the chain")
-	w._magazines[0] = 0
-	run._trick_done("skim")
-	expect(run.chain == 2 and w.ammo == 14, "a different trick chains for more (%d)" % w.ammo)
-	w._magazines[0] = 29
-	run._trick_done("skim")
-	expect(w.ammo == 30, "never overfills")
-	for i in 310:
-		await step()
-	expect(run.chain == 0, "the chain expires")
+	w.reload_duration = 9.0
+	var cmd := Command.new()
+	cmd.move = Vector2.UP
+	cmd.dash_pressed = true
+	var met := {}
+	for i in 24:
+		await step(cmd)
+		cmd = Command.new()
+		cmd.move = Vector2.UP
+		met.merge(run.dash._brushed)
+	run.near_miss()
+	expect(met.size() > 1 and w.ammo == 0 and w.reloading, "dashing through machines and dodging load nothing (%d met, %d rounds)" % [met.size(), w.ammo])
 	finished += 1
 
 func test_weapon_lock() -> void:
@@ -225,19 +228,6 @@ func test_weapon_lock() -> void:
 		await step()
 	expect(game.weapon.kind == Weapon.Kind.CARBINE and not game.weapon.switching, "a run keeps its weapon")
 
-	var far := spawn("WEAVER", Vector3(0, 10, -60))
-	# A burst of high damage can only refund part of the current hover.
-	game.player.mode = game.player.Mode.HOVER
-	game.player.hover_charge = .4
-	run.after_move(.5)
-	for i in 2:
-		game.reward_hits(shot_at(far, 2000.0, false))
-	var expected := .4 + game.motion.hover_drain_rate * .5 * .6
-	expect(is_equal_approx(game.player.hover_charge, expected), "hover hits share 60% of the charge spent")
-	run.after_move(.5)
-	game.player.mode = game.player.Mode.AIR
-	run.after_move(DT)
-	expect(run.claim_hover(1.0) == 0.0, "unused refunds end with the hover")
 	clear_enemies()
 	game.menu.select_mode(Pause.PracticeMode.FREE)
 	game.reset()
@@ -288,7 +278,7 @@ func test_cleanup() -> void:
 	game.reset()
 	await physics_frame
 	var base := Practice.Motion.new()
-	for field in ["run_speed", "sprint_speed", "acceleration", "brake", "hover_kill_bonus", "hover_damage_rate", "hover_move_rate", "hover_passive_rate", "hover_drain_rate", "slide_drag", "ground_dash_cooldown", "air_dash_rest"]:
+	for field in ["run_speed", "sprint_speed", "acceleration", "brake", "slide_drag", "dash_cooldown"]:
 		expect(game.motion.get(field) == base.get(field), "%s restored in Free Practice" % field)
 	expect(game.weapon.capacities == Weapon.CAPACITY and game.weapon.ammo == 30, "magazines restored")
 	expect(game.player.max_health == 100 and game.player.health == 100 and game.player.extra_dashes == 0, "player restored")
@@ -296,26 +286,38 @@ func test_cleanup() -> void:
 	expect(game.run == null and not game.screen.visible, "run released")
 	finished += 1
 
-# Air dashes rest after use, and jumping beside a machine does nothing.
+# Every dash takes the same time to come back, on the ground and in the air, and
+# a build's extra ones do not wait for each other. Jumping beside a machine does nothing.
 func test_dash_rest() -> void:
 	var p := game.player
 	await quiet_run()
 	clear_enemies()
-	hold(Vector3(0, 6, 20))
-	await step()
-	var dash := Command.new()
-	dash.move = Vector2(0, -1)
-	dash.dash_pressed = true
-	await step(dash)
-	expect(p.dash_started and not p.dash_ready, "an air dash is spent")
-	p.position.y = 0.05
-	p.velocity = Vector3.ZERO
-	for i in 60:
-		await step()
-	expect(p.is_on_floor() and not p.dash_ready, "landing does not give it straight back")
-	for i in 200:
-		await step()
-	expect(p.dash_ready, "but a rest on the ground does")
+	var wait := roundi(game.motion.dash_cooldown / DT)
+	for from: float in [0.02, 60.0]:
+		for extra in 2:
+			p.reset()
+			p.extra_dashes = extra
+			hold(Vector3(0, from, 20))
+			await step()
+			for i in 1 + extra:
+				var dash := Command.new()
+				dash.dash_pressed = true
+				await step(dash)
+				expect(p.dash_started and p.dash_grounded == (from < 1.0) and p.dashes() == extra - i, "a dash is spent from %.0f m" % from)
+			var back: Array[int] = []
+			for i in wait * (1 + extra) + 5:
+				var had := p.dashes()
+				var again := Command.new()
+				again.dash_pressed = i == 30 and extra == 0
+				await step(again)
+				expect(not p.dash_started, "and not usable while it rests")
+				if p.dashes() > had:
+					back.append(i + 1 + extra)
+			var due: Array[int] = [wait]
+			if extra:
+				due.append(wait + 1)
+			expect(back == due, "dashes return after %s ticks, not %s" % [due, back])
+	p.extra_dashes = 0
 	for kind: String in ["SKITTERER", "STRIDER", "WARDEN"]:
 		clear_enemies()
 		var machine := spawn(kind, Vector3(0, 0.02, 0))
@@ -326,7 +328,8 @@ func test_dash_rest() -> void:
 		hold(machine.position + Vector3(tall * 0.5 + 0.8, maxf(1.5, tall * 0.4), 0))
 		await step()
 		p._grace = 0.0
-		p.dash_ready = false
+		p.reset_dashes()
+		p.spend_dash(1.0)
 		var jump := Command.new()
 		jump.jump = true
 		jump.jump_held = true
@@ -426,7 +429,7 @@ func test_loadout() -> void:
 func test_passives() -> void:
 	await quiet_run()
 	var p := game.player
-	var base := game.motion.air_dash_rest
+	var base := game.motion.dash_cooldown
 	var run_speed := game.motion.run_speed
 	give("reinforced_core")
 	give("reinforced_core")
@@ -434,7 +437,7 @@ func test_passives() -> void:
 	give("expanded_memory")
 	expect(str(game.weapon.capacities) == "[39, 10, 16, 10]", "Expanded Memory enlarges every magazine %s" % [game.weapon.capacities])
 	give("fast_recovery")
-	expect(is_equal_approx(game.motion.air_dash_rest, base * 0.8), "Quickstep shortens dashes' rest")
+	expect(is_equal_approx(game.motion.dash_cooldown, base * 0.8), "Quickstep shortens dashes' rest")
 	for pace: float in [1.12, 1.22, 1.31, 1.40]:
 		give("quick_step")
 		expect(is_equal_approx(game.motion.run_speed, run_speed * pace), "Lightweight at %.2f" % pace)
@@ -537,7 +540,7 @@ func test_triggers() -> void:
 	give("tactical_reload")
 	give("clean_getaway")
 	game.weapon._magazines[0] = 0
-	p.dash_ready = true
+	p.reset_dashes()
 	var cmd := Command.new()
 	cmd.dash_pressed = true
 	await step(cmd)
@@ -546,7 +549,7 @@ func test_triggers() -> void:
 	expect(not p.dash_ready, "spent")
 	run._destroyed(target, 0)
 	expect(p.dash_ready, "Perfect Execution brings the dash back")
-	p.dash_ready = false
+	p.spend_dash(1.0)
 	run._destroyed(target, 0)
 	expect(not p.dash_ready, "once for each dash")
 	# Landings.

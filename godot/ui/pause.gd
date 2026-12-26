@@ -29,7 +29,6 @@ const HINTS := {
 	"enemy_attacks": "Turn off to practice on passive targets.",
 	"immortal": "Take no damage. Solo runs will not be saved.",
 	"unlimited": "Never reload. Solo runs will not be saved.",
-	"unlimited_hover": "Hover as long as you like. Solo runs will not be saved.",
 	"unlimited_jumps": "Press Jump repeatedly in the air without landing.",
 	"unlimited_dashes": "Dash again immediately on the ground or in the air.",
 	"unlimited_climb": "Keep moving into a wall to climb as long as you like.",
@@ -45,11 +44,8 @@ const HINTS := {
 	"speed_fov": "Widens the view as you go faster.",
 	"shake": "How hard explosions, kills and damage shake the picture. Your aim never moves.",
 	"hit_pause": "Holds an enemy’s pose for an instant when you hit it.",
-	"bank": "How far the camera leans on wall skims.",
 	"distance": "How far the camera sits behind you.",
 	"shoulder": "Moves the camera left or right of center.",
-	"toggle_hover": "Press the Hover key once to hover and again to drop. Landing also ends it.",
-	"jump_hover": "Hold Jump after a double jump to hover. The Hover key works too.",
 	"pad_speed": "How fast the right stick turns the camera.",
 	"pad_assist": "Turning with a stick slows near an enemy. It never moves your aim for you.",
 	"auto_hop": "Hold Jump to keep hopping as you land.",
@@ -65,7 +61,7 @@ const HINTS := {
 }
 const KEY_HINT := "Select a control, then press a key or mouse button. A key already in use swaps places."
 const KEY_GROUPS := {
-	"Movement": ["Forward", "Back", "Left", "Right", "Jump", "Dodge", "Slide", "Exploit", "Exploit 2", "Hover"],
+	"Movement": ["Forward", "Back", "Left", "Right", "Jump", "Dodge", "Slide", "Exploit", "Exploit 2"],
 	"Weapons": ["Fire", "Reload", "Carbine", "Shotgun", "Bow", "Blaster", "Previous", "Cycle up", "Cycle down"],
 	"General": ["Build", "Reset", "Diagnostics"],
 }
@@ -92,12 +88,12 @@ var taunts := true
 var hit_pause := true
 # Chosen on the Solo screen.
 const OPTIONS := ["unlimited_jumps", "unlimited_dashes", "unlimited_climb", "half_gravity",
-	"show_speed", "enemy_attacks", "taunts", "hit_pause", "immortal", "unlimited", "unlimited_hover", "instant_respawn", "practice_encounter",
+	"show_speed", "enemy_attacks", "taunts", "hit_pause", "immortal", "unlimited", "instant_respawn", "practice_encounter",
 	"practice_tier", "quality", "display_mode", "resolution", "frame_limit", "vsync", "render_scale", "retro_picture"]
 const AUDIO := ["Master", "Hitmarkers", "Weapons", "Impacts", "Movement", "Enemies", "Ambience", "Music"]
 const AUDIO_KEYS := ["master", "hitmarkers", "weapons", "impacts", "movement", "enemies", "ambience", "music"]
 const SETTINGS := ["distance", "shoulder",
-	"sensitivity", "invert", "fov", "speed_fov", "bank", "shake"]
+	"sensitivity", "invert", "fov", "speed_fov", "shake"]
 signal resume
 signal main_menu_requested
 signal benchmark_requested
@@ -110,7 +106,6 @@ var controls: Controls
 var immortal := false
 var practice_mode := PracticeMode.FREE
 var unlimited := false
-var unlimited_hover := false
 var unlimited_jumps := false
 var unlimited_dashes := false
 var unlimited_climb := false
@@ -321,7 +316,6 @@ func _build_game(game: VBoxContainer) -> void:
 	section(options, "Practice aids")
 	check(options, "Invulnerable", self, "immortal")
 	check(options, "Unlimited ammunition", self, "unlimited")
-	check(options, "Unlimited hover", self, "unlimited_hover")
 	free_aid_rows.append(check(options, "Unlimited jumps", self, "unlimited_jumps"))
 	free_aid_rows.append(check(options, "Unlimited dashes", self, "unlimited_dashes"))
 	free_aid_rows.append(check(options, "Unlimited wall climb", self, "unlimited_climb"))
@@ -342,16 +336,13 @@ func _build_camera(camera: VBoxContainer) -> void:
 	section(camera, "View")
 	slider(camera, "Field of view", tune, "fov", 65, 110, 1, "%d°")
 	slider(camera, "Speed effect", tune, "speed_fov", 0, 12, 1, "+%d°")
-	slider(camera, "Camera lean", tune, "bank", 0, 4, 0.5, "%.1f°")
 	slider(camera, "Camera shake", tune, "shake", 0, 1, 0.05, "%d%%", 100.0)
 	check(camera, "Hit pause", self, "hit_pause")
 	slider(camera, "Camera distance", tune, "distance", 2.5, 7, 0.1, "%.1f m")
 	slider(camera, "Shoulder offset", tune, "shoulder", -1.5, 1.5, 0.05, "%.2f m")
 
 func _build_controls(keys: VBoxContainer) -> void:
-	section(keys, "Hold or toggle")
-	check(keys, "Toggle hover", controls, "toggle_hover")
-	check(keys, "Hover with Jump", controls, "jump_hover")
+	section(keys, "Movement")
 	check(keys, "Automatic hopping", controls, "auto_hop")
 	section(keys, "Controller")
 	slider(keys, "Stick turn speed", controls, "pad_speed", 0.4, 2.0, 0.05, "%d%%", 100.0)
@@ -455,7 +446,7 @@ func _build_dev(dev: VBoxContainer) -> void:
 		["Send small machines", "group", "SEND 8", ""],
 		["Send large machines", "large", "SEND 3", ""],
 		["Send an Agent", "agent", "SEND 1", "It counts as a larger enemy, and beating it does not end the Space."],
-		["Refill health, hover and ammunition", "refill", "REFILL    F2", "Also gives back your air dash."],
+		["Refill health and ammunition", "refill", "REFILL    F2", "Also gives back your dash."],
 		["Defeat an Agent", "kill", "DEFEAT    F4", "The one you are fighting, or the closest."],
 		["Clear this Space", "clear", "CLEAR    F10", "Defeats every Agent, then moves on through the usual choices."],
 	]:

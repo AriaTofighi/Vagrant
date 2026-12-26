@@ -1,8 +1,8 @@
 extends RefCounted
 
 # Version 3, for runs through the Spaces. The weapon byte also holds a choice in its high bits.
-# New actions go at the end, where older recordings have a clear bit. The two
-# empty ones were the grapple.
+# New actions go at the end, where older recordings have a clear bit. The empty
+# ones were the grapple and hover.
 # Little endian, 120 Hz. Header (24 bytes), then one record
 # per tick (19 bytes) interleaved with a state fingerprint every second.
 const Command = preload("res://player/command.gd")
@@ -10,7 +10,7 @@ const MAGIC := "VGR3"
 const HEADER := 24
 const ACTIONS := [
 	"jump", "jump_held", "dash_pressed", "slide_pressed", "slide_held",
-	"", "", "hover", "hover_pressed", "fire", "fire_pressed",
+	"", "", "", "", "fire", "fire_pressed",
 	"reload_pressed", "sprint", "exploit",
 ]
 # The evolution screen has a slot on each key, and one more to keep the points.

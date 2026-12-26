@@ -25,13 +25,10 @@ var _probe := SphereShape3D.new()
 var _pivot := Vector3.ZERO
 var _shoulder := 0.0
 var _shoulder_room := 1.0
-var _roll := 0.0
 # Impacts roll and widen the image only. The centre of the screen never moves.
 var _shake := 0.0
 var _shake_time := 0.0
 var _shake_roll := 0.0
-var _skim_time := 0.0
-var _skim_side := 0.0
 var _speed_blend := 0.0
 var aim := Basis.IDENTITY
 
@@ -48,11 +45,8 @@ func reset(at: Vector3) -> void:
 	_pending_rise = 0.0
 	_burst_shots = 0
 	_since_shot = 0.0
-	_roll = 0.0
 	_shake = 0.0
 	_shake_roll = 0.0
-	_skim_time = 0.0
-	_skim_side = 0.0
 	_speed_blend = 0.0
 	_distance = 5.0
 	_shoulder_room = 1.0
@@ -117,7 +111,7 @@ func _recover_recoil(dt: float) -> void:
 func place() -> void:
 	# Roll only the image. Keep the shoulder, wall probe and aim ray stable.
 	aim = Basis.from_euler(Vector3(minf(pitch + recoil, 1.42), yaw, 0))
-	basis = aim * Basis(Vector3.BACK, _roll + _shake_roll)
+	basis = aim * Basis(Vector3.BACK, _shake_roll)
 	position = _pivot + camera_arm(_shoulder, _distance)
 
 func camera_arm(shoulder: float, distance: float) -> Vector3:
@@ -131,16 +125,6 @@ func follow(body: Walker, tune: Setup, dt: float) -> void:
 	var velocity := body.velocity
 	_recover_recoil(dt)
 	_settle_shake(tune, dt)
-	var turn := 0.0
-	if body.skim_gain > 0.0:
-		_skim_side = body.push_normal.dot(aim.x)
-		_skim_time = .24
-	var bank_rate := 8.0
-	if _skim_time > 0.0:
-		turn = _skim_side * smoothstep(0.0, .18, _skim_time)
-		_skim_time = maxf(0.0, _skim_time - dt)
-		bank_rate = 26.0
-	_roll = lerpf(_roll, -turn * deg_to_rad(tune.bank), 1.0 - exp(-dt * bank_rate))
 	_speed_blend = lerpf(_speed_blend, smoothstep(13.0, 40.0, velocity.length()), 1.0 - exp(-dt * 7.0))
 	update_fov(tune)
 	fit_posture(body, tune, dt)

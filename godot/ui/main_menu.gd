@@ -248,7 +248,7 @@ func configure_solo(settings: Pause) -> void:
 	# Share the native-size dropdown, popup and focus styles with Settings.
 	_solo.theme = settings.theme
 	_solo_limit = settings.solo_limit(tier_limit)
-	_aided = settings.immortal or settings.unlimited or settings.unlimited_hover
+	_aided = settings.immortal or settings.unlimited
 	_lock_choices()
 	difficulty.select(mini(settings.practice_tier, _solo_limit))
 	_note()

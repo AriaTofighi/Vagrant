@@ -26,7 +26,7 @@ python tools/train_imitation.py
 python tools/train_imitation.py --watch
 ```
 
-The trainer skips frames and choices while invulnerability, unlimited ammunition or unlimited hover is active. If you turn an aid off, training can use the rest of the run. A chosen seed or a developer change to the fight or build excludes the entire attempt. Use `--include-assisted` only to bypass these filters. Use `--folder PATH` for a collection elsewhere. The trainer ignores partial files and skips abandoned attempts, incompatible versions and malformed recordings. If no run qualifies, it leaves the current model in place.
+The trainer skips frames and choices while invulnerability or unlimited ammunition is active. If you turn an aid off, training can use the rest of the run. A chosen seed or a developer change to the fight or build excludes the entire attempt. Use `--include-assisted` only to bypass these filters. Use `--folder PATH` for a collection elsewhere. The trainer ignores partial files and skips abandoned attempts, incompatible versions and malformed recordings. If no run qualifies, it leaves the current model in place.
 
 Older recordings only have a combined assistance flag. The trainer skips flagged attempts unless you have reviewed them. The local file `build/imitation/reviewed.json` maps each reviewed JSONL file's lowercase SHA-256 digest to its first allowed physics tick. Use zero for a whole recording or the first tick after an assisted opening. Keep this file for future training passes. The original recordings stay unchanged.
 

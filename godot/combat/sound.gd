@@ -299,15 +299,14 @@ func blend(id: String, amount: float, dt: float) -> void:
 	if not bed.playing:
 		bed.play()
 
-func motion(speed: float, diving: bool, sliding: bool, dt: float, hover_thrust := 0.0) -> void:
+func motion(speed: float, diving: bool, sliding: bool, dt: float) -> void:
 	blend("slide", smoothstep(1, 29, speed) if sliding else 0.0, dt)
 	var wind := smoothstep(12, 47, speed)
 	if diving:
 		# Start the rush even on a short drop, then build as the suit accelerates.
 		wind = 0.32 + 0.82 * smoothstep(0, 47, speed)
 	blend("wind", wind, dt)
-	# Keep the wind on a coast. Raise the air hiss with actual suit thrust.
-	blend("air", 0.45 * smoothstep(27, 56, speed) + 0.85 * hover_thrust, dt)
+	blend("air", 0.45 * smoothstep(27, 56, speed), dt)
 	_speed = speed
 	_flyby_delay -= dt
 	_combat -= dt
