@@ -341,8 +341,10 @@ func slide_velocity(flat: Vector3, wish: Vector3, motion: Motion, dt: float) -> 
 		return flat.move_toward(wish * LOW_SPEED, motion.slide_steering * dt)
 	# Bank across the current path without adding speed. Pull back to brake.
 	var heading := flat / speed
-	var turn := wish.slide(heading) * motion.slide_steering * dt
-	var brake := maxf(0.0, -wish.dot(heading)) * motion.slide_steering * dt
+	# Scale with speed so a fast slide turns as sharply as a slow one.
+	var grip := maxf(motion.slide_steering, speed * deg_to_rad(motion.slide_turn_degrees))
+	var turn := wish.slide(heading) * grip * dt
+	var brake := maxf(0.0, -wish.dot(heading)) * motion.slide_brake * dt
 	return (flat + turn).limit_length(maxf(0.0, speed - brake))
 
 func _turn_heading(heading: Vector3, wish: Vector3, max_angle: float) -> Vector3:

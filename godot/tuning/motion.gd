@@ -11,7 +11,11 @@ extends Resource
 @export var slide_boost_min_speed := 10.0
 @export var slide_boost_cooldown := 3.0
 @export var downhill_gain := 1.85
-@export var slide_steering := 13.0
+@export var slide_steering := 18.0
+# Degrees a second a slide can turn, however fast it is.
+@export var slide_turn_degrees := 130.0
+# Pulling back against a slide.
+@export var slide_brake := 13.0
 @export var dive_acceleration := 48.0
 @export var dive_transfer := 0.15
 @export var dive_bonus_limit := 6.0

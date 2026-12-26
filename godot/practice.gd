@@ -206,7 +206,7 @@ func _ready() -> void:
 		reset_requested = true)
 	screen.leave.connect(show_home)
 	overlay.add_child(menu)
-	menu.build(tune, motion, controls, load_saved_settings)
+	menu.build(tune, controls, load_saved_settings)
 	menu.resume.connect(close_settings)
 	menu.dev_requested.connect(use_dev_tool)
 	menu.main_menu_requested.connect(close_settings.bind(true))

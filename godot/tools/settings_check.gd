@@ -159,8 +159,8 @@ func values() -> void:
 	var sliders := menu.find_children("*", "HSlider", true, false)
 	var toggles := menu.find_children("*", "CheckButton", true, false)
 	var switches := 21 if Pause.developer_tools() else 19
-	expect(sliders.size() == 18 and toggles.size() == switches, "every setting has a row (%d sliders, %d switches)" % [sliders.size(), toggles.size()])
-	var before := [menu.tune.fov, menu.tune.sensitivity, menu.master, menu.render_scale, menu.motion.steering, menu.vsync, menu.controls.auto_hop, menu.tune.invert]
+	expect(sliders.size() == 17 and toggles.size() == switches, "every setting has a row (%d sliders, %d switches)" % [sliders.size(), toggles.size()])
+	var before := [menu.tune.fov, menu.tune.sensitivity, menu.master, menu.render_scale, menu.vsync, menu.controls.auto_hop, menu.tune.invert]
 	for track: HSlider in sliders:
 		expect(not track.scrollable, "the wheel cannot change a slider")
 		track.value = track.min_value
@@ -170,7 +170,7 @@ func values() -> void:
 	expect(AudioServer.is_bus_mute(AudioServer.get_bus_index("Master")), "volume is heard while dragging")
 	for tab in menu.tabs.get_tab_count():
 		menu.restore_defaults(tab)
-	var after := [menu.tune.fov, menu.tune.sensitivity, menu.master, menu.render_scale, menu.motion.steering, menu.vsync, menu.controls.auto_hop, menu.tune.invert]
+	var after := [menu.tune.fov, menu.tune.sensitivity, menu.master, menu.render_scale, menu.vsync, menu.controls.auto_hop, menu.tune.invert]
 	expect(str(before) == str(after), "defaults come back: %s %s" % [before, after])
 
 func hover_key() -> void:

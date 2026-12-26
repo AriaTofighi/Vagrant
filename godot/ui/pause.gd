@@ -1,7 +1,6 @@
 extends ColorRect
 
 const Controls = preload("res://player/controls.gd")
-const Motion = preload("res://tuning/motion.gd")
 const Setup = preload("res://tuning/setup.gd")
 const Squads = preload("res://combat/squads.gd")
 const Build = preload("res://run/build.gd")
@@ -26,7 +25,6 @@ const TRACK := Color("3a4b53")
 const HINTS := {
 	"record_for_ai": "Saves every Solo run on this computer to train the AI pilot. Off again when you quit.",
 	"practice_mode": "Changing modes restarts the course when you resume.",
-	"steering": "How sharply you can turn in the air. Higher turns faster.",
 	"show_speed": "Shows current and peak horizontal speed above your weapon.",
 	"enemy_attacks": "Turn off to practice on passive targets.",
 	"immortal": "Take no damage. Solo runs will not be saved.",
@@ -109,7 +107,6 @@ signal dev_requested(action: String, id: String, change: int)
 
 var tune: Setup
 var controls: Controls
-var motion: Motion
 var immortal := false
 var practice_mode := PracticeMode.FREE
 var unlimited := false
@@ -202,9 +199,8 @@ var _fallback := {}
 var _restores := {}
 var _page_index := 0
 
-func build(settings: Setup, movement_settings: Motion, keys: Controls, load_saved := true) -> void:
+func build(settings: Setup, keys: Controls, load_saved := true) -> void:
 	tune = settings
-	motion = movement_settings
 	controls = keys
 	_saves = load_saved
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -220,13 +216,9 @@ func build(settings: Setup, movement_settings: Motion, keys: Controls, load_save
 		remember(self, bus.to_lower())
 	for key: String in Controls.OPTIONS:
 		remember(controls, key)
-	remember(motion, "steering")
 	if load_saved:
 		config.load(PATH)
 	controls.restore_bindings(config)
-	# Older builds always wrote this down, so their default of 26 was not a choice.
-	var steering: float = config.get_value("motion", "steering", config.get_value("motion0", "steering", motion.steering))
-	motion.steering = config.get_value("motion", "air_steering", motion.steering if is_equal_approx(steering, 26.0) else steering)
 	for key: String in SETTINGS:
 		restore(tune, "setup", key)
 	for key: String in OPTIONS:
@@ -306,7 +298,6 @@ func _build_game(game: VBoxContainer) -> void:
 	mode_choice = choice(game, "Game mode", MODE_NAMES, practice_mode, "practice_mode")
 	mode_choice.item_selected.connect(select_mode)
 	check(game, "Speed display", self, "show_speed")
-	slider(game, "Air steering", motion, "steering", 10, 65, 1, "%d m/s²")
 	game.add_child(options)
 	section(options, "Fight")
 	var tiers: Array[String] = []
@@ -614,7 +605,6 @@ func save() -> void:
 	if not _saves:
 		return
 	controls.save_bindings(config)
-	config.set_value("motion", "air_steering", motion.steering)
 	config.set_value("options", "practice_mode", SAVED_MODE_IDS[practice_mode])
 	if developer_tools():
 		config.set_value("dev", "all_solo_tiers", all_solo_tiers)
