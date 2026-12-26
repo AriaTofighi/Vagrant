@@ -26,7 +26,7 @@ const Build = preload("res://run/build.gd")
 const Afterimage = preload("res://art/afterimage.gd")
 
 # Raise this whenever a message changes. Both sides have to match.
-const VERSION := 12
+const VERSION := 13
 const PORT := 27641
 const FRAME_STEPS := 6
 const STATE_STEPS := 4
@@ -410,6 +410,7 @@ func _process(dt: float) -> void:
 		model.draw = move_toward(model.draw, 1.0, dt / Weapon.BOW_DRAW) if body.drawing else 0.0
 		model.loaded = body.drawing or body.firing <= 0.0
 		model.pose(body, body.yaw, body.aim, dt, body.firing > 0.0)
+		body.posed()
 		_lay_down(model, body.down())
 		if _image_pool.has(id):
 			for ghost: Afterimage in _image_pool[id]:

@@ -20,7 +20,7 @@ const CALM := Color("8fb4e8")
 const MUTED := Color("bdc3cc")
 const QUIET := Color("8794a8")
 const PORTRAITS := "res://art/portraits/%s.png"
-const CARD := Vector2(346, 512)
+const CARD := Vector2(346, 518)
 const CONTRACT := Vector2(400, 520)
 const BRANCH := Vector2(326, 562)
 # What a contract calls the upgrades it pays with.

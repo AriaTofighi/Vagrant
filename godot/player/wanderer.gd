@@ -6,11 +6,12 @@ const Finishes = preload("res://art/finishes.gd")
 const Suit = preload("res://art/wanderer.glb")
 const RunPose = preload("res://player/run_pose.gd")
 const DashPose = preload("res://player/dash_pose.gd")
+const FlipPose = preload("res://player/flip_pose.gd")
 const DivePose = preload("res://player/dive_pose.gd")
 const SlidePose = preload("res://player/slide_pose.gd")
 const WallPose = preload("res://player/wall_pose.gd")
 const MuzzleFlash = preload("res://art/muzzle_flash.gd")
-const Boosters = preload("res://art/boosters.gd")
+const SpeedLines = preload("res://art/speed_lines.gd")
 const ReloadPose = preload("res://player/reload_pose.gd")
 const Weapon = preload("res://combat/weapon.gd")
 const Bow = preload("res://art/bow.gd")
@@ -161,7 +162,7 @@ var _rests: Dictionary[Node3D, Basis] = {}
 var stride := 0.0
 var remote := false
 var flash := MuzzleFlash.new()
-var boosters := Boosters.new()
+var speed_lines := SpeedLines.new()
 var _shot_age := 1.0
 var _stock_kick := 0.0
 var _muzzle_rise := 0.0
@@ -184,6 +185,7 @@ var _stride_direction := Vector3.ZERO
 var _stride_length := 0.0
 var _last_pace := 0.0
 var _dash := DashPose.new()
+var _flip := FlipPose.new()
 var _takeoff_velocity := Vector3.ZERO
 var _land := 0.0
 var _landing_depth := 0.0
@@ -223,7 +225,7 @@ func _ready() -> void:
 		_rests[driver] = driver.basis.orthonormalized()
 	spine = joint("Spine")
 	torso = joint("Torso")
-	torso.add_child(boosters)
+	add_child(speed_lines)
 	helmet = joint("Helmet")
 	belt = joint("Belt")
 	rig.add_child(gun)
@@ -257,7 +259,7 @@ func _ready() -> void:
 	gun.add_child(flash)
 	flash.position = _handling[held].muzzle
 	for part: GeometryInstance3D in find_children("*", "GeometryInstance3D", true, false):
-		if flash.is_ancestor_of(part) or part == flash or boosters.is_ancestor_of(part) or part == boosters:
+		if flash.is_ancestor_of(part) or part == flash or part == speed_lines:
 			continue
 		_fade_parts.append(part)
 
@@ -305,7 +307,8 @@ func fade_near_camera(distance: float) -> void:
 	_camera_fade = fade
 	var show_body := fade < 1.0
 	for part in _fade_parts:
-		part.visible = show_body
+		# Only the gun in hand comes back.
+		part.visible = show_body and (part not in guns or part == guns[held])
 		part.transparency = fade
 
 # Godot builds the see-through shaders the first time the suit is drawn faded,
@@ -460,6 +463,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, title_i
 	advance_recoil(dt)
 	flash.advance(dt)
 	position = body.position
+	var view_turn := angle_difference(rotation.y, yaw)
 	rotation.y = yaw
 	var local_velocity := basis.inverse() * body.velocity
 	# Use the displacement after collisions and floor snapping for grounded steps.
@@ -493,8 +497,14 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, title_i
 		_last_velocity = body.velocity
 		_time = 0.0
 	_time += dt
-	boosters.update_jets(smoothstep(0.0, 0.17, body.dash_time), _time)
 	_dash.advance(body, basis, firing, dt)
+	_flip.advance(body, basis, aim, firing or _aim_hold > 0.0, dt)
+	# A jump out of a dash takes the legs over from it.
+	_dash.weight *= 1.0 - _flip.weight
+	var flip := _flip.weight
+	if dt == 0.0:
+		speed_lines.clear()
+	speed_lines.advance(body.chest() + Vector3.DOWN * 0.25, body.dash_started or body.dash_time > 0.0, dt)
 	var dash := _dash.weight
 	var air := dash
 	var turn := _dash.air_pose.y * air
@@ -547,7 +557,12 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, title_i
 	var wall_carry := brace * (1.0 - busy)
 	var gait := _run * (1.0 - _hang) * (1.0 - dash) * (1.0 - slide)
 	var free_run := gait
-	_running.advance(_stride_direction, gait, aiming, dt)
+	var clear := (1.0 - dash) * (1.0 - dive) * (1.0 - slide) * (1.0 - _mantle)
+	if body.is_on_floor() or dt <= 0.0:
+		_running.advance(_stride_direction, gait, aiming, dt, clear)
+	else:
+		_running.glide(_stride_direction, travel.length(), aiming, view_turn, _flip.active, clear, dt)
+	_flip.face(_running.chest)
 	var legs_yaw := _running.legs
 	var chest_yaw := _running.chest
 	legs_yaw = lerp_angle(legs_yaw, wall_turn + 1.44 * _wall.away, brace)
@@ -587,6 +602,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, title_i
 				# Wait for the other boot to take the load before stepping back in.
 				var minimum := 0.9 if _prints[1 - i].planted else 0.88
 				height = minf(height, maxf(minimum, ceiling))
+	height = lerpf(height, _flip.height, flip)
 	height = lerpf(height, _dive.height, dive)
 	height = lerpf(height, _slide.height, slide)
 	var dash_height := _dash.air_pose.x
@@ -626,6 +642,8 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, title_i
 	lean = lerpf(lean, dash_lean, dash)
 	lean = lerpf(lean, -.22 - .11 * _wall.compression, wall_carry)
 	lean -= (0.25 + 0.38 * _press - 0.34 * _step_over) * _mantle
+	# Sit up behind the gun while it is on target.
+	lean = lerpf(lean, _flip.curl * (1.0 - 0.45 * raised_weight), flip)
 	spine.position = belt.position
 	# Let the hips load the planted leg before the chest rolls back across it.
 	var rock := cos(stride - 0.44) * shoulder_weight
@@ -649,6 +667,7 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, title_i
 	var mount := shoulder_aim * (1.0 - maxf(dash, maxf(loading.weight, _spin_weight)))
 	chest_turn += (.34 + .16 * draw if held == Weapon.Kind.BOW else -.40) * mount
 	bank = lerpf(bank, _slide.bank * (1.0 - .55 * raised_weight), slide)
+	bank = lerpf(bank, _flip.bank, flip)
 	torso.rotation = Vector3(lean, chest_turn + twist,
 		lerpf(bank, 0.0, dash) - turn * lean * 0.57)
 	torso.rotation.z += 0.16 * _brace + _dive.bank * dive * (1.0 - raised_weight)
@@ -657,10 +676,13 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, title_i
 	var nod := clampf(aim.get_euler().x * 0.55 + lean * 0.22, -0.63, 0.65)
 	nod -= .23 * dive * (1.0 - raised_weight) * (1.0 - _dive.brace)
 	nod -= .16 * slide * (1.0 - raised_weight)
+	nod *= 1.0 - 0.6 * flip
 	var look := _running.look_yaw(chest_turn, dt)
 	look = lerp_angle(look, wall_turn - .54 * _wall.away, wall_carry)
 	helmet.rotation = Vector3(nod,
 		look + 0.035 * breath + turn * 0.13, torso.rotation.z * (0.65 - 0.36 * free_run))
+	if _flip.active:
+		helmet.basis = _flip.look(helmet.basis)
 	var lowered := (1.0 - raised_weight) * 0.09
 	lowered += (0.17 + 0.025 * _sprint + 0.085 * cos(stride - 0.25)) * carry_weight
 	var weapon_frame := aim.rotated(aim.x, _muzzle_rise - lowered + lever.rotation.x * .09)
@@ -678,8 +700,10 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, title_i
 	var chest := body.chest()
 	if body.low and not firing:
 		chest.y += .60 * (1.0 - slide)
-	gun.global_transform = Transform3D(weapon_frame, chest + basis.x * (0.212 - 0.24 * bank) +
-		aim.z * (0.05 + setback) + Vector3.UP * bob)
+	var reach := basis.x * (0.212 - 0.24 * bank) + aim.z * (0.05 + setback)
+	if not aiming:
+		reach = reach.rotated(Vector3.UP, chest_yaw * _hang)
+	gun.global_transform = Transform3D(weapon_frame, chest + reach + Vector3.UP * bob)
 	for i in range(2):
 		pose_leg(i, step_direction, gait, stride_scale, body.is_on_floor(), dt)
 		var side := -1.0 if i == 0 else 1.0
@@ -740,10 +764,33 @@ func pose(body: Walker, yaw: float, aim: Basis, dt: float, firing: bool, title_i
 	if _spin_weight > 0.0:
 		var palm := shoulder_position(1) + Vector3(.19, -.18 + .05 * sin(_spin_angle), -.32)
 		gun.transform = twirl(gun.transform, palm)
+	if flip > 0.0:
+		var high := torso.transform * _flip.carry(held, grip(1))
+		gun.transform = gun.transform.interpolate_with(high, flip * (1.0 - maxf(raised_weight, maxf(_spin_weight, loading.weight))))
+	var somersault := _flip.frame(belt.position)
+	if _flip.active and raised_weight > 0.0:
+		# Hold the barrel on the sight line while the body comes round behind it.
+		var aimed := somersault.basis.inverse() * _flip.sights()
+		gun.basis = Basis.IDENTITY.slerp(aimed.orthonormalized(), raised_weight) * gun.basis
 	for i in range(2):
 		pose_arm(i, free_run, carry_weight)
+	if _flip.active:
+		turn_over(somersault, body.is_on_floor())
 	apply_pose()
 	_last_velocity = body.velocity
+
+# Everything above is posed upright. Turn the whole figure and its gun together.
+func turn_over(swing: Transform3D, grounded: bool) -> void:
+	if grounded:
+		# A flip cut short by a landing opens out above the floor, not through it.
+		var lowest := (swing * helmet.transform * Vector3(0, .2, 0)).y
+		for i in 2:
+			var foot := swing * boots[i].transform
+			lowest = minf(lowest, minf((foot * HEEL).y, (foot * BALL).y))
+		swing.origin.y -= minf(0.0, lowest)
+	for part in joints:
+		part.transform = swing * part.transform
+	gun.transform = swing * gun.transform
 
 # Solve a two-link limb with fixed segment lengths and a preferred bend direction.
 func limb(upper: Node3D, lower: Node3D, start: Vector3, end: Vector3,
@@ -945,7 +992,7 @@ func pose_leg(i: int, travel: Vector3, gait: float, stride_scale: float, grounde
 	air.y += (0.14 - side * 0.07) * _jump
 	air.z += 0.15 * _jump
 	var pole := heading * Vector3(side * 0.12 + travel.x * gait * 0.52, 0, -1)
-	foot = foot.lerp(air, _hang)
+	foot = foot.lerp(heading * air, _hang)
 	pitch += -0.38 * _hang
 	if _push_time > 0.0:
 		var elapsed := 0.18 - _push_time
@@ -962,6 +1009,14 @@ func pose_leg(i: int, travel: Vector3, gait: float, stride_scale: float, grounde
 		var knee_drive := lead * extend * smoothstep(0.0, 0.10, _push_time)
 		foot += heading * Vector3(0.0, 0.075, -0.18) * knee_drive
 		pitch = lerpf(pitch, -0.78, extend * support_weight * hold)
+	if _flip.weight > 0.0:
+		var key_step := _flip.step(side)
+		var reach_out := heading * Vector3(side * .035, key_step.y, -key_step.x)
+		foot = foot.lerp(hip + reach_out.limit_length(LEG_REACH), _flip.weight)
+		# Open the knees around the elbows.
+		pole = pole.lerp(heading * Vector3(side * .30, .85, -1), _flip.weight)
+		pitch = lerpf(pitch, key_step.z, _flip.weight)
+		toe_pose.basis = toe_pose.basis.slerp(Basis.IDENTITY, _flip.weight)
 	if _dive.weight > 0.0:
 		var tuck := _dive.step(side)
 		var ankle_offset := Vector3(side * .09, tuck.x, tuck.y).rotated(Vector3.UP, _dive.twist)

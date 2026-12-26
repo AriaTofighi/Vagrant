@@ -1245,8 +1245,6 @@ func present_movement(cmd: Command, dt: float) -> void:
 		fx.audio.play("land", -22 + force * 12, &"Movement", 1.12 - force * .32)
 	if player.dash_started:
 		fx.audio.play("boost", -15.0, &"Movement", 1.0 + 0.16 * player.dash_climb)
-		var exhaust := (-player.dash_direction + Vector3.DOWN * (0.65 * player.dash_climb)).normalized()
-		fx.burst(player.chest(), exhaust, Color("70edf6"), 12)
 	elif player.jump_number == Walker.Jump.WALL:
 		fx.audio.play("walljump", -15, &"Movement")
 	elif player.jump_number != Walker.Jump.NONE:

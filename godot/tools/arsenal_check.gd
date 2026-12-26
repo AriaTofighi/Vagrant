@@ -115,6 +115,11 @@ func test_selection() -> void:
 		await physics_frame
 		expect(gun.kind == slot - 1 and game.model.held == slot - 1, "slot %d selects %s" % [slot, Weapon.NAMES[slot - 1]])
 		expect(game.model.guns[slot - 1].visible and game.model.guns.filter(func(item: Node3D) -> bool: return item.visible).size() == 1, "one gun in hand")
+		# The camera passes close by when a run starts, and the body fades out and back.
+		for distance: float in [1.5, 1.0, 5.0]:
+			game.model.fade_near_camera(distance)
+			var shown := game.model.guns.filter(func(item: Node3D) -> bool: return item.visible)
+			expect(shown.is_empty() if distance == 1.0 and slot != 3 else shown == [game.model.guns[slot - 1]], "still one gun after a camera pass at %.1f m" % distance)
 	var seen: Array[int] = []
 	for i in 4:
 		var cmd := Command.new()

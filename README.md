@@ -38,7 +38,7 @@ A Space is three waves and then one Agent. A run is three Spaces: Server Central
 
 - **Use your Exploit.** Press E or the right mouse button. Glitch's is the EMP, a pulse around you that damages, slows and marks enemies. The ring around its icon shows when it is ready.
 - **Dash through machines.** Glitch passes through machines and bolts while dashing. Hazards on the ground still hurt.
-- **Climb walls.** Push into a wall in the air to run up it for a moment, and over the top if you reach it. You get one climb until you land, or jump to another wall.
+- **Climb walls.** Push into a wall in the air to run up it for a moment, and over the top if you reach it. Dash into the wall and the climb starts on contact. You get one climb until you land, or jump to another wall.
 - **Jump off walls.** Press jump in the air beside a wall. It launches you and restores your double jump and climb. The same wall works once until you land or jump off another. Machines cannot be kicked.
 - **A dash comes back in one second.** It is the same dash on the ground and in the air. Landing and wall jumps make no difference. If you have a second dash, each one recharges on its own. The gold arrow beside your health shows when it is ready.
 - **Machines leave gold scrap.** The glowing shards fly to you automatically. Each restores 1 HP. A Skitterer drops 1, a Weaver drops 3, larger machines drop 6 and Agents drop 18. Below 40% health, a kill within 10 m gives 2 extra shards. The white number beside your health shows how much you recovered.
@@ -154,7 +154,7 @@ In combat, the upper-right radar turns with the camera. The inner ring marks 30 
 | Move | WASD. Sprint forward automatically. |
 | Fire | Left click |
 | Exploit | Press E or the right mouse button. |
-| Jump, climb and mantle | Press Space to jump. Press it again in the air to double jump. Landing or jumping off a wall restores your air jump. At maximum Low Gravity, you can jump twice in the air. Push into a wall in the air to climb it and mantle. |
+| Jump, climb and mantle | Press Space to jump. Press it again in the air to double jump, which also pushes you towards the direction you hold. Landing or jumping off a wall restores your air jump. At maximum Low Gravity, you can jump twice in the air. Push into a wall in the air to climb it and mantle. |
 | Dash | Press Shift on the ground or in the air for the same 0.17-second burst. Either way it comes back in one second. A ground dash stays flat on the deck. |
 | Slide and dive | Hold Ctrl to slide. Press Ctrl in the air to dive. Keep it down through landing to slide. A dive gains speed after a 3.4 m drop or an air dash. |
 | Change weapons | In Free Practice, Q or mouse wheel to swap. Press 1 for the carbine, 2 for the shotgun, 3 for the Bow or 4 for the Blaster. |

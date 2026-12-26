@@ -42,7 +42,7 @@ Without `--fixed-fps`, Godot holds the simulation to real time. The runner uses 
 | A Space and its Agent | `space_check`, then `server_central_check`, `memory_lane_check` or `white_room_check` |
 | Levels, upgrades and evolutions | `build_check`, `gun_check`, `progression_check` |
 | Guns | `arsenal_check`, `range_check` |
-| Movement | `roll_check`, `momentum_check`, `climb_check`, `reward_check`, `course_check` |
+| Movement | `flip_check`, `roll_check`, `momentum_check`, `climb_check`, `reward_check`, `course_check` |
 | Enemies | `catalog_check`, and one each for the larger machines |
 | Menus | `title_check`, `settings_check`, `class_menu_check`, at several window sizes |
 | Co-op | `coop_check`, `online_check` |

@@ -36,6 +36,8 @@ var phasing := 0.0
 var spotted := 0.0
 var sprinting := false
 var dash_started := false
+# The direction the player is holding, or zero.
+var wished := Vector3.ZERO
 # One dash, on the ground or in the air, and any that a run build adds.
 var extra_dashes := 0:
 	set(value):
@@ -386,6 +388,21 @@ func _dash_carry(flat: Vector3, direction: Vector3, motion: Motion) -> float:
 	var fraction := lerpf(motion.dash_side_carry, 1.0, maxf(0.0, alignment))
 	return flat.length() * fraction * smoothstep(-1.0, 0.0, alignment)
 
+# Kick off the air towards the direction held. It turns the speed already there
+# and brings a slow jump up to a run, but never makes a fast one faster.
+func _air_jump_push(flat: Vector3, direction: Vector3, motion: Motion) -> Vector3:
+	var alignment := clampf(flat.normalized().dot(direction), -1.0, 1.0)
+	# Burst that a dash has yet to shed must not turn into speed to keep.
+	var straight := smoothstep(0.9, 1.0, alignment)
+	var unshed := _dash_excess * _shed_left / motion.dash_duration * (1.0 - straight)
+	var over := maxf(0.0, flat.dot(dash_direction) - maxf(motion.sprint_speed, motion.dash_carry_speed))
+	flat -= dash_direction * minf(unshed, over)
+	_dash_excess *= straight
+	var carried := _dash_carry(flat, direction, motion)
+	var pushed := flat.lerp(direction * maxf(carried, motion.run_speed), motion.air_jump_turn)
+	# A turn costs no more speed than a dash would. Pulling back spends it.
+	return pushed.normalized() * maxf(pushed.length(), carried)
+
 func _dash_climb_factor(direction: Vector3, cmd: Command) -> float:
 	if diving:
 		return 0.0
@@ -450,6 +467,15 @@ func wall_jump(normal: Vector3, motion: Motion) -> void:
 func can_climb(face: Vector3, wish: Vector3, motion: Motion) -> bool:
 	return ((unlimited_climb or climb_left > 0.0) and wish.dot(face) < -0.5 and velocity.y <= motion.climb_speed
 		and not low and not diving and dash_time <= 0.0)
+
+# A dash ends against a wall that the player is pushing into, so the climb starts
+# on the next step instead of waiting out the burst.
+func _dash_meets_wall(wish: Vector3) -> bool:
+	if dash_time <= 0.0 or mantling or low or diving or is_on_floor() or not is_on_wall():
+		return false
+	var normal := get_wall_normal()
+	return ((unlimited_climb or climb_left > 0.0) and usable_wall(normal)
+		and wish.dot(normal.slide(Vector3.UP).normalized()) < -0.5)
 
 func update_wall_contact(motion: Motion, dt: float) -> void:
 	if is_on_floor() or low or mantling or motion.wall_push <= 0.0:
@@ -570,6 +596,7 @@ func step(cmd: Command, motion: Motion, dt: float) -> void:
 	if not cmd.jump_held or cmd.jump:
 		_mantle_hold = false
 	var wish := cmd.wish()
+	wished = wish
 	var wall := Vector3.ZERO
 	if not grounded and not mantling and not low and _grace <= 0.0 and _jump_buffer > 0.0:
 		wall = jump_wall_normal()
@@ -650,6 +677,8 @@ func step(cmd: Command, motion: Motion, dt: float) -> void:
 		else:
 			flat = ground_velocity(flat, wish, speed, motion, dt)
 	elif not dash_started and jump_number != Jump.WALL:
+		if jump_number == Jump.AIR and motion.air_jump <= 0.0 and not wish.is_zero_approx():
+			flat = _air_jump_push(flat, wish.normalized(), motion)
 		var incoming_speed := flat.length()
 		flat = steer(flat, wish, motion.steering, speed, dt)
 		if hop_count > 1:
@@ -732,6 +761,12 @@ func step(cmd: Command, motion: Motion, dt: float) -> void:
 	elif not is_on_floor() and is_on_wall() and usable_wall(get_wall_normal()):
 		_wall_normal = get_wall_normal()
 		_wall_grace = motion.grace
+	if _dash_meets_wall(wish):
+		dash_time = 0.0
+		_shed_left = 0.0
+		dash_climb = 0.0
+		if mode == Mode.DASH:
+			mode = Mode.AIR
 	update_wall_contact(motion, dt)
 	if not grounded and is_on_floor():
 		var slide_on_landing := diving and cmd.slide_held

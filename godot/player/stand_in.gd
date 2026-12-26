@@ -9,6 +9,8 @@ signal pushed(peer: int, kind: String, value: Variant)
 
 const CATCH_UP := 0.05
 const LOST := 5.0
+const HEADINGS := 16
+const HEADING_BIT := 6
 
 var peer := 0
 var slot := 0
@@ -39,6 +41,10 @@ func down() -> bool:
 # Everything the others need, once every few steps.
 static func describe(body: Walker, view: Basis, facing: float, gun: int, shooting: bool, marks: Array, saved: float) -> Array:
 	var bits := int(body.low) | int(body.sprinting) << 1 | int(body.dash_grounded) << 2 | int(shooting) << 3 | int(marks[0]) << 4 | int(body.phasing > 0.0) << 5
+	# The direction held, as one of sixteen, decides which way a double jump flips.
+	if not body.wished.is_zero_approx():
+		var angle := Vector3.FORWARD.signed_angle_to(body.wished, Vector3.UP)
+		bits |= (1 + posmod(roundi(angle / TAU * HEADINGS), HEADINGS)) << HEADING_BIT
 	return [body.position, body.velocity, facing, view.get_rotation_quaternion(), body.mode, bits, body.health, body.max_health,
 		body.dash_time, body.dash_direction, marks[1], marks[2],
 		gun, body.spotted, saved]
@@ -73,6 +79,8 @@ func receive(data: Array) -> void:
 	_dashed = _dashed or bits & 16 != 0
 	if bits & 32 != 0:
 		phasing = maxf(phasing, 0.25)
+	var heading := bits >> HEADING_BIT & 31
+	wished = Vector3.FORWARD.rotated(Vector3.UP, (heading - 1) * TAU / HEADINGS) if heading > 0 else Vector3.ZERO
 	if mode == Mode.MANTLE:
 		mantle_target = _goal + Vector3.UP * 1.1
 	else:
@@ -97,9 +105,11 @@ func advance(dt: float) -> void:
 	firing = maxf(0.0, firing - dt)
 	dash_time = maxf(0.0, dash_time - dt)
 	phasing = maxf(0.0, phasing - dt)
-	dash_started = _dashed
-	jump_number = _jumped
-	landing_speed = _landed
+	# Keep these until the model has drawn them. It can skip steps.
+	dash_started = dash_started or _dashed
+	if _jumped != Jump.NONE:
+		jump_number = _jumped
+	landing_speed = maxf(landing_speed, _landed)
 	_dashed = false
 	_jumped = Jump.NONE
 	_landed = 0.0
@@ -114,6 +124,12 @@ func advance(dt: float) -> void:
 		velocity.y -= 0.5
 	move_and_slide()
 	velocity = _speed
+
+# The model has shown everything up to now.
+func posed() -> void:
+	dash_started = false
+	jump_number = Jump.NONE
+	landing_speed = 0.0
 
 # What a machine does to someone else's character happens in their game.
 func yank(pull: Vector3) -> void:

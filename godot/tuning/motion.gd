@@ -33,6 +33,8 @@ extends Resource
 @export var dash_climb := 14.5
 @export_range(0.0, 1.0, 0.01) var dash_climb_horizontal := 0.78
 @export var steering := 34.0
+# How much of the motion a double jump turns towards the direction held.
+@export_range(0.0, 1.0, 0.01) var air_jump_turn := 0.75
 @export var landing_drag := 8.0
 # Speed past this fades away, in any direction.
 @export var drag_threshold := 65.0
